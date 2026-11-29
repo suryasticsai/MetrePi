@@ -486,16 +486,3 @@ Acknowledgements
 <p align="center">
   <strong>MetrePi</strong> — One commitment for your ride, let's put on meter for every ride. 🛺
 </p>
-```
-
----
-
-A few notes on what I added beyond the PRD/HLD:
-
-· Mermaid diagrams for the flow, architecture, and negotiation state machine — GitHub renders these natively, so they'll look good in the repo.
-· API endpoint table and state machine so contributors can see the contract before code exists.
-· Repository structure that matches the planned stack.
-· Roadmap checkboxes — you can tick these as you build, which makes the README feel alive.
-· PeerJS correction is embedded in the "Live Tracking" section rather than hidden, so the security rationale is documented.
-· Legal disclaimer is given its own section because it's the biggest launch risk.
-
