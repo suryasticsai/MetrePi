@@ -482,7 +482,6 @@ Acknowledgements
 · Thanks to the open-source routing, mapping, and realtime communities.
 
 ---
-
 <p align="center">
   <strong>MetrePi</strong> — One commitment for your ride, let's put on meter for every ride. 🛺
 </p>
