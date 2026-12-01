@@ -1,4 +1,5 @@
 # MetrePi 🛺⚖️
+[Try Now] (https://suryasticsai.github.io/MetrePi/) 
 
 > **One commitment for your ride, let's put on meter for every ride.**
 
@@ -7,7 +8,7 @@
 [![License](https://img.shields.io/badge/license-MIT-green)]()
 [![PRs](https://img.shields.io/badge/PRs-welcome-brightgreen)]()
 
-**MetrePi** is a per-kilometre fare negotiation app for auto-rickshaw commuters. It lets a passenger and a nearby driver agree on a fair per-km rate before the trip starts — with server-verified distance, live GPS tracking, and zero platform commission.
+**MetrePi** is a per-kilometre fare negotiation app for auto-rickshaw [Libk] (commuters. It lets a passenger and a nearby driver agree on a fair per-km rate before the trip starts — with server-verified distance, live GPS tracking, and zero platform commission.
 
 ---
 
