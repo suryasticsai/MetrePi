@@ -3,7 +3,6 @@
   const MAX_ROUNDS = 3;
   const OFFER_SECS = 60;
   const QR_SECS = 300;
-  const BASE_FARE = 20;
   const $ = (s, r = document) => r.querySelector(s);
   const view = $('#view');
   const toastEl = $('#toast');
@@ -14,6 +13,8 @@
     offerLeft: OFFER_SECS,
     qrLeft: QR_SECS,
     stage: 'idle',
+    from: 'Kothapet, Guntur',
+    to: 'AU Engineering College',
     distanceKm: 4.2,
     tripStart: null,
     tripSecs: 0,
@@ -26,7 +27,9 @@
     ]
   };
 
-  const fare = (km, rate) => Math.round(BASE_FARE + km * rate);
+  const fare = (km, rate) => +(km * rate).toFixed(2);
+  const money = (v) => `₹${v.toFixed(2)}`;
+  const roadKm = (to) => +(2 + (to.length % 10) * 0.7).toFixed(1);
   const fmtTime = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
   const toast = (msg) => {
     toastEl.textContent = msg;
@@ -161,14 +164,16 @@
   function bookHTML() {
     return `
       <h3 style="margin-bottom:6px">Confirm your trip</h3>
-      <p class="muted" style="font-size:13px;margin-bottom:14px">Distance is measured on the road by our server, not your GPS.</p>
-      <div class="trip-row" style="margin-bottom:16px">
-        <div class="dots"><i></i><b></b><i class="end"></i></div>
-        <div>
-          <div class="stop"><b>Kothapet, Guntur</b><small>Pickup · current location</small></div>
-          <div class="stop"><b>AU Engineering College</b><small>Drop · ${state.distanceKm} km by road</small></div>
-        </div>
+      <div class="field">
+        <label for="fromIn">From</label>
+        <input class="input" id="fromIn" value="${state.from}" aria-label="From" />
       </div>
+      <div class="field">
+        <label for="toIn">To</label>
+        <input class="input" id="toIn" value="${state.to}" aria-label="To" />
+      </div>
+      <div class="fare-line"><span>Distance (road)</span><b>${state.distanceKm.toFixed(1)} km</b></div>
+      <p class="muted" style="font-size:12px;margin:6px 0 12px">Measured on the road by our server, not your GPS.</p>
       <div class="seg" role="tablist" style="margin-bottom:14px" id="modeSeg">
         ${['Auto', 'Shared', 'Cab'].map((m) => `<button class="${m === state.rideMode ? 'on' : ''}" data-mode="${m}">${m}</button>`).join('')}
       </div>
@@ -180,8 +185,11 @@
           <button id="up" aria-label="Increase">+</button>
         </div>
       </div>
-      <div class="fare-line"><span>Estimated fare</span><b id="est">₹${fare(state.distanceKm, state.rate)}</b></div>
-      <div class="fare-line"><span>Base fare</span><span>₹${BASE_FARE}</span></div>
+      <div class="card" style="text-align:center;margin-top:12px;padding:14px">
+        <div class="muted" style="font-size:12px;font-weight:700;text-transform:uppercase">Estimated fare</div>
+        <div class="big-timer" style="font-size:34px;margin-top:4px" id="est">${money(fare(state.distanceKm, state.rate))}</div>
+        <div class="muted" style="font-size:14px;margin-top:4px">₹${state.rate.toFixed(1)} × ${state.distanceKm.toFixed(1)} km</div>
+      </div>
       <button class="btn btn-primary btn-block" id="requestRide" style="margin-top:16px">Find a driver · QR</button>
       <p class="muted" style="font-size:12px;margin-top:10px;text-align:center">Max ${MAX_ROUNDS} rounds · 60 s per offer · no commission</p>`;
   }
@@ -240,7 +248,7 @@
           <div style="font-size:42px">✅</div>
           <h3 style="margin-top:6px">Rate agreed</h3>
           <div class="amt" style="margin-top:6px">₹${state.rate.toFixed(1)}<small>/km</small></div>
-          <p class="muted" style="font-size:13px">Estimated fare ₹${fare(state.distanceKm, state.rate)} · no further rate changes</p>
+          <p class="muted" style="font-size:13px">Estimated fare ${money(fare(state.distanceKm, state.rate))} · no further rate changes</p>
         </div>
         <a class="btn btn-primary btn-block" href="#/ride">Start trip</a>` : ''}
     `;
@@ -281,7 +289,7 @@
             <div class="fare-line"><span>Drop</span><b>AU Engineering College</b></div>
             <div class="fare-line"><span>Road distance</span><b>${state.distanceKm} km</b></div>
             <div class="fare-line"><span>Passenger offer</span><b>₹${state.rate.toFixed(1)}/km</b></div>
-            <div class="fare-line"><span>Estimated fare</span><b>₹${fare(state.distanceKm, state.rate)}</b></div>
+            <div class="fare-line"><span>Estimated fare</span><b>${money(fare(state.distanceKm, state.rate))}</b></div>
             <div class="grid" style="grid-template-columns:1fr 1fr;margin-top:14px;gap:8px">
               <button class="btn btn-ghost" id="counter">Counter ₹${(state.rate + 1).toFixed(1)}</button>
               <button class="btn btn-primary" id="accept">Accept</button>
@@ -336,7 +344,7 @@
               <div class="metrics">
                 <div><b id="tripKm">${distanceDone} km</b><span>Distance</span></div>
                 <div><b>₹${state.rate.toFixed(1)}</b><span>Per km</span></div>
-                <div><b id="tripFare">₹${fare(Number(distanceDone), state.rate)}</b><span>Running fare</span></div>
+                <div><b id="tripFare">${money(fare(Number(distanceDone), state.rate))}</b><span>Running fare</span></div>
               </div>
               <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
                 <button class="btn btn-ghost" id="pauseTrip">⏸ Pause</button>
@@ -367,10 +375,8 @@
         <div class="grid">
           <section class="card">
             <h3 style="margin-bottom:10px">Fare breakdown</h3>
-            <div class="fare-line"><span>Base fare</span><span>₹${BASE_FARE}</span></div>
-            <div class="fare-line"><span>Distance × rate</span><span>${state.distanceKm} km × ₹${state.rate.toFixed(1)}</span></div>
-            <div class="fare-line"><span>Night surcharge</span><span>₹0</span></div>
-            <div class="fare-line"><b>Total</b><span class="fare-total">₹${fare(state.distanceKm, state.rate)}</span></div>
+            <div class="fare-line"><span>Distance × rate</span><span>${state.distanceKm.toFixed(1)} km × ₹${state.rate.toFixed(1)}</span></div>
+            <div class="fare-line"><b>Total</b><span class="fare-total">${money(fare(state.distanceKm, state.rate))}</span></div>
             <p class="muted" style="font-size:12px;margin-top:10px">Pay driver directly: cash or UPI. MetrePi takes no commission.</p>
             <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px;margin-top:12px">
               <button class="btn btn-ghost" id="cash">💵 Cash</button>
@@ -505,6 +511,9 @@
     if (route === 'map') {
       const rerender = () => { const sheet = $('#sheet'); if (sheet) sheet.innerHTML = state.stage === 'idle' ? bookHTML() : negotiationHTML(); bindSheet(); };
       function bindSheet() {
+        const fromIn = $('#fromIn'), toIn = $('#toIn');
+        if (fromIn) fromIn.addEventListener('change', () => { state.from = fromIn.value.trim() || state.from; rerender(); });
+        if (toIn) toIn.addEventListener('change', () => { state.to = toIn.value.trim() || state.to; state.distanceKm = roadKm(state.to); rerender(); });
         on('dn', () => { adjust(-RATE.step); rerender(); });
         on('up', () => { adjust(RATE.step); rerender(); });
         on('requestRide', () => { state.stage = 'qr'; state.qrLeft = QR_SECS; state.round = 1; startQrTimer(rerender); rerender(); toast('QR ready. Show it to the driver.'); });
@@ -539,7 +548,7 @@
     if (route === 'ride') {
       on('startTrip', () => { state.tripStart = Date.now(); state.tripSecs = 0; go(); });
       on('pauseTrip', () => { clearTimers(); toast('Trip paused'); });
-      on('endTrip', () => { clearTimers(); toast(`Trip ended · final fare ₹${fare(state.distanceKm, state.rate)}`); state.tripStart = null; state.stage = 'idle'; go(); });
+      on('endTrip', () => { clearTimers(); toast(`Trip ended · final fare ${money(fare(state.distanceKm, state.rate))}`); state.tripStart = null; state.stage = 'idle'; go(); });
       on('sosBtn', () => toast('SOS sent to emergency contact (demo)'));
       on('callDriver', () => toast('Masked call connecting…'));
       on('cash', () => toast('Marked as paid in cash'));
@@ -552,7 +561,7 @@
           const c = $('#tripClock'); if (c) c.textContent = fmtTime(state.tripSecs);
           const km = (state.distanceKm * Math.min(state.tripSecs / 600, 1)).toFixed(2);
           const k = $('#tripKm'); if (k) k.textContent = `${km} km`;
-          const f = $('#tripFare'); if (f) f.textContent = `₹${fare(Number(km), state.rate)}`;
+          const f = $('#tripFare'); if (f) f.textContent = `${money(fare(Number(km), state.rate))}`;
         }, 1000);
         timers.push(t);
       }
