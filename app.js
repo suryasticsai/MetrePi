@@ -162,36 +162,48 @@
   }
 
   function bookHTML() {
+    const pct = ((state.rate - RATE.floor) / (RATE.ceiling - RATE.floor)) * 100;
     return `
-      <h3 style="margin-bottom:6px">Confirm your trip</h3>
-      <div class="field">
-        <label for="fromIn">From</label>
-        <input class="input" id="fromIn" value="${state.from}" aria-label="From" />
-      </div>
-      <div class="field">
-        <label for="toIn">To</label>
-        <input class="input" id="toIn" value="${state.to}" aria-label="To" />
-      </div>
-      <div class="fare-line"><span>Distance (road)</span><b>${state.distanceKm.toFixed(1)} km</b></div>
-      <p class="muted" style="font-size:12px;margin:6px 0 12px">Measured on the road by our server, not your GPS.</p>
-      <div class="seg" role="tablist" style="margin-bottom:14px" id="modeSeg">
-        ${['Auto', 'Shared', 'Cab'].map((m) => `<button class="${m === state.rideMode ? 'on' : ''}" data-mode="${m}">${m}</button>`).join('')}
-      </div>
-      <div class="field">
-        <label>Your per-km offer (₹)</label>
-        <div class="adj" style="margin:0">
-          <button id="dn" aria-label="Decrease">−</button>
-          <div class="offer-box" style="padding:0;flex:1"><div class="amt" id="amt">₹${state.rate.toFixed(1)}<small>/km</small></div><div class="muted" style="font-size:12px">Band ₹${RATE.floor} – ₹${RATE.ceiling}</div></div>
-          <button id="up" aria-label="Increase">+</button>
+      <div class="meter">
+        <div class="meter-head">Distance × Price = Estimate</div>
+        <div class="meter-row">
+          <div class="meter-cell"><span>Distance</span><b id="meterKm">${state.distanceKm.toFixed(1)} km</b></div>
+          <div class="meter-op">×</div>
+          <div class="meter-cell"><span>Price</span><b id="meterRate">₹${state.rate.toFixed(1)}/km</b></div>
+          <div class="meter-op">=</div>
+          <div class="meter-cell meter-total"><span>Estimate</span><b id="est">${money(fare(state.distanceKm, state.rate))}</b></div>
         </div>
       </div>
-      <div class="card" style="text-align:center;margin-top:12px;padding:14px">
-        <div class="muted" style="font-size:12px;font-weight:700;text-transform:uppercase">Estimated fare</div>
-        <div class="big-timer" style="font-size:34px;margin-top:4px" id="est">${money(fare(state.distanceKm, state.rate))}</div>
-        <div class="muted" style="font-size:14px;margin-top:4px">₹${state.rate.toFixed(1)} × ${state.distanceKm.toFixed(1)} km</div>
+
+      <div class="negotiate">
+        <div class="negotiate-head">
+          <span>Negotiation bar</span>
+          <span class="muted">Band ₹${RATE.floor} – ₹${RATE.ceiling}</span>
+        </div>
+        <div class="adj" style="margin:6px 0 10px">
+          <button id="dn" aria-label="Decrease">−</button>
+          <div class="amt" id="amt">₹${state.rate.toFixed(1)}<small>/km</small></div>
+          <button id="up" aria-label="Increase">+</button>
+        </div>
+        <div class="rate-bar"><i style="left:${pct}%"></i></div>
+        <div class="rate-scale"><span>₹${RATE.floor}</span><span>₹${RATE.ceiling}</span></div>
       </div>
-      <button class="btn btn-primary btn-block" id="requestRide" style="margin-top:16px">Find a driver · QR</button>
-      <p class="muted" style="font-size:12px;margin-top:10px;text-align:center">Max ${MAX_ROUNDS} rounds · 60 s per offer · no commission</p>`;
+
+      <div class="others">
+        <div class="field">
+          <label for="fromIn">From</label>
+          <input class="input" id="fromIn" value="${state.from}" aria-label="From" />
+        </div>
+        <div class="field">
+          <label for="toIn">To</label>
+          <input class="input" id="toIn" value="${state.to}" aria-label="To" />
+        </div>
+        <div class="seg" role="tablist" style="margin-bottom:6px" id="modeSeg">
+          ${['Auto', 'Shared', 'Cab'].map((m) => `<button class="${m === state.rideMode ? 'on' : ''}" data-mode="${m}">${m}</button>`).join('')}
+        </div>
+        <p class="muted" style="font-size:12px;margin:6px 0 12px;text-align:center">Distance is a dummy value for the demo. Max ${MAX_ROUNDS} rounds · 60 s per offer · no commission.</p>
+        <button class="btn btn-primary btn-block" id="requestRide">Find a driver · QR</button>
+      </div>`;
   }
 
   function negotiationHTML() {
