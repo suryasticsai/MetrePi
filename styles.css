@@ -207,12 +207,10 @@ p { margin: 0; }
 /* ---------- Map ---------- */
 .map-wrap { position: relative; border-radius: 22px; overflow: hidden; border: 1px solid var(--line); box-shadow: var(--shadow); background: #e9efe9; }
 .map {
-  position: relative; height: 380px; width: 100%;
-  background:
-    linear-gradient(90deg, transparent 49.6%, #fff 49.6%, #fff 50.4%, transparent 50.4%) 0 0 / 120px 120px,
-    linear-gradient(0deg, transparent 49.6%, #fff 49.6%, #fff 50.4%, transparent 50.4%) 0 0 / 120px 120px,
-    linear-gradient(180deg, #eef3ee, #e4ebe3);
+  position: relative; height: 380px; width: 100%; min-height: 320px; background: #e9efe9;
 }
+.map .leaflet-control-attribution { font-size: 10px; }
+.map-wrap .map-search, .map-wrap .map-overlay { z-index: 500; }
 .map-overlay {
   position: absolute; left: 12px; right: 12px; bottom: 12px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
 }
