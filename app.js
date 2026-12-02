@@ -133,19 +133,8 @@
       <div class="map-grid">
         <div>
           <div class="map-wrap">
-            <div class="map" id="map">
-              <div class="park" style="left:62%;top:14%"></div>
-              <div class="park" style="left:8%;top:64%;width:120px"></div>
-              <svg class="route" viewBox="0 0 400 380" preserveAspectRatio="none" aria-hidden="true">
-                <path d="M70 290 C 130 250, 150 180, 220 170 S 320 110, 330 70" fill="none" stroke="#0f6b5c" stroke-width="5" stroke-linecap="round" stroke-dasharray="2 10" />
-                <path d="M70 290 C 130 250, 150 180, 220 170 S 320 110, 330 70" fill="none" stroke="#148a76" stroke-width="4" stroke-linecap="round" opacity=".6" />
-              </svg>
-              <div class="pin" style="left:17%;top:76%">📍</div>
-              <div class="pin-label" style="left:17%;top:76%">You</div>
-              <div class="pin" style="left:83%;top:19%">🏁</div>
-              <div class="pin-label" style="left:83%;top:19%">AU College</div>
-              <div class="auto-dot" style="left:44%;top:45%">🛺</div>
-              <div class="map-search">
+            <div class="map" id="map"></div>
+            <div class="map-search">
                 <input class="input" id="drop" placeholder="Search drop location" value="AU Engineering College" aria-label="Drop location" />
                 <button class="fab-btn" id="locate" aria-label="Recenter">◎</button>
               </div>
@@ -227,7 +216,7 @@
 
       ${state.stage === 'qr' ? `
         <div class="card" style="text-align:center;margin-bottom:12px">
-          <div class="qr-fake" style="max-width:180px;margin:0 auto;position:relative;inset:auto">${qrGrid()}</div>
+          <div id="passengerQr" class="qr-real" style="margin:0 auto;width:180px;height:180px"></div>
           <p style="margin-top:10px;font-weight:700">Show this to your driver</p>
           <p class="muted" style="font-size:13px">QR expires in <span class="timer" id="qrT">${fmtTime(state.qrLeft)}</span></p>
           <button class="btn btn-ghost btn-sm" id="simJoin" style="margin-top:10px">Simulate driver scan</button>
@@ -266,15 +255,49 @@
     `;
   }
 
-  function qrGrid() {
-    let out = '';
-    for (let i = 0; i < 81; i++) {
-      const r = Math.floor(i / 9), c = i % 9;
-      const corner = (r < 3 && c < 3) || (r < 3 && c > 5) || (r > 5 && c < 3);
-      const on = corner ? (r % 2 === 0 || c % 2 === 0) : ((i * 7 + r * 3) % 5 < 2);
-      out += `<i class="${on ? '' : 'o'}"></i>`;
-    }
-    return out;
+  function drawPassengerQr() {
+    const box = $('#passengerQr');
+    if (!box || typeof QRCode === 'undefined') return;
+    box.innerHTML = '';
+    const token = `metrepi:${state.from}|${state.to}|${state.rate.toFixed(1)}|${Date.now().toString(36)}`;
+    new QRCode(box, { text: token, width: 180, height: 180, colorDark: '#0f1b19', colorLight: '#ffffff', correctLevel: QRCode.CorrectLevel.M });
+  }
+
+  let scanner = null;
+  function initLeafletMap() {
+    const el = $('#map');
+    if (!el || typeof L === 'undefined') return;
+    if (leafletMap) { leafletMap.remove(); leafletMap = null; }
+    leafletMap = L.map(el, { zoomControl: false }).setView(GUNTUR, 14);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap contributors'
+    }).addTo(leafletMap);
+    L.control.zoom({ position: 'bottomright' }).addTo(leafletMap);
+    L.marker(GUNTUR).addTo(leafletMap).bindPopup('You · Kothapet');
+    L.marker(AU_COLLEGE).addTo(leafletMap).bindPopup('AU Engineering College');
+    L.polyline([GUNTUR, AU_COLLEGE], { color: '#0f6b5c', weight: 5, dashArray: '2 10', lineCap: 'round' }).addTo(leafletMap);
+    leafletMap.fitBounds([GUNTUR, AU_COLLEGE], { padding: [60, 60] });
+    setTimeout(() => leafletMap && leafletMap.invalidateSize(), 150);
+  }
+
+  let leafletMap = null;
+  const GUNTUR = [16.3067, 80.4365];
+  const AU_COLLEGE = [16.4836, 80.5050];
+
+  function startCameraScanner() {
+    const el = $('#scanner');
+    if (!el || typeof Html5Qrcode === 'undefined') return;
+    stopCameraScanner();
+    el.innerHTML = '<div id="reader" class="reader"></div><div class="scanner-cap">Align the passenger\'s QR inside the frame</div>';
+    scanner = new Html5Qrcode('reader');
+    scanner.start({ facingMode: 'environment' }, { fps: 10, qrbox: 220 },
+      (text) => { stopCameraScanner(); state.stage = 'joined'; go(); toast('QR scanned. Request loaded.'); },
+      () => {})
+      .catch(() => toast('Camera unavailable. Use Simulate scan.'));
+  }
+  function stopCameraScanner() {
+    if (scanner) { scanner.stop().catch(() => {}).finally(() => { try { scanner.clear(); } catch (e) {} }); scanner = null; }
   }
 
   function renderScan() {
@@ -521,6 +544,7 @@
     const on = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener('click', fn); };
 
     if (route === 'map') {
+      setTimeout(initLeafletMap, 0);
       const rerender = () => { const sheet = $('#sheet'); if (sheet) sheet.innerHTML = state.stage === 'idle' ? bookHTML() : negotiationHTML(); bindSheet(); };
       function bindSheet() {
         const fromIn = $('#fromIn'), toIn = $('#toIn');
@@ -528,7 +552,7 @@
         if (toIn) toIn.addEventListener('change', () => { state.to = toIn.value.trim() || state.to; state.distanceKm = roadKm(state.to); rerender(); });
         on('dn', () => { adjust(-RATE.step); rerender(); });
         on('up', () => { adjust(RATE.step); rerender(); });
-        on('requestRide', () => { state.stage = 'qr'; state.qrLeft = QR_SECS; state.round = 1; startQrTimer(rerender); rerender(); toast('QR ready. Show it to the driver.'); });
+        on('requestRide', () => { state.stage = 'qr'; state.qrLeft = QR_SECS; state.round = 1; startQrTimer(rerender); rerender(); drawPassengerQr(); toast('QR ready. Show it to the driver.'); });
         on('simJoin', () => { state.stage = 'joined'; state.offerLeft = OFFER_SECS; rerender(); toast('Driver joined. Send your offer.'); startOfferTimer(rerender); });
         on('sendOffer', () => {
           if (state.round >= MAX_ROUNDS) { toast('Maximum 3 rounds reached. Accept or cancel.'); return; }
@@ -551,6 +575,7 @@
     }
 
     if (route === 'scan') {
+      setTimeout(startCameraScanner, 0);
       on('simScan', () => { if (state.stage === 'idle') state.stage = 'joined'; go(); toast('QR scanned. Request loaded.'); });
       on('torch', () => toast('Torch toggled (needs camera on device)'));
       on('counter', () => { state.rate = Math.min(RATE.ceiling, +(state.rate + 1).toFixed(1)); state.round = Math.min(MAX_ROUNDS, state.round + 1); state.stage = 'offered'; go(); toast('Counter-offer sent'); });
@@ -614,7 +639,7 @@
     timers.push(t);
   }
 
-  window.addEventListener('hashchange', () => { clearTimers(); go(); });
+  window.addEventListener('hashchange', () => { clearTimers(); stopCameraScanner(); go(); });
   if (!location.hash) location.hash = '#/home';
   go();
 })();
