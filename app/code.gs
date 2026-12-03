@@ -1,0 +1,448 @@
+/**
+ * MetrePi real app — Google Apps Script Web App backend.
+ *
+ * SETUP (see BACKEND_SETUP.md in this folder):
+ * 1. Create a Google Sheet -> Extensions -> Apps Script -> paste this file into Code.gs.
+ * 2. Set ADMIN_PHONES below to your 10-digit admin number.
+ * 3. Run setupAll() once (creates tabs + Drive folder).
+ * 4. Deploy -> New deployment -> Web app -> Execute as: Me, Who has access: Anyone.
+ * 5. Paste the /exec URL into the app's Settings screen.
+ *
+ * Security note: this is a prototype backend. The Web App is public by design, OTP codes
+ * are returned in responses for demo testing, and tokens are bearer tokens in localStorage.
+ * For production use a real auth provider and server-side secrets.
+ */
+
+var ADMIN_PHONES = ['9000000000'];   // <-- change to your admin phone (10 digits)
+var REQUEST_TTL_MS = 10 * 60 * 1000; // passenger request / QR lifetime
+var OFFER_TTL_MS = 60 * 1000;        // each counter offer lifetime
+var SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+var TABS = {
+  Settings: ['key', 'value'],
+  OTP: ['phone', 'code', 'expiresAt', 'used', 'createdAt'],
+  Sessions: ['token', 'phone', 'userId', 'role', 'createdAt', 'expiresAt'],
+  Users: ['id', 'phone', 'name', 'role', 'status', 'preferredRate', 'upiId', 'createdAt', 'updatedAt'],
+  Drivers: ['id', 'userId', 'name', 'phone', 'vehicleNo', 'vehicleModel', 'vehicleType', 'licenseNo',
+            'idProofType', 'idProofNo', 'route', 'preferredRate', 'photoFileId', 'photoUrl',
+            'licenseFileId', 'licenseUrl', 'idFileId', 'idUrl', 'vehicleFileId', 'vehicleUrl',
+            'status', 'approvedBy', 'approvedAt', 'note', 'createdAt'],
+  Rides: ['id', 'passengerId', 'passengerName', 'passengerPhone', 'driverId', 'driverName',
+          'from', 'to', 'fromLat', 'fromLng', 'toLat', 'toLng', 'km', 'etaMin', 'rate', 'fare',
+          'status', 'createdAt', 'expiresAt', 'agreedRate', 'agreedAt', 'startAt', 'endAt',
+          'actualKm', 'finalFare', 'qrToken'],
+  Offers: ['id', 'rideId', 'actor', 'role', 'rate', 'status', 'createdAt', 'expiresAt'],
+  Trips: ['id', 'rideId', 'driverId', 'passengerId', 'agreedRate', 'startAt', 'endAt', 'actualKm', 'finalFare', 'status'],
+  Events: ['at', 'kind', 'phone', 'rideId', 'data'],
+  LocationPings: ['rideId', 'driverId', 'lat', 'lng', 'ts'],
+  SOS: ['at', 'rideId', 'phone', 'note', 'lat', 'lng'],
+  Disputes: ['id', 'at', 'rideId', 'raisedBy', 'reason', 'status']
+};
+
+var CONFIG = {
+  requestTtlSecs: REQUEST_TTL_MS / 1000,
+  offerTtlSecs: OFFER_TTL_MS / 1000,
+  rateFloor: 8, rateCeiling: 25,
+  registrationRequiredForDrivers: true,
+  registrationOptionalForPassengers: true,
+  storage: 'Google Sheets + Google Drive (KYC docs)',
+  app: 'MetrePi real app'
+};
+
+/* ------------------------- Sheet helpers ------------------------- */
+function ss() { return SpreadsheetApp.getActiveSpreadsheet(); }
+
+function ensureSheet(name) {
+  var sh = ss().getSheetByName(name);
+  if (!sh) { sh = ss().insertSheet(name); sh.appendRow(TABS[name] || ['key']); sh.setFrozenRows(1); }
+  return sh;
+}
+
+function readTab(name) {
+  var sh = ensureSheet(name);
+  var vals = sh.getDataRange().getValues();
+  if (vals.length < 2) return [];
+  var h = vals[0].map(function (x) { return String(x); });
+  return vals.slice(1).map(function (r) {
+    var o = {};
+    for (var i = 0; i < h.length; i++) {
+      if (!h[i]) continue;
+      var v = r[i];
+      o[h[i]] = (v && typeof v === 'object' && v.getTime) ? v.getTime() : v;
+    }
+    return o;
+  });
+}
+
+function rowFor(name, obj) {
+  return (TABS[name] || Object.keys(obj)).map(function (h) {
+    var v = obj[h];
+    if (v === null || v === undefined) return '';
+    if (typeof v === 'object') return JSON.stringify(v);
+    return v;
+  });
+}
+
+function appendObj(name, obj) { ensureSheet(name).appendRow(rowFor(name, obj)); return obj; }
+
+function upsert(name, keyField, keyValue, obj) {
+  var rows = readTab(name);
+  var idx = -1;
+  for (var i = 0; i < rows.length; i++) { if (String(rows[i][keyField]) === String(keyValue)) { idx = i; break; } }
+  if (idx >= 0) {
+    rows[idx] = Object.assign({}, rows[idx], obj);
+    var sh = ensureSheet(name);
+    sh.getRange(idx + 2, 1, 1, (TABS[name] || Object.keys(obj)).length).setValues([rowFor(name, rows[idx])]);
+    return rows[idx];
+  }
+  return appendObj(name, obj);
+}
+
+function findRow(name, field, value) {
+  var rows = readTab(name);
+  for (var i = 0; i < rows.length; i++) { if (String(rows[i][field]) === String(value)) return rows[i]; }
+  return null;
+}
+
+function now() { return Date.now(); }
+function uid(p) { return (p || 'id') + '_' + Utilities.getUuid().replace(/-/g, '').slice(0, 12); }
+
+function setupAll() {
+  Object.keys(TABS).forEach(function (n) { ensureSheet(n); });
+  getFolder();
+  return { ok: true, tabs: Object.keys(TABS), folderId: getSetting('driveFolderId') };
+}
+
+/* ------------------------- Drive ------------------------- */
+function getSetting(k) {
+  var r = findRow('Settings', 'key', k);
+  return r ? r.value : '';
+}
+function setSetting(k, v) { upsert('Settings', 'key', k, { key: k, value: v }); }
+
+function getFolder() {
+  var id = getSetting('driveFolderId');
+  if (id) { try { return DriveApp.getFolderById(String(id)); } catch (e) {} }
+  var f = DriveApp.createFolder('MetrePi KYC');
+  setSetting('driveFolderId', f.getId());
+  return f;
+}
+
+function uploadFile(payload) {
+  var bytes = Utilities.base64Decode(String(payload.data || ''));
+  var blob = Utilities.newBlob(bytes, payload.mime || 'application/octet-stream', payload.name || 'file');
+  var file = getFolder().createFile(blob);
+  try { file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) {}
+  return { fileId: file.getId(), url: file.getUrl(), name: file.getName() };
+}
+
+/* ------------------------- Auth ------------------------- */
+function normPhone(p) { return String(p || '').replace(/\D/g, '').slice(-10); }
+
+function sessionOf(params) {
+  var token = params.token || '';
+  if (!token) return null;
+  var s = findRow('Sessions', 'token', token);
+  if (!s || Number(s.expiresAt) < now() || s.used) return null;
+  var user = findRow('Users', 'phone', s.phone);
+  return { token: token, phone: s.phone, user: user };
+}
+
+function requireAuth(params, roles) {
+  var s = sessionOf(params);
+  if (!s) throw new Error('Login required');
+  if (s.user && s.user.role === 'admin') return s;
+  if (roles && roles.indexOf(s.user ? s.user.role : '') === -1) throw new Error('Not allowed for this account');
+  return s;
+}
+
+function sendOtp(payload) {
+  var phone = normPhone(payload.phone);
+  if (phone.length !== 10) throw new Error('Enter a valid 10-digit phone number');
+  var code = String(Math.floor(100000 + Math.random() * 900000));
+  appendObj('OTP', { phone: phone, code: code, expiresAt: now() + 5 * 60 * 1000, used: false, createdAt: now() });
+  return { phone: phone, devCode: code, note: 'Demo: code returned here. Remove devCode in production and send SMS.' };
+}
+
+function verifyOtp(payload) {
+  var phone = normPhone(payload.phone);
+  var code = String(payload.code || '');
+  var rows = readTab('OTP');
+  var found = null;
+  for (var i = rows.length - 1; i >= 0; i--) {
+    if (String(rows[i].phone) === phone && String(rows[i].code) === code && !rows[i].used && Number(rows[i].expiresAt) > now()) { found = rows[i]; break; }
+  }
+  if (!found) throw new Error('Invalid or expired OTP');
+  upsert('OTP', 'createdAt', found.createdAt, { phone: phone, code: code, used: true });
+
+  var user = findRow('Users', 'phone', phone);
+  var isAdmin = ADMIN_PHONES.indexOf(phone) !== -1;
+  if (!user) {
+    user = appendObj('Users', {
+      id: uid('u'), phone: phone, name: isAdmin ? 'Admin' : ('User ' + phone.slice(-4)),
+      role: isAdmin ? 'admin' : 'user', status: isAdmin ? 'APPROVED' : 'BASIC',
+      preferredRate: 12, upiId: '', createdAt: now(), updatedAt: now()
+    });
+  }
+  var token = uid('t') + uid('r');
+  appendObj('Sessions', { token: token, phone: phone, userId: user.id, role: user.role, createdAt: now(), expiresAt: now() + SESSION_TTL_MS, used: false });
+  return { token: token, user: user, driver: findRow('Drivers', 'userId', user.id) };
+}
+
+function registerUser(payload, params) {
+  var s = requireAuth(params);
+  var u = upsert('Users', 'phone', s.phone, {
+    id: s.user.id, phone: s.phone, name: payload.name || s.user.name,
+    role: s.user.role, status: s.user.status || 'BASIC',
+    preferredRate: payload.preferredRate || s.user.preferredRate || 12,
+    upiId: payload.upiId || '', updatedAt: now()
+  });
+  return u;
+}
+
+function registerDriver(payload, params) {
+  var s = requireAuth(params);
+  var d = {
+    id: uid('drv'), userId: s.user.id, name: payload.name || s.user.name, phone: s.phone,
+    vehicleNo: payload.vehicleNo || '', vehicleModel: payload.vehicleModel || '',
+    vehicleType: payload.vehicleType || 'Auto', licenseNo: payload.licenseNo || '',
+    idProofType: payload.idProofType || 'Aadhaar', idProofNo: payload.idProofNo || '',
+    route: payload.route || '', preferredRate: payload.preferredRate || 12,
+    photoFileId: payload.photoFileId || '', photoUrl: payload.photoUrl || '',
+    licenseFileId: payload.licenseFileId || '', licenseUrl: payload.licenseUrl || '',
+    idFileId: payload.idFileId || '', idUrl: payload.idUrl || '',
+    vehicleFileId: payload.vehicleFileId || '', vehicleUrl: payload.vehicleUrl || '',
+    status: 'PENDING', note: '', createdAt: now()
+  };
+  var existing = findRow('Drivers', 'userId', s.user.id);
+  if (existing) {
+    d.id = existing.id; d.status = 'PENDING'; d.createdAt = existing.createdAt;
+    upsert('Drivers', 'userId', s.user.id, d);
+  } else { appendObj('Drivers', d); }
+  upsert('Users', 'phone', s.phone, { id: s.user.id, phone: s.phone, name: d.name, role: 'driver', status: 'PENDING', updatedAt: now() });
+  return d;
+}
+
+function adminListDrivers(params) {
+  requireAuth(params, ['admin']);
+  return readTab('Drivers');
+}
+function adminApprove(payload, params) {
+  requireAuth(params, ['admin']);
+  var d = findRow('Drivers', 'id', payload.id);
+  if (!d) throw new Error('Driver not found');
+  var status = payload.approve ? 'APPROVED' : 'REJECTED';
+  upsert('Drivers', 'id', payload.id, { status: status, approvedBy: sessionOf(params).phone, approvedAt: now(), note: payload.note || '' });
+  upsert('Users', 'phone', d.phone, { status: status, updatedAt: now() });
+  return { id: payload.id, status: status };
+}
+function adminStats(params) {
+  requireAuth(params, ['admin']);
+  var dr = readTab('Drivers');
+  return {
+    drivers: dr.length,
+    pending: dr.filter(function (d) { return d.status === 'PENDING'; }).length,
+    approved: dr.filter(function (d) { return d.status === 'APPROVED'; }).length,
+    users: readTab('Users').length,
+    rides: readTab('Rides').length
+  };
+}
+
+/* ------------------------- Rides / negotiation ------------------------- */
+function createRide(payload) {
+  var id = uid('ride');
+  var km = Number(payload.km) || 0;
+  var r = {
+    id: id,
+    passengerId: payload.passengerId || '', passengerName: payload.passengerName || 'Guest',
+    passengerPhone: normPhone(payload.passengerPhone),
+    driverId: payload.driverId || '', driverName: payload.driverName || '',
+    from: payload.from || '', to: payload.to || '',
+    fromLat: payload.fromLat || '', fromLng: payload.fromLng || '',
+    toLat: payload.toLat || '', toLng: payload.toLng || '',
+    km: km, etaMin: payload.etaMin || etaFor(km), rate: Number(payload.rate) || 12,
+    fare: +(km * (Number(payload.rate) || 12)).toFixed(2),
+    status: 'PENDING', createdAt: now(), expiresAt: now() + REQUEST_TTL_MS,
+    agreedRate: '', agreedAt: '', startAt: '', endAt: '', actualKm: '', finalFare: '',
+    qrToken: uid('qr')
+  };
+  appendObj('Rides', r);
+  appendObj('Events', { at: now(), kind: 'ride_created', phone: r.passengerPhone, rideId: id, data: JSON.stringify({ km: km, rate: r.rate }) });
+  return r;
+}
+function etaFor(km) { return Math.max(3, Math.round((Number(km) || 0) / 20 * 60)); }
+
+function getRide(params) {
+  var r = findRow('Rides', 'id', params.id);
+  if (!r) throw new Error('Ride not found');
+  var offers = readTab('Offers').filter(function (o) { return String(o.rideId) === String(r.id); });
+  var driver = r.driverId ? findRow('Drivers', 'id', r.driverId) : null;
+  return { ride: r, offers: offers, driver: driver };
+}
+
+function listRides(params) {
+  var phone = normPhone(params.phone);
+  var s = sessionOf(params);
+  var rows = readTab('Rides');
+  if (s && s.user) {
+    rows = rows.filter(function (r) {
+      return String(r.passengerPhone) === String(s.phone) || String(r.driverId) === String((findRow('Drivers', 'userId', s.user.id) || {}).id);
+    });
+  } else if (phone) {
+    rows = rows.filter(function (r) { return String(r.passengerPhone) === phone; });
+  } else { throw new Error('Login required to list rides'); }
+  return rows;
+}
+
+function sendOffer(payload, params) {
+  var s = requireAuth(params, ['driver', 'user', 'admin']);
+  var r = findRow('Rides', 'id', payload.rideId);
+  if (!r) throw new Error('Ride not found');
+  var kind = payload.kind || 'counter';
+  if (kind === 'reject') {
+    upsert('Rides', 'id', r.id, { status: 'REJECTED' });
+    appendObj('Offers', { id: uid('of'), rideId: r.id, actor: s.phone, role: s.user.role, rate: payload.rate || r.rate, status: 'REJECTED', createdAt: now(), expiresAt: now() });
+    appendObj('Events', { at: now(), kind: 'ride_rejected', phone: s.phone, rideId: r.id, data: '' });
+    return { ride: findRow('Rides', 'id', r.id) };
+  }
+  if (kind === 'approve') {
+    var agreed = Number(payload.rate || r.rate);
+    upsert('Rides', 'id', r.id, { status: 'AGREED', agreedRate: agreed, agreedAt: now(), rate: agreed, fare: +(r.km * agreed).toFixed(2) });
+    var all = readTab('Offers').filter(function (o) { return String(o.rideId) === String(r.id); });
+    all.forEach(function (o) { upsert('Offers', 'id', o.id, { status: o.status === 'OPEN' ? 'CLOSED' : o.status }); });
+    appendObj('Offers', { id: uid('of'), rideId: r.id, actor: s.phone, role: s.user.role, rate: agreed, status: 'ACCEPTED', createdAt: now(), expiresAt: now() });
+    appendObj('Events', { at: now(), kind: 'ride_agreed', phone: s.phone, rideId: r.id, data: JSON.stringify({ rate: agreed }) });
+    return { ride: findRow('Rides', 'id', r.id) };
+  }
+  // counter: unlimited rounds, 60s TTL
+  var offer = {
+    id: uid('of'), rideId: r.id, actor: s.phone, role: s.user.role,
+    rate: Number(payload.rate) || r.rate, status: 'OPEN', createdAt: now(), expiresAt: now() + OFFER_TTL_MS
+  };
+  appendObj('Offers', offer);
+  appendObj('Events', { at: now(), kind: 'offer_sent', phone: s.phone, rideId: r.id, data: JSON.stringify({ rate: offer.rate }) });
+  return { ride: r, offer: offer };
+}
+
+function acceptOffer(payload, params) {
+  var s = requireAuth(params, ['driver', 'user', 'admin']);
+  var o = findRow('Offers', 'id', payload.offerId);
+  if (!o) throw new Error('Offer not found');
+  var r = findRow('Rides', 'id', o.rideId);
+  if (!r) throw new Error('Ride not found');
+  upsert('Offers', 'id', o.id, { status: 'ACCEPTED' });
+  upsert('Rides', 'id', r.id, { status: 'AGREED', agreedRate: o.rate, agreedAt: now(), rate: o.rate, fare: +(r.km * o.rate).toFixed(2) });
+  appendObj('Events', { at: now(), kind: 'offer_accepted', phone: s.phone, rideId: r.id, data: JSON.stringify({ rate: o.rate }) });
+  return { ride: findRow('Rides', 'id', r.id) };
+}
+
+function startTrip(payload, params) {
+  var s = requireAuth(params, ['driver', 'user', 'admin']);
+  var r = findRow('Rides', 'id', payload.rideId);
+  if (!r) throw new Error('Ride not found');
+  if (r.status !== 'AGREED') throw new Error('Agree a rate before starting the trip');
+  upsert('Rides', 'id', r.id, { status: 'IN_PROGRESS', startAt: now(), driverId: r.driverId || (findRow('Drivers', 'userId', s.user.id) || {}).id || '' });
+  appendObj('Events', { at: now(), kind: 'trip_start', phone: s.phone, rideId: r.id, data: '' });
+  return findRow('Rides', 'id', r.id);
+}
+
+function endTrip(payload, params) {
+  var s = requireAuth(params, ['driver', 'user', 'admin']);
+  var r = findRow('Rides', 'id', payload.rideId);
+  if (!r) throw new Error('Ride not found');
+  var km = Number(payload.km || r.actualKm || r.km) || 0;
+  var rate = Number(r.agreedRate || r.rate) || 0;
+  var fare = +(km * rate).toFixed(2);
+  upsert('Rides', 'id', r.id, { status: 'COMPLETED', endAt: now(), actualKm: km, finalFare: fare });
+  appendObj('Trips', {
+    id: uid('trip'), rideId: r.id, driverId: r.driverId, passengerId: r.passengerId,
+    agreedRate: rate, startAt: r.startAt, endAt: now(), actualKm: km, finalFare: fare, status: 'COMPLETED'
+  });
+  appendObj('Events', { at: now(), kind: 'trip_end', phone: s.phone, rideId: r.id, data: JSON.stringify({ km: km, fare: fare }) });
+  return { ride: findRow('Rides', 'id', r.id), fare: fare };
+}
+
+function saveLocation(payload, params) {
+  var s = requireAuth(params, ['driver', 'admin']);
+  appendObj('LocationPings', {
+    rideId: payload.rideId || '', driverId: (findRow('Drivers', 'userId', s.user.id) || {}).id || '',
+    lat: Number(payload.lat) || 0, lng: Number(payload.lng) || 0,
+    ts: payload.ts || now()
+  });
+  return { ok: true };
+}
+function getLocations(params) {
+  return readTab('LocationPings').filter(function (p) { return String(p.rideId) === String(params.rideId); }).slice(-40);
+}
+
+function upiLink(params) {
+  var pa = params.payee || '';
+  var am = params.amount || '';
+  var q = 'upi://pay?pa=' + encodeURIComponent(pa) + '&pn=' + encodeURIComponent(params.name || 'Driver') +
+          (am ? '&am=' + encodeURIComponent(am) : '') + '&cu=INR&tn=' + encodeURIComponent(params.note || 'MetrePi ride');
+  return { upi: q };
+}
+
+/* ------------------------- HTTP ------------------------- */
+function doGet(e) { return handle((e && e.parameter) || {}); }
+function doPost(e) {
+  var params = (e && e.parameter) || {};
+  var payload = {};
+  try {
+    if (e && e.postData && e.postData.contents) payload = JSON.parse(e.postData.contents);
+    if (!params.action && payload.action) params.action = payload.action;
+    if (!params.token && payload.token) params.token = payload.token;
+  } catch (err) {}
+  return handle(params, payload);
+}
+
+function handle(params, payload) {
+  payload = payload || {};
+  var action = params.action || payload.action || 'ping';
+  try {
+    var data = route(action, payload, params);
+    return out({ ok: true, data: data });
+  } catch (err) {
+    return out({ ok: false, error: String(err && err.message ? err.message : err) });
+  }
+}
+function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+
+function route(action, p, params) {
+  switch (action) {
+    case 'ping': return { ok: true, now: now(), app: 'MetrePi' };
+    case 'getConfig': return CONFIG;
+    case 'setupAll': return setupAll();
+    case 'appendEvent':
+      var s = sessionOf(params);
+      appendObj('Events', { at: now(), kind: p.kind || 'event', phone: s ? s.phone : (p.phone || ''), rideId: p.rideId || '', data: p.data || JSON.stringify(p) });
+      return { ok: true };
+
+    case 'sendOtp': return sendOtp(p);
+    case 'verifyOtp': return verifyOtp(p);
+    case 'me': {
+      var m = requireAuth(params);
+      return { user: m.user, driver: findRow('Drivers', 'userId', m.user.id) };
+    }
+    case 'registerUser': return registerUser(p, params);
+    case 'registerDriver': return registerDriver(p, params);
+    case 'uploadFile': requireAuth(params, ['driver', 'user', 'admin']); return uploadFile(p);
+    case 'adminListDrivers': return adminListDrivers(params);
+    case 'adminApprove': return adminApprove(p, params);
+    case 'adminStats': return adminStats(params);
+
+    case 'createRide': return createRide(p);
+    case 'getRide': return getRide(params);
+    case 'listRides': return listRides(params);
+    case 'sendOffer': return sendOffer(p, params);
+    case 'acceptOffer': return acceptOffer(p, params);
+    case 'getRideOffers': return readTab('Offers').filter(function (o) { return String(o.rideId) === String(params.rideId); });
+    case 'startTrip': return startTrip(p, params);
+    case 'endTrip': return endTrip(p, params);
+    case 'saveLocation': return saveLocation(p, params);
+    case 'getLocations': return getLocations(params);
+    case 'upiLink': return upiLink(params);
+
+    default: throw new Error('Unknown action: ' + action);
+  }
+}

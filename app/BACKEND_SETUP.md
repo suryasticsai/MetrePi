@@ -1,0 +1,84 @@
+# MetrePi real app — setup
+
+The demo at the repo root is untouched. This folder (`app/`) is the working app:
+accounts, OTP login, driver KYC with admin approval, Google Drive document uploads,
+shareable QR links, negotiation, and live GPS tracking.
+
+## 1. Create the backend
+
+1. Create a Google Sheet named **MetrePi Real App**.
+2. In the Sheet: **Extensions → Apps Script**.
+3. Replace `Code.gs` with the contents of `app/code.gs` in this repo.
+4. Near the top, set `ADMIN_PHONES` to your 10-digit admin number, e.g. `['9876543210']`.
+5. Save. Run function `setupAll` once and authorize. This creates all tabs and a
+   **MetrePi KYC** folder in your Google Drive for driver documents.
+6. **Deploy → New deployment → Web app**:
+   - Execute as: **Me**
+   - Who has access: **Anyone**
+7. Copy the Web App URL (ends in `/exec`).
+
+After editing `code.gs` later: Deploy → Manage deployments → edit → **New version** → Deploy.
+
+## 2. Connect the app
+
+1. Open `https://suryasticsai.github.io/MetrePi/app/`
+2. **Settings → Apps Script Web App URL** → paste the `/exec` URL → Save URL → Test connection.
+3. The **App URL used inside QR codes** defaults to the app page URL. Keep it as-is unless
+   you host the app elsewhere.
+
+## 3. Accounts
+
+- **Passenger:** login with phone + OTP is enough for ride history. Sharing a QR does not
+  require registration. Guest requests work: create a ride without logging in.
+- **Driver:** login, then **Account → Driver registration**. Provide name, vehicle number,
+  model, type, licence number, ID proof type/number, optional regular route, preferred ₹/km,
+  and upload photo, licence scan, ID scan and vehicle photo. Status becomes **PENDING**.
+- **Admin:** log in with the phone number in `ADMIN_PHONES`. In **Admin**, approve or reject
+  drivers and open their uploaded documents from the list.
+
+Demo OTP: the code is returned in the response toast, so you can log in without SMS.
+
+## 4. QR sharing and details in the URL
+
+- **Passenger → driver:** Map → set pickup/drop (search or map tap) → create request.
+  The generated QR contains a link with all details encoded in the URL:
+  `#/invite?d=...` (from, to, distance, rate, ETA, fare, expiry, request id).
+  The driver scans it and sees a countdown, From/To, distance, preferred ₹/km,
+  time estimate, and total estimate with **Approve / Negotiate / Reject**.
+- **Driver → passenger:** an approved driver's Profile shows a driver QR with
+  `#/driver?d=...`. Masked phone and vehicle are hidden until the driver is approved;
+  after approval the passenger can see vehicle number, licence, ID proof and regular route.
+- You can also paste a shared link into **Scan QR → Or paste a shared link**.
+
+Negotiation has **no round limit**. Each counter starts a 60-second timer. Either side can
+approve the latest offer. Reject ends the request.
+
+## 5. Map and live tracking
+
+- **Map:** search a place via OpenStreetMap Nominatim, or tap the map to set pickup/drop.
+  The app reverse-geocodes tapped points and draws a route line. "Use my location" is available.
+- **Live ride:** once a trip starts, an approved driver's device streams GPS pings to
+  `LocationPings` (every 5 seconds). The passenger's Live ride screen polls the latest
+  position and shows the vehicle marker on a Leaflet map. SOS is logged to `Events`.
+
+Camera and GPS require HTTPS (GitHub Pages is HTTPS) and browser permission.
+
+## 6. Data map
+
+| Sheet tab | Contents |
+|---|---|
+| Users | phone, name, role (user/driver/admin), status, rate, UPI |
+| Drivers | vehicle, licence, ID proof, route, Drive file IDs + URLs, approval status |
+| OTP / Sessions | one-time codes and login tokens |
+| Rides | requests, status, distance, agreed rate, fare, timing |
+| Offers | every counter offer with 60 s expiry |
+| Trips / LocationPings | completed trips and GPS trail |
+| Events / SOS / Disputes | audit trail and safety actions |
+
+## 7. Prototype limits
+
+- OTP codes are returned in responses; tokens are bearer tokens in localStorage; the Web App
+  is public. Harden with real SMS, server secrets and short-lived tokens before production.
+- Distance is straight-line from the two map points, not road distance. OSRM can be added later.
+- Nominatim is rate-limited; use a paid geocoder for heavy traffic.
+- Apps Script quotas apply; this is a prototype data store, not a production database.

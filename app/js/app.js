@@ -1,0 +1,683 @@
+/* MetrePi real app — client logic. Backend: code.gs (Apps Script Web App). */
+(function () {
+  const API = window.MetrePiApi;
+  const U = window.MetrePiUtil;
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => Array.prototype.slice.call(r.querySelectorAll(s));
+  const view = $('#view');
+  const toastEl = $('#toast');
+
+  const S = {
+    user: API.getUser(),
+    draft: U.draft(),
+    map: null,
+    pick: null,
+    drop: null,
+    markers: {},
+    target: 'drop',
+    suggestions: [],
+    scan: null,
+    watchId: null,
+    poll: null,
+    activeRide: null,
+    negotiateRide: null
+  };
+  const GUNTUR = [16.3067, 80.4365];
+  let timers = [];
+
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const myPhone = () => (S.user && S.user.phone) || localStorage.getItem('mp2.phone') || '';
+  const isDriver = () => !!(S.user && (S.user.role === 'driver' || S.user.role === 'admin') && S.user.status === 'APPROVED');
+  const isAdmin = () => !!(S.user && S.user.role === 'admin');
+  function toast(msg) { toastEl.textContent = msg; toastEl.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => toastEl.classList.remove('show'), 2800); }
+  function stopTimers() { timers.forEach(clearInterval); timers = []; }
+  function every(ms, fn) { const t = setInterval(fn, ms); timers.push(t); return t; }
+  function stopScan() { if (S.scan) { try { S.scan.stop().catch(() => {}).finally(() => { try { S.scan.clear(); } catch (e) {} }); } catch (e) {} S.scan = null; } }
+  function stopTracking() { if (S.watchId != null) { navigator.geolocation && navigator.geolocation.clearWatch(S.watchId); S.watchId = null; } }
+
+  function parseRoute() {
+    const raw = (location.hash || '#/home').slice(1);
+    const i = raw.indexOf('?');
+    const path = (i < 0 ? raw : raw.slice(0, i)) || 'home';
+    return { path, q: new URLSearchParams(i < 0 ? '' : raw.slice(i + 1)) };
+  }
+  const pages = { home: renderHome, map: renderMap, scan: renderScan, requests: renderRequests, ride: renderRide, auth: renderAuth, admin: renderAdmin, profile: renderProfile, settings: renderSettings, invite: renderInvite, driver: renderDriver };
+  async function go() {
+    stopTimers(); stopScan(); stopTracking();
+    const r = parseRoute();
+    const fn = pages[r.path] || renderHome;
+    document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('active', a.dataset.nav === r.path));
+    $('#roleChip').hidden = !S.user;
+    $('#roleChip').textContent = S.user ? `${S.user.role} · ${S.user.status}` : '';
+    $('#topAvatar').textContent = S.user ? (S.user.name || 'MP').slice(0, 2).toUpperCase() : 'MP';
+    try { view.innerHTML = await fn(r.q); } catch (e) { view.innerHTML = `<section class="card"><h3>Could not load</h3><p class="muted">${esc(e.message)}</p><a class="btn btn-primary" href="#/settings">Check setup</a></section>`; }
+    view.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+    bindView(r.path, r.q);
+    every(1000, tickCountdowns);
+  }
+  const nav = (p) => { location.hash = '#/' + p; if (parseRoute().path === p) go(); };
+  function tickCountdowns() {
+    $$('[data-deadline]').forEach((el) => {
+      const left = Math.ceil((Number(el.dataset.deadline) - Date.now()) / 1000);
+      el.textContent = U.fmtTime(left);
+      if (left <= 0) el.textContent = '00:00';
+    });
+  }
+
+  /* ---------------- Shared pieces ---------------- */
+  function setupBanner() {
+    if (API.configured()) return '';
+    return `<section class="card" style="border-color:#ffd9a8;background:#fff9ee;margin-bottom:14px">
+      <h3>⚙️ Connect your backend</h3><p class="muted" style="font-size:14px;margin:6px 0 10px">This real app stores accounts, rides and KYC in Google Sheets + Drive. Deploy <code>code.gs</code> and paste the Web App URL in Settings.</p>
+      <a class="btn btn-primary" href="#/settings">Open Settings</a></section>`;
+  }
+  function meterHTML(km, rate, extra) {
+    return `<div class="meter"><div class="meter-head">Distance × Price = Estimate</div>
+      <div class="meter-row">
+        <div class="meter-cell"><span>Distance</span><b>${Number(km || 0).toFixed(1)} km</b></div><div class="meter-op">×</div>
+        <div class="meter-cell"><span>Price</span><b>${U.rate(rate)}/km</b></div><div class="meter-op">=</div>
+        <div class="meter-cell meter-total"><span>Estimate</span><b>${U.money(Number(km || 0) * Number(rate || 0))}</b></div>
+      </div>
+      <div class="rate-scale" style="margin-top:10px"><span>ETA ${U.eta(km)} min</span><span>Time × Price: ${U.eta(km)} min · ${U.money(Number(km || 0) * Number(rate || 0))}</span></div>
+      ${extra || ''}</div>`;
+  }
+  function deadlineHTML(ts) { return `<span class="timer" data-deadline="${Number(ts) || 0}">${U.fmtTime(((Number(ts) || 0) - Date.now()) / 1000)}</span>`; }
+
+  function detailHTML(p, opts) {
+    const o = opts || {};
+    const revealed = !!o.revealed;
+    const driver = p.driver || {};
+    return `
+      <div class="fare-line"><span>From</span><b>${esc(p.from)}</b></div>
+      <div class="fare-line"><span>To</span><b>${esc(p.to)}</b></div>
+      <div class="fare-line"><span>Distance</span><b>${Number(p.km || 0).toFixed(1)} km</b></div>
+      <div class="fare-line"><span>Time estimate</span><b>${U.eta(p.km)} min</b></div>
+      <div class="fare-line"><span>${o.driverView ? 'Your offer' : 'Preferred price'}</span><b>${U.rate(p.rate)}/km</b></div>
+      ${meterHTML(p.km, p.rate)}
+      ${o.driverCard ? `
+        <div class="driver" style="margin-top:12px"><div class="pic">🧔</div><div style="flex:1">
+          <div style="font-weight:800">${esc(driver.name || 'Driver')}</div>
+          <div class="muted" style="font-size:13px">${revealed ? esc(U.maskPhone(driver.phone)) + ' · ' + esc(U.maskVehicle(driver.vehicleNo)) : 'Details hidden until approved'}</div>
+        </div><span class="pill ${revealed ? '' : 'warn'}">${revealed ? 'Approved' : 'Pending approval'}</span></div>
+        ${revealed ? `<div class="kyc" style="margin-top:10px">
+          <div class="row"><div class="ico">🚘</div><div><div class="t">Vehicle</div><div class="s">${esc(driver.vehicleModel)} · ${esc(driver.vehicleType)} · ${esc(driver.vehicleNo)}</div></div></div>
+          <div class="row"><div class="ico">🪪</div><div><div class="t">License</div><div class="s">${esc(driver.licenseNo)}</div></div></div>
+          <div class="row"><div class="ico">🪪</div><div><div class="t">ID proof</div><div class="s">${esc(driver.idProofType)} · ${esc(driver.idProofNo)}</div></div></div>
+          <div class="row"><div class="ico">🔁</div><div><div class="t">Regular route</div><div class="s">${esc(driver.route || 'Not shared')}</div></div></div>
+          ${driver.licenseUrl ? `<a class="row link" href="${esc(driver.licenseUrl)}" target="_blank" rel="noopener"><div class="ico">📄</div><div class="t">View license document</div><div class="end">↗</div></a>` : ''}
+          ${driver.idUrl ? `<a class="row link" href="${esc(driver.idUrl)}" target="_blank" rel="noopener"><div class="ico">📄</div><div class="t">View ID document</div><div class="end">↗</div></a>` : ''}
+        </div>` : ''}` : ''}`;
+  }
+
+  function decisionHTML(id) {
+    return `<div class="grid" style="grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px">
+      <button class="btn btn-primary" data-act="approve" data-id="${esc(id)}">Approve</button>
+      <button class="btn btn-ghost" data-act="negotiate" data-id="${esc(id)}">Negotiate</button>
+      <button class="btn btn-ghost" data-act="reject" data-id="${esc(id)}" style="color:var(--danger)">Reject</button>
+    </div>`;
+  }
+  function negotiateFormHTML(id, rate) {
+    return `<div class="card" style="margin-top:12px"><div class="field"><label>Your counter price per km (₹)</label>
+      <input class="input" id="offerRate" type="number" min="8" max="25" step="0.5" value="${Number(rate || 12).toFixed(1)}" /></div>
+      <button class="btn btn-primary btn-block" data-act="send-offer" data-id="${esc(id)}">Send counter offer · 60 s timer</button>
+      <p class="muted" style="font-size:12px;margin-top:8px">Unlimited rounds. Each offer expires in 60 seconds.</p></div>`;
+  }
+  function offersHTML(offers) {
+    if (!offers || !offers.length) return '';
+    return `<h3 class="group-title">Offer history</h3><div class="list">${offers.slice().reverse().map((o) => `
+      <div class="row"><div class="ico">💬</div><div><div class="t">${U.rate(o.rate)}/km by ${esc(o.role || o.actor)}</div>
+      <div class="s">${U.when(o.createdAt)} · ${esc(o.status)}</div></div>
+      <div class="end">${o.status === 'OPEN' ? deadlineHTML(o.expiresAt) : ''}</div></div>`).join('')}</div>`;
+  }
+
+  /* ---------------- Views ---------------- */
+  async function renderHome() {
+    let rides = [];
+    if (API.configured()) { try { rides = await API.listRides(); } catch (e) { rides = []; } }
+    const spent = rides.reduce((a, r) => a + Number(r.finalFare || r.fare || 0), 0);
+    const km = rides.reduce((a, r) => a + Number(r.actualKm || r.km || 0), 0);
+    const active = rides.filter((r) => ['PENDING', 'AGREED', 'IN_PROGRESS'].indexOf(r.status) !== -1);
+    return `${setupBanner()}
+      <div class="page-head"><div><h1>${S.user ? 'Hi, ' + esc((S.user.name || '').split(' ')[0]) : 'Welcome to MetrePi'} 👋</h1><p>Agree a fair per-km fare. No commission.</p></div><a class="btn btn-primary" href="#/map">+ Request a ride</a></div>
+      <section class="hero"><h1>Your ride, your rate</h1><p>Share a QR with a driver, or scan theirs. Negotiate openly and pay directly.</p>
+        <div class="cta"><a class="btn btn-primary" href="#/map">Request ride</a><a class="btn btn-ghost" href="#/scan">Scan QR</a></div><span class="deco">🛺</span></section>
+      <div class="stats" style="margin-top:14px">
+        <div class="card stat"><div class="k">Rides</div><div class="v">${rides.length}</div><div class="d">all time</div></div>
+        <div class="card stat"><div class="k">Spent</div><div class="v">${U.money(spent)}</div><div class="d">direct to driver</div></div>
+        <div class="card stat"><div class="k">Distance</div><div class="v">${km.toFixed(1)}<small style="font-size:13px"> km</small></div><div class="d">travelled</div></div>
+        <div class="card stat"><div class="k">Status</div><div class="v" style="font-size:18px">${S.user ? esc(S.user.role) : 'Guest'}</div><div class="d">${S.user ? esc(S.user.status) : 'QR works without login'}</div></div>
+      </div>
+      <div class="dash-grid" style="margin-top:14px">
+        <section class="card"><h3 style="margin-bottom:10px">Active requests</h3>
+          ${active.length ? `<div class="list">${active.map((r) => `<div class="row"><div class="ico">🛺</div><div><div class="t">${esc(r.from)} → ${esc(r.to)}</div><div class="s">${U.when(r.createdAt)} · ${esc(r.status)}</div></div><div class="end">${U.rate(r.agreedRate || r.rate)}</div></div>`).join('')}</div>` : '<p class="muted">No active requests. Create one on the map.</p>'}
+        </section>
+        <section class="card"><h3 style="margin-bottom:10px">Quick links</h3><div class="list">
+          <a class="row link" href="#/auth"><div class="ico">🔐</div><div class="t">Account & driver KYC</div><div class="end">›</div></a>
+          <a class="row link" href="#/admin"><div class="ico">🛡️</div><div class="t">Admin approvals</div><div class="end">›</div></a>
+          <a class="row link" href="#/settings"><div class="ico">⚙️</div><div class="t">Backend & sharing setup</div><div class="end">›</div></a>
+        </div></section>
+      </div>`;
+  }
+
+  async function renderMap() {
+    const d = S.draft;
+    return `${setupBanner()}
+      <div class="page-head"><div><h1>Map & request</h1><p>Search a place or tap the map to pick pickup and drop.</p></div><span class="pill">Searchable map</span></div>
+      <div class="map-grid"><div>
+        <div class="map-wrap">
+          <div class="map" id="map"></div>
+          <div class="map-search" style="flex-direction:column">
+            <input class="input" id="placeSearch" placeholder="Search place (try 'Guntur railway station')" aria-label="Search place" />
+            <div id="suggestions" class="suggestions" hidden></div>
+          </div>
+          <div class="map-overlay"><span class="chip" id="pickChip">📍 Pickup: ${d.pick ? esc(d.pick.name).slice(0, 24) : 'tap map'}</span><span class="chip" id="dropChip">🏁 Drop: ${d.drop ? esc(d.drop.name).slice(0, 24) : 'tap map'}</span></div>
+        </div>
+        <div class="card" style="margin-top:14px">
+          <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
+            <button class="btn btn-ghost" data-act="target" data-target="pick">Set pickup by map tap</button>
+            <button class="btn btn-ghost" data-act="target" data-target="drop">Set drop by map tap</button>
+          </div>
+          <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">
+            <button class="btn btn-ghost" data-act="locate-me">📍 Use my location</button>
+            <button class="btn btn-ghost" data-act="clear-points">Clear points</button>
+          </div>
+        </div>
+      </div>
+      <aside class="sheet" id="sheet">
+        <h3 style="margin-bottom:8px">Your trip</h3>
+        <div class="fare-line"><span>Pickup</span><b id="pickLabel">${d.pick ? esc(d.pick.name) : 'Not set'}</b></div>
+        <div class="fare-line"><span>Drop</span><b id="dropLabel">${d.drop ? esc(d.drop.name) : 'Not set'}</b></div>
+        <div class="fare-line"><span>Road distance</span><b id="distLabel">${d.km ? Number(d.km).toFixed(1) + ' km' : '—'}</b></div>
+        <div id="meterSlot">${meterHTML(d.km || 0, d.rate)}</div>
+        <div class="negotiate"><div class="negotiate-head"><span>Your price per km</span><span class="muted">₹8 – ₹25</span></div>
+          <div class="adj"><button data-act="rate-down">−</button><b id="rateLabel">${U.rate(d.rate)}</b><button data-act="rate-up">+</button></div>
+        </div>
+        <div class="seg" style="margin-top:12px">${['Auto', 'Shared', 'Cab'].map((m) => `<button data-act="mode" data-mode="${m}" class="${m === d.mode ? 'on' : ''}">${m}</button>`).join('')}</div>
+        <button class="btn btn-primary btn-block" data-act="create-ride" style="margin-top:14px">Create ride request & QR</button>
+        <p class="muted" style="font-size:12px;margin-top:8px;text-align:center">Passengers can share a QR without registering. Drivers must register and be approved.</p>
+        <div id="createdSlot"></div>
+      </aside></div>`;
+  }
+
+  async function renderScan() {
+    return `${setupBanner()}
+      <div class="page-head"><div><h1>Scan QR</h1><p>Scan a passenger request or an approved driver profile.</p></div><span class="pill">Live camera</span></div>
+      <div class="two"><section class="card">
+        <div class="scanner" id="scanner"><div class="frame"><div class="laser"></div></div><div class="scanner-cap">Point at a MetrePi QR code</div></div>
+        <div class="grid" style="grid-template-columns:1fr 1fr;margin-top:14px"><button class="btn btn-primary" data-act="start-scan">Start camera</button><button class="btn btn-ghost" data-act="stop-scan">Stop</button></div>
+      </section><section class="card"><h3 style="margin-bottom:10px">Or paste a shared link</h3>
+        <div class="field"><label>MetrePi link</label><input class="input" id="linkInput" placeholder="#/invite?d=..." /></div>
+        <button class="btn btn-primary btn-block" data-act="open-link">Open link</button>
+        <p class="muted" style="font-size:13px;margin-top:12px">The QR carries all ride details in the URL, so it works even offline. When a backend is connected, details are verified against your Sheet.</p>
+      </section></div>`;
+  }
+
+  async function renderRequests() {
+    let rides = [];
+    if (API.configured()) { try { rides = await API.listRides(); } catch (e) { return `${setupBanner()}<p class="muted">${esc(e.message)}</p>`; } }
+    let offers = [];
+    if (S.negotiateRide && API.configured()) { try { const o = await API.getRideOffers(S.negotiateRide); offers = Array.isArray(o) ? o : (o.offers || []); } catch (e) {} }
+    return `${setupBanner()}
+      <div class="page-head"><div><h1>Requests</h1><p>Ride requests, negotiation and decisions.</p></div><a class="btn btn-primary" href="#/map">+ New request</a></div>
+      <section class="card"><div class="list">${rides.length ? rides.map((r) => {
+        const mine = !!(S.user && (r.passengerPhone === S.user.phone || r.driverId));
+        const open = r.status === 'PENDING' || r.status === 'AGREED' || r.status === 'IN_PROGRESS';
+        return `<div class="row"><div class="ico">🛺</div><div><div class="t">${esc(r.from)} → ${esc(r.to)}</div>
+          <div class="s">${U.when(r.createdAt)} · ${Number(r.km || 0).toFixed(1)} km · ${U.rate(r.agreedRate || r.rate)}/km · ${esc(r.status)}</div></div>
+          <div class="end">${U.money(r.finalFare || r.fare)}${r.status === 'PENDING' ? `<div class="s">${deadlineHTML(r.expiresAt)}</div>` : ''}</div></div>
+          ${open ? `<div class="grid" style="grid-template-columns:repeat(3,1fr);gap:8px;padding:0 12px 12px">
+            <button class="btn btn-primary btn-sm" data-act="view-request" data-id="${esc(r.id)}">Open</button>
+            <button class="btn btn-ghost btn-sm" data-act="negotiate" data-id="${esc(r.id)}">Negotiate</button>
+            <button class="btn btn-ghost btn-sm" data-act="reject" data-id="${esc(r.id)}">Reject</button></div>` : ''}
+          ${r.status === 'AGREED' ? `<div style="padding:0 12px 12px"><button class="btn btn-primary btn-block btn-sm" data-act="start-trip" data-id="${esc(r.id)}">Start trip</button></div>` : ''}
+          ${r.status === 'IN_PROGRESS' ? `<div style="padding:0 12px 12px"><button class="btn btn-primary btn-block btn-sm" data-act="open-trip" data-id="${esc(r.id)}">Live tracking</button></div>` : ''}
+          ${S.negotiateRide === r.id ? negotiateFormHTML(r.id, r.rate) : ''}
+        </div>`;
+      }).join('') : '<p class="muted">No requests yet.</p>'}</div></section>
+      ${offers.length ? offersHTML(offers) : ''}`;
+  }
+
+  async function renderInvite(q) {
+    let p = U.unb64url(q.get('d') || '') || {};
+    S.qrPayload = p;
+    if (p.rideId || p.id) { try { const live = await API.getRide(p.rideId || p.id); p = Object.assign({}, p, live.ride, { driver: live.driver }); } catch (e) {} }
+    S.qrPayload = p;
+    return `${setupBanner()}
+      <div class="page-head"><div><h1>Ride request</h1><p>${isDriver() ? 'Driver view' : 'Login as an approved driver to respond.'}</p></div>
+        <span class="pill ${isDriver() ? '' : 'warn'}">${isDriver() ? 'Driver approved' : 'View only'}</span></div>
+      <section class="card">
+        <div class="hero" style="padding:14px;margin-bottom:12px"><div style="font-size:13px;opacity:.85">Request expires in</div><div class="big-timer">${deadlineHTML(p.expiresAt || Date.now() + 600000)}</div></div>
+        <h3 style="margin-bottom:8px">${esc(p.passengerName || 'Passenger')} · ${esc(p.mode || 'Auto')}</h3>
+        ${detailHTML(p, { driverView: true })}
+        <p class="muted" style="font-size:13px;margin-top:10px">Passenger: ${esc(p.passengerName || 'Guest')} · ${esc(U.maskPhone(p.passengerPhone))}</p>
+        ${isDriver() ? decisionHTML(p.id || p.rideId) : `<a class="btn btn-primary btn-block" href="#/auth" style="margin-top:14px">Login as driver to approve or negotiate</a>`}
+        ${S.negotiateRide === (p.id || p.rideId) ? negotiateFormHTML(p.id || p.rideId, p.rate) : ''}
+      </section>`;
+  }
+
+  async function renderDriver(q) {
+    let p = U.unb64url(q.get('d') || '') || {};
+    S.qrPayload = p;
+    if (p.rideId || p.id) { try { const live = await API.getRide(p.rideId || p.id); p = Object.assign({}, p, live.ride, { driver: live.driver }); } catch (e) {} }
+    p.driver = Object.assign({}, p.driver || {}, {
+      name: p.name || (p.driver && p.driver.name), phone: p.phone || (p.driver && p.driver.phone),
+      vehicleNo: p.vehicleNo || (p.driver && p.driver.vehicleNo), vehicleModel: p.vehicleModel || (p.driver && p.driver.vehicleModel),
+      vehicleType: p.vehicleType || (p.driver && p.driver.vehicleType), licenseNo: p.licenseNo || (p.driver && p.driver.licenseNo),
+      idProofType: p.idProofType || (p.driver && p.driver.idProofType), idProofNo: p.idProofNo || (p.driver && p.driver.idProofNo),
+      route: p.route || (p.driver && p.driver.route), licenseUrl: p.licenseUrl || (p.driver && p.driver.licenseUrl),
+      idUrl: p.idUrl || (p.driver && p.driver.idUrl)
+    });
+    S.qrPayload = p;
+    const revealed = !!p.approved || p.status === 'AGREED' || p.status === 'IN_PROGRESS' || p.status === 'COMPLETED';
+    return `${setupBanner()}
+      <div class="page-head"><div><h1>Driver profile</h1><p>Shared by QR. Details unlock after approval.</p></div><span class="pill ${revealed ? '' : 'warn'}">${revealed ? 'Approved' : 'Not approved yet'}</span></div>
+      <section class="card">
+        ${detailHTML(p, { driverCard: true, revealed })}
+        <p class="muted" style="font-size:13px;margin-top:10px">Driver prefers ${U.rate(p.rate || p.preferredRate)}/km. Fare is distance × agreed rate. Pay directly: cash or UPI.</p>
+        ${decisionHTML(p.id || p.rideId || p.driverId)}
+        ${S.negotiateRide === (p.id || p.rideId) ? negotiateFormHTML(p.id || p.rideId, p.rate) : ''}
+      </section>`;
+  }
+
+  async function renderRide() {
+    const id = S.activeRide || localStorage.getItem('mp2.activeRide') || '';
+    if (!id) return `${setupBanner()}<section class="card" style="text-align:center;padding:30px"><div style="font-size:48px">🛺</div><h3>No active ride</h3><p class="muted">Create and agree a ride first.</p><a class="btn btn-primary" href="#/map">Go to map</a></section>`;
+    let r = {};
+    try { r = (await API.getRide(id)).ride || {}; } catch (e) { return `<p class="muted">${esc(e.message)}</p>`; }
+    S.liveRide = r;
+    const secs = r.startAt ? Math.floor((Date.now() - Number(r.startAt)) / 1000) : 0;
+    const km = Number(r.actualKm || r.km || 0);
+    return `${setupBanner()}
+      <div class="page-head"><div><h1>Live ride</h1><p>${esc(r.from)} → ${esc(r.to)}</p></div><span class="chip chip-live"><i></i> Live GPS</span></div>
+      <div class="dash-grid"><div class="grid">
+        <section class="card trip-hero"><div class="t">Elapsed time</div><div class="big-timer" id="liveClock">${U.fmtTime(secs)}</div>
+          <div class="metrics"><div><b id="liveKm">${km.toFixed(2)} km</b><span>Distance</span></div><div><b>${U.rate(r.agreedRate || r.rate)}</b><span>Per km</span></div><div><b>${U.money(km * Number(r.agreedRate || r.rate || 0))}</b><span>Fare</span></div></div>
+          <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px"><button class="btn btn-ghost" data-act="sos">🆘 SOS</button><button class="btn btn-primary" data-act="end-trip" data-id="${esc(r.id)}">✓ End trip</button></div>
+        </section>
+        <section class="card"><h3 style="margin-bottom:8px">Live vehicle location</h3><div class="map" id="liveMap" style="height:320px"></div>
+          <p class="muted" style="font-size:12px;margin-top:8px">Driver GPS pings are stored in the Sheet; passengers poll the latest position.</p></section>
+      </div><div class="grid"><section class="card"><h3 style="margin-bottom:8px">Trip details</h3>
+        ${detailHTML(r, { driverView: true })}</section></div></div>`;
+  }
+
+  async function renderAuth() {
+    const u = S.user;
+    let drv = null;
+    if (u && API.configured()) { try { drv = (await API.me()).driver; } catch (e) {} }
+    return `${setupBanner()}
+      <div class="page-head"><div><h1>Account</h1><p>OTP login. Passengers stay simple; drivers add KYC for approval.</p></div></div>
+      <div class="two"><div>
+        <section class="card"><h3 style="margin-bottom:10px">${u ? 'Signed in' : 'Login with OTP'}</h3>
+          ${u ? `<div class="fare-line"><span>Phone</span><b>${esc(u.phone)}</b></div><div class="fare-line"><span>Role</span><b>${esc(u.role)}</b></div><div class="fare-line"><span>Status</span><b>${esc(u.status)}</b></div>
+            <button class="btn btn-ghost btn-block" data-act="logout" style="margin-top:12px">Sign out</button>` : `
+          <div class="field"><label>Phone number</label><input class="input" id="otpPhone" placeholder="10-digit mobile" /></div>
+          <button class="btn btn-primary btn-block" data-act="send-otp">Send OTP</button>
+          <div class="field" style="margin-top:12px"><label>OTP code</label><input class="input" id="otpCode" placeholder="6 digits" /></div>
+          <button class="btn btn-ghost btn-block" data-act="verify-otp">Verify & login</button>
+          <p class="muted" style="font-size:12px;margin-top:8px">Demo backend returns the OTP in the response so you can test without SMS.</p>`}
+        </section>
+        ${u ? `<section class="card" style="margin-top:14px"><h3 style="margin-bottom:10px">Simple user profile</h3>
+          <div class="field"><label>Name</label><input class="input" id="userName" value="${esc(u.name)}" /></div>
+          <div class="field"><label>UPI ID (optional)</label><input class="input" id="userUpi" value="${esc(u.upiId || '')}" /></div>
+          <button class="btn btn-primary btn-block" data-act="save-user">Save profile</button></section>` : ''}
+      </div><div>
+        <section class="card"><h3 style="margin-bottom:8px">Driver registration</h3>
+          <p class="muted" style="font-size:13px;margin-bottom:12px">Requires name, vehicle, licence and ID proof. Photos go to Google Drive. An admin must approve you before you can accept rides.</p>
+          ${!u ? '<p class="muted">Login first to register as a driver.</p>' : drv && drv.status === 'APPROVED' ? `<div class="hero" style="padding:14px">✅ Approved driver · ${esc(drv.vehicleNo)}</div>` : `
+          <div class="field"><label>Full name</label><input class="input" id="drvName" value="${esc(u.name)}" /></div>
+          <div class="field"><label>Vehicle number</label><input class="input" id="drvVehicleNo" placeholder="AP 07 AX 4821" /></div>
+          <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
+            <div class="field"><label>Vehicle model</label><input class="input" id="drvModel" placeholder="Bajaj RE" /></div>
+            <div class="field"><label>Vehicle type</label><select class="input" id="drvType"><option>Auto</option><option>Shared</option><option>Cab</option></select></div>
+          </div>
+          <div class="field"><label>License number</label><input class="input" id="drvLicense" /></div>
+          <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
+            <div class="field"><label>ID proof type</label><select class="input" id="drvIdType"><option>Aadhaar</option><option>Voter ID</option><option>Passport</option></select></div>
+            <div class="field"><label>ID proof number</label><input class="input" id="drvIdNo" /></div>
+          </div>
+          <div class="field"><label>Regular route (optional)</label><input class="input" id="drvRoute" placeholder="Kothapet → AU College" /></div>
+          <div class="field"><label>Preferred ₹/km</label><input class="input" id="drvRate" type="number" value="12" step="0.5" /></div>
+          <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
+            <div class="field"><label>Photo</label><input class="input" type="file" id="fPhoto" accept="image/*" /></div>
+            <div class="field"><label>License scan</label><input class="input" type="file" id="fLicense" accept="image/*,application/pdf" /></div>
+            <div class="field"><label>ID proof scan</label><input class="input" type="file" id="fId" accept="image/*,application/pdf" /></div>
+            <div class="field"><label>Vehicle photo</label><input class="input" type="file" id="fVehicle" accept="image/*" /></div>
+          </div>
+          <button class="btn btn-primary btn-block" data-act="register-driver">Submit for approval</button>
+          ${drv && drv.status === 'PENDING' ? '<p class="pill warn" style="margin-top:10px;display:inline-block">Pending admin approval</p>' : ''}`}
+        </section>
+      </div></div>`;
+  }
+
+  async function renderAdmin() {
+    if (!isAdmin()) return `${setupBanner()}<section class="card"><h3>Admin only</h3><p class="muted">Login with the admin phone (set in code.gs).</p><a class="btn btn-primary" href="#/auth">Go to login</a></section>`;
+    let drivers = [], stats = {};
+    try { drivers = await API.adminListDrivers(); stats = await API.adminStats(); } catch (e) { return `<p class="muted">${esc(e.message)}</p>`; }
+    return `${setupBanner()}
+      <div class="page-head"><div><h1>Admin</h1><p>Approve drivers and review KYC documents.</p></div></div>
+      <div class="stats" style="margin-bottom:14px">
+        <div class="card stat"><div class="k">Drivers</div><div class="v">${stats.drivers || 0}</div></div>
+        <div class="card stat"><div class="k">Pending</div><div class="v">${stats.pending || 0}</div></div>
+        <div class="card stat"><div class="k">Approved</div><div class="v">${stats.approved || 0}</div></div>
+        <div class="card stat"><div class="k">Rides</div><div class="v">${stats.rides || 0}</div></div>
+      </div>
+      <section class="card"><h3 style="margin-bottom:10px">Driver approvals</h3><div class="list">
+        ${drivers.length ? drivers.map((d) => `<div class="row"><div class="ico">🧔</div><div style="flex:1">
+          <div class="t">${esc(d.name)} · ${esc(d.vehicleNo || 'no vehicle')}</div>
+          <div class="s">${esc(d.phone)} · ${esc(d.licenseNo)} · ${esc(d.status)}</div>
+          <div class="s">Docs: ${d.licenseUrl ? `<a href="${esc(d.licenseUrl)}" target="_blank" rel="noopener">License</a>` : '—'} · ${d.idUrl ? `<a href="${esc(d.idUrl)}" target="_blank" rel="noopener">ID</a>` : '—'} · ${d.vehicleUrl ? `<a href="${esc(d.vehicleUrl)}" target="_blank" rel="noopener">Vehicle</a>` : '—'}</div>
+        </div><div class="grid" style="gap:6px"><button class="btn btn-primary btn-sm" data-act="admin-decision" data-id="${esc(d.id)}" data-yes="1">Approve</button><button class="btn btn-ghost btn-sm" data-act="admin-decision" data-id="${esc(d.id)}" data-yes="0">Reject</button></div></div>`).join('') : '<p class="muted">No driver applications yet.</p>'}
+      </div></section>`;
+  }
+
+  async function renderProfile() {
+    const u = S.user;
+    let drv = null;
+    if (u && API.configured()) { try { drv = (await API.me()).driver; } catch (e) {} }
+    const driverQr = drv && drv.status === 'APPROVED' ? U.makeLink('driver', {
+      driverId: drv.id, name: drv.name, phone: drv.phone, vehicleNo: drv.vehicleNo,
+      vehicleModel: drv.vehicleModel, vehicleType: drv.vehicleType, licenseNo: drv.licenseNo,
+      idProofType: drv.idProofType, idProofNo: drv.idProofNo, route: drv.route,
+      rate: Number(drv.preferredRate || 12), approved: true
+    }) : '';
+    S.driverQrLink = driverQr;
+    return `${setupBanner()}
+      <div class="page-head"><div><h1>Profile</h1><p>${u ? 'Your account and driver status.' : 'Guest — QR sharing works without an account.'}</p></div><a class="btn btn-ghost" href="#/auth">Account</a></div>
+      <div class="two"><section class="card">
+        <div class="profile-head"><div class="big-av">${esc((u && u.name || 'MP').slice(0, 2).toUpperCase())}</div><div><h2 style="font-size:20px">${esc(u ? u.name : 'Guest user')}</h2>
+          <div class="muted">${esc(u ? U.maskPhone(u.phone) : 'No phone')}</div><div class="verified">${u ? '✔ ' + esc(u.role) + ' · ' + esc(u.status) : 'Share QR without registration'}</div></div></div>
+        ${u ? `<div class="fare-line" style="margin-top:14px"><span>Preferred rate</span><b>${U.rate(u.preferredRate || 12)}/km</b></div><div class="fare-line"><span>UPI</span><b>${esc(u.upiId || '—')}</b></div>` : ''}
+      </section><section class="card"><h3 style="margin-bottom:10px">Driver KYC</h3>
+        ${drv ? `<div class="fare-line"><span>Status</span><b>${esc(drv.status)}</b></div><div class="fare-line"><span>Vehicle</span><b>${esc(drv.vehicleNo)}</b></div><div class="fare-line"><span>License</span><b>${esc(drv.licenseNo)}</b></div>` : '<p class="muted">Not registered as a driver.</p>'}
+        <a class="btn btn-ghost btn-block" href="#/auth" style="margin-top:12px">Manage driver account</a>
+      </section></div>
+      ${driverQr ? `<section class="card" style="margin-top:14px"><h3 style="margin-bottom:8px">Your driver QR</h3><p class="muted" style="font-size:13px">Passengers scan this to see your approved details and preferred rate.</p>
+        <div id="driverQr" class="qr-real" style="width:180px;height:180px;margin:12px auto"></div>
+        <button class="btn btn-ghost btn-block" data-act="copy-link" data-link="${esc(driverQr)}">Copy share link</button></section>` : ''}`;
+  }
+
+  async function renderSettings() {
+    return `${setupBanner()}
+      <div class="page-head"><div><h1>Settings</h1><p>Connect the Apps Script backend and set your share link.</p></div></div>
+      <div class="two"><div>
+        <section class="card"><h3 style="margin-bottom:10px">Google Sheets backend</h3>
+          <div class="field"><label>Apps Script Web App URL</label><input class="input" id="backendUrl" value="${esc(API.getUrl())}" placeholder="https://script.google.com/macros/s/.../exec" /></div>
+          <button class="btn btn-primary btn-block" data-act="save-backend">Save URL</button>
+          <button class="btn btn-ghost btn-block" data-act="test-backend" style="margin-top:8px">Test connection</button>
+          <p class="muted" style="font-size:13px;margin-top:10px">Deploy <code>app/code.gs</code> as a Web App (execute as you, access: anyone), then paste the URL here. Run <code>setupAll()</code> once in Apps Script.</p>
+        </section>
+        <section class="card" style="margin-top:14px"><h3 style="margin-bottom:10px">Share link base</h3>
+          <div class="field"><label>App URL used inside QR codes</label><input class="input" id="appUrl" value="${esc(API.getAppUrl())}" /></div>
+          <button class="btn btn-ghost btn-block" data-act="save-appurl">Save app URL</button>
+          <p class="muted" style="font-size:13px;margin-top:8px">QR codes contain this URL plus all ride details, so a scan opens the right page directly.</p>
+        </section>
+      </div><div><section class="card"><h3 style="margin-bottom:10px">What is stored where</h3>
+        <div class="fare-line"><span>Accounts & sessions</span><b>Users / Sessions</b></div>
+        <div class="fare-line"><span>OTP codes</span><b>OTP tab</b></div>
+        <div class="fare-line"><span>Driver KYC</span><b>Drivers + Google Drive</b></div>
+        <div class="fare-line"><span>Rides & offers</span><b>Rides / Offers</b></div>
+        <div class="fare-line"><span>GPS pings</span><b>LocationPings</b></div>
+        <div class="fare-line"><span>SOS / disputes</span><b>SOS / Disputes</b></div>
+        <p class="muted" style="font-size:12px;margin-top:10px">Change <code>ADMIN_PHONES</code> in code.gs to your own number, then redeploy.</p>
+      </section><section class="card" style="margin-top:14px"><h3>Prototype notice</h3><p class="muted" style="font-size:13px">OTP codes are returned in demo responses, tokens are bearer tokens in localStorage, and the Web App is public. Harden before real use. See <code>app/BACKEND_SETUP.md</code>.</p>
+        <a class="btn btn-ghost btn-block" href="../index.html" style="margin-top:10px">Open the untouched demo</a></section>
+      </div></div>`;
+  }
+
+  /* ---------------- Binding ---------------- */
+  function bindView(path, q) {
+    if (path === 'map') setTimeout(initMap, 0);
+    if (path === 'profile' && S.driverQrLink) drawDriverQr();
+    if (path === 'scan') { if (stateAutoScan) setTimeout(startScan, 0); }
+    if (path === 'ride') { setTimeout(initLiveMap, 0); if (isDriver()) startTracking(); startPolling(); }
+    const search = $('#placeSearch');
+    if (search) search.addEventListener('input', () => searchPlaces(search.value));
+  }
+  let stateAutoScan = false;
+
+  function drawDriverQr() {
+    const box = $('#driverQr');
+    if (!box || typeof QRCode === 'undefined' || !S.driverQrLink) return;
+    box.innerHTML = '';
+    new QRCode(box, { text: S.driverQrLink, width: 180, height: 180, colorDark: '#0f1b19', colorLight: '#ffffff' });
+  }
+  async function startScan() {
+    const el = $('#scanner');
+    if (!el || typeof Html5Qrcode === 'undefined') return;
+    stopScan();
+    el.innerHTML = '<div id="reader" class="reader"></div><div class="scanner-cap">Point at a MetrePi QR</div>';
+    S.scan = new Html5Qrcode('reader');
+    try {
+      await S.scan.start({ facingMode: 'environment' }, { fps: 10, qrbox: 220 }, (text) => {
+        const parsed = U.parseScanned(text);
+        stopScan();
+        if (!parsed.data) { toast('Not a MetrePi QR'); return; }
+        location.hash = '#/' + parsed.type + '?d=' + U.b64url(parsed.data);
+        if (parseRoute().path === parsed.type) go();
+      }, () => {});
+    } catch (e) { toast('Camera unavailable — paste the link instead'); }
+  }
+
+  /* ---------------- Map ---------------- */
+  async function initMap() {
+    const el = $('#map');
+    if (!el || typeof L === 'undefined') return;
+    if (S.map) { S.map.remove(); S.map = null; }
+    S.map = L.map(el, { zoomControl: false }).setView(GUNTUR, 14);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(S.map);
+    L.control.zoom({ position: 'bottomright' }).addTo(S.map);
+    S.markers = {};
+    if (S.pick) S.markers.pick = L.marker([S.pick.lat, S.pick.lng]).addTo(S.map).bindPopup('📍 ' + S.pick.name);
+    if (S.drop) S.markers.drop = L.marker([S.drop.lat, S.drop.lng]).addTo(S.map).bindPopup('🏁 ' + S.drop.name);
+    drawRoute();
+    S.map.on('click', (e) => setPoint(S.target, e.latlng.lat, e.latlng.lng));
+    setTimeout(() => S.map && S.map.invalidateSize(), 150);
+  }
+  function drawRoute() {
+    if (!S.map) return;
+    if (S.routeLine) { S.map.removeLayer(S.routeLine); S.routeLine = null; }
+    if (S.pick && S.drop) {
+      S.routeLine = L.polyline([[S.pick.lat, S.pick.lng], [S.drop.lat, S.drop.lng]], { color: '#0f6b5c', weight: 5, dashArray: '2 10' }).addTo(S.map);
+      S.map.fitBounds([[S.pick.lat, S.pick.lng], [S.drop.lat, S.drop.lng]], { padding: [60, 60] });
+    }
+  }
+  async function setPoint(kind, lat, lng) {
+    let name = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+    try {
+      const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`);
+      const j = await r.json();
+      if (j && j.display_name) name = j.display_name.split(',').slice(0, 3).join(',').trim();
+    } catch (e) {}
+    const pt = { lat, lng, name };
+    S[kind] = pt;
+    U.setDraft(kind === 'pick' ? { pick: pt } : { drop: pt });
+    if (S.map) {
+      if (S.markers[kind]) S.map.removeLayer(S.markers[kind]);
+      S.markers[kind] = L.marker([lat, lng]).addTo(S.map).bindPopup((kind === 'pick' ? '📍 ' : '🏁 ') + name);
+      drawRoute();
+    }
+    const chip = $(`#${kind}Chip`), label = $(`#${kind === 'pick' ? 'pick' : 'drop'}Label`);
+    if (chip) chip.textContent = (kind === 'pick' ? '📍 Pickup: ' : '🏁 Drop: ') + name.slice(0, 24);
+    if (label) label.textContent = name;
+    updateMeter();
+  }
+  function updateMeter() {
+    if (!S.pick || !S.drop) return;
+    const d = S.draft;
+    const km = +(Math.abs(S.pick.lat - S.drop.lat) * 111 + Math.abs(S.pick.lng - S.drop.lng) * 100).toFixed(1);
+    U.setDraft({ km });
+    const slot = $('#meterSlot'); if (slot) slot.innerHTML = meterHTML(km, d.rate);
+    const dist = $('#distLabel'); if (dist) dist.textContent = km.toFixed(1) + ' km';
+  }
+  async function searchPlaces(q) {
+    const box = $('#suggestions');
+    if (!box || !q || q.length < 3) { if (box) box.hidden = true; return; }
+    try {
+      const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&q=${encodeURIComponent(q)}`);
+      const rows = await r.json();
+      box.innerHTML = rows.map((x, i) => `<button class="suggestion" data-act="choose-place" data-i="${i}">${esc(x.display_name)}</button>`).join('');
+      S.suggestions = rows; box.hidden = false;
+    } catch (e) { box.hidden = true; }
+  }
+  async function createRide() {
+    if (!API.configured()) { toast('Set the backend URL in Settings first'); nav('settings'); return; }
+    if (!S.pick || !S.drop) { toast('Pick pickup and drop on the map'); return; }
+    updateMeter();
+    const d = U.draft;
+    const rate = Number(d.rate || 12), km = Number(d.km || 0);
+    const payload = {
+      passengerName: (S.user && S.user.name) || 'Guest', passengerPhone: myPhone(),
+      from: S.pick.name, to: S.drop.name, fromLat: S.pick.lat, fromLng: S.pick.lng,
+      toLat: S.drop.lat, toLng: S.drop.lng, km, rate, etaMin: U.eta(km), mode: d.mode
+    };
+    try {
+      const r = await API.createRide(payload);
+      const link = U.makeLink('invite', Object.assign({}, payload, {
+        id: r.id, rideId: r.id, expiresAt: r.expiresAt, passengerName: payload.passengerName,
+        passengerPhone: payload.passengerPhone, mode: d.mode, qrToken: r.qrToken
+      }));
+      localStorage.setItem('mp2.lastRide', r.id);
+      const slot = $('#createdSlot');
+      if (slot) slot.innerHTML = `<div class="card" style="margin-top:14px;text-align:center"><div class="muted" style="font-size:12px">Show this QR to your driver · expires in ${deadlineHTML(r.expiresAt)}</div>
+        <div id="rideQr" class="qr-real" style="width:180px;height:180px;margin:10px auto"></div>
+        <button class="btn btn-ghost btn-block" data-act="copy-link" data-link="${esc(link)}">Copy share link</button></div>`;
+      const qr = $('#rideQr');
+      if (qr && typeof QRCode !== 'undefined') new QRCode(qr, { text: link, width: 180, height: 180, colorDark: '#0f1b19', colorLight: '#ffffff' });
+      toast('Request created · QR ready');
+    } catch (e) { toast(e.message); }
+  }
+
+  /* ---------------- Live tracking ---------------- */
+  function startTracking() {
+    if (!navigator.geolocation) { toast('Geolocation unavailable'); return; }
+    let last = 0;
+    S.watchId = navigator.geolocation.watchPosition((pos) => {
+      const t = Date.now();
+      if (t - last < 5000) return;
+      last = t;
+      const c = pos.coords;
+      if (S.map && S.meMarker) S.meMarker.setLatLng([c.latitude, c.longitude]);
+      API.saveLocation({ rideId: S.activeRide || localStorage.getItem('mp2.activeRide'), lat: c.latitude, lng: c.longitude, ts: t }).catch(() => {});
+    }, () => toast('Location permission denied'), { enableHighAccuracy: true, maximumAge: 3000, timeout: 10000 });
+  }
+  async function initLiveMap() {
+    const el = $('#liveMap');
+    if (!el || typeof L === 'undefined') return;
+    S.liveMap = L.map(el).setView(GUNTUR, 14);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(S.liveMap);
+    S.liveMarker = null;
+    await pollLocations();
+  }
+  async function pollLocations() {
+    const id = S.activeRide || localStorage.getItem('mp2.activeRide');
+    if (!id) return;
+    try {
+      const rows = await API.getLocations(id);
+      const last = rows[rows.length - 1];
+      if (last && S.liveMap) {
+        const ll = [Number(last.lat), Number(last.lng)];
+        if (S.liveMarker) S.liveMarker.setLatLng(ll); else S.liveMarker = L.marker(ll).addTo(S.liveMap).bindPopup('🛺 Driver');
+        S.liveMap.setView(ll, 15);
+      }
+    } catch (e) {}
+    if ($('#liveClock')) {
+      const r = S.liveRide;
+      if (r && r.startAt) $('#liveClock').textContent = U.fmtTime((Date.now() - Number(r.startAt)) / 1000);
+    }
+  }
+  function startPolling() { S.poll = setInterval(pollLocations, 4000); timers.push(S.poll); }
+
+  /* ---------------- Actions ---------------- */
+  view.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-act]');
+    if (!b) return;
+    const act = b.dataset.act, id = b.dataset.id || '';
+    try {
+      if (act === 'target') { S.target = b.dataset.target; toast('Now tap the map to set ' + S.target); }
+      else if (act === 'clear-points') { S.pick = S.drop = null; U.setDraft({ pick: null, drop: null, km: 0 }); go(); }
+      else if (act === 'rate-down' || act === 'rate-up') {
+        const d = U.draft;
+        const r = Math.min(25, Math.max(8, +(d.rate + (act === 'rate-up' ? 0.5 : -0.5)).toFixed(1)));
+        U.setDraft({ rate: r }); if ($('#rateLabel')) $('#rateLabel').textContent = U.rate(r); updateMeter();
+        const slot = $('#meterSlot'); if (slot) slot.innerHTML = meterHTML(d.km || 0, r);
+      }
+      else if (act === 'mode') { U.setDraft({ mode: b.dataset.mode }); $$('[data-act="mode"]').forEach((x) => x.classList.toggle('on', x === b)); }
+      else if (act === 'choose-place') {
+        const x = S.suggestions[Number(b.dataset.i)];
+        if (x) { await setPoint(S.target, Number(x.lat), Number(x.lon)); if (S.map) S.map.setView([Number(x.lat), Number(x.lon)], 15); $('#suggestions').hidden = true; }
+      }
+      else if (act === 'locate-me') {
+        navigator.geolocation.getCurrentPosition((p) => setPoint(S.target, p.coords.latitude, p.coords.longitude), () => toast('Location unavailable'));
+      }
+      else if (act === 'create-ride') await createRide();
+      else if (act === 'copy-link') { await navigator.clipboard.writeText(b.dataset.link || ''); toast('Link copied'); }
+      else if (act === 'start-scan' || act === 'stop-scan') { stateAutoScan = act === 'start-scan'; if (act === 'stop-scan') stopScan(); else await startScan(); }
+      else if (act === 'open-link') { const v = $('#linkInput').value.trim(); const p = U.parseScanned(v); if (!p.data) { toast('Invalid link'); return; } location.hash = '#/' + p.type + '?d=' + U.b64url(p.data); if (parseRoute().path === p.type) go(); }
+      else if (act === 'view-request') { location.hash = '#/invite?d=' + U.b64url({ id, rideId: id }); if (parseRoute().path === 'invite') go(); }
+      else if (act === 'negotiate') { S.negotiateRide = id; go(); }
+      else if (act === 'approve') await decide(id, 'approve');
+      else if (act === 'reject') await decide(id, 'reject');
+      else if (act === 'send-offer') {
+        const rateV = Number($('#offerRate').value);
+        const r = await API.sendOffer(id, rateV, 'counter'); S.negotiateRide = null; toast('Counter sent'); go();
+      }
+      else if (act === 'accept-offer') { await API.acceptOffer(id, b.dataset.offer); toast('Offer accepted'); go(); }
+      else if (act === 'start-trip') { const r = await API.startTrip(id); S.activeRide = id; localStorage.setItem('mp2.activeRide', id); S.liveRide = r; toast('Trip started'); nav('ride'); }
+      else if (act === 'open-trip') { S.activeRide = id; localStorage.setItem('mp2.activeRide', id); S.liveRide = (await API.getRide(id)).ride; nav('ride'); }
+      else if (act === 'end-trip') { await API.endTrip(id, 0); localStorage.removeItem('mp2.activeRide'); S.activeRide = null; stopTracking(); toast('Trip ended · fare saved'); nav('requests'); }
+      else if (act === 'sos') { await API.logEvent('sos', { rideId: S.activeRide }); toast('SOS logged'); }
+      else if (act === 'send-otp') {
+        const phone = $('#otpPhone').value.trim();
+        const r = await API.sendOtp(phone); localStorage.setItem('mp2.phone', phone); toast('OTP: ' + r.devCode + ' (demo)');
+      }
+      else if (act === 'verify-otp') {
+        const phone = $('#otpPhone').value.trim(), code = $('#otpCode').value.trim();
+        const r = await API.verifyOtp(phone, code); API.setToken(r.token); API.setUser(r.user); S.user = r.user; toast('Logged in'); go();
+      }
+      else if (act === 'logout') { API.logout(); S.user = null; toast('Signed out'); go(); }
+      else if (act === 'save-user') { const u = await API.registerUser({ name: $('#userName').value.trim(), upiId: $('#userUpi').value.trim() }); API.setUser(u); S.user = u; toast('Profile saved'); go(); }
+      else if (act === 'register-driver') {
+        const files = { photo: $('#fPhoto').files[0], license: $('#fLicense').files[0], id: $('#fId').files[0], vehicle: $('#fVehicle').files[0] };
+        const docs = {};
+        for (const k in files) { if (files[k]) { const up = await API.uploadFile(files[k]); docs[k + 'FileId'] = up.fileId; docs[k + 'Url'] = up.url; } }
+        await API.registerDriver(Object.assign({
+          name: $('#drvName').value.trim(), vehicleNo: $('#drvVehicleNo').value.trim(),
+          vehicleModel: $('#drvModel').value.trim(), vehicleType: $('#drvType').value,
+          licenseNo: $('#drvLicense').value.trim(), idProofType: $('#drvIdType').value,
+          idProofNo: $('#drvIdNo').value.trim(), route: $('#drvRoute').value.trim(),
+          preferredRate: Number($('#drvRate').value) || 12
+        }, docs));
+        toast('Submitted for admin approval'); go();
+      }
+      else if (act === 'admin-decision') { await API.adminApprove(id, b.dataset.yes === '1'); toast('Decision saved'); go(); }
+      else if (act === 'save-backend') { API.setUrl($('#backendUrl').value.trim()); toast('URL saved'); go(); }
+      else if (act === 'save-appurl') { API.setAppUrl($('#appUrl').value.trim()); toast('App URL saved'); go(); }
+      else if (act === 'test-backend') { toast((await API.ping()) ? 'Backend OK ✅' : 'Not reachable'); }
+    } catch (err) { toast(err.message); }
+  });
+
+  async function decide(id, kind) {
+    let rideId = id;
+    if (!rideId) {
+      const p = S.qrPayload || {};
+      const d = U.draft;
+      rideId = (await API.createRide({
+        passengerName: (S.user && S.user.name) || 'Guest', passengerPhone: myPhone(),
+        from: (d.pick && d.pick.name) || 'Shared QR', to: (d.drop && d.drop.name) || (p.route || 'Driver QR'),
+        fromLat: d.pick ? d.pick.lat : '', fromLng: d.pick ? d.pick.lng : '',
+        toLat: d.drop ? d.drop.lat : '', toLng: d.drop ? d.drop.lng : '',
+        km: d.km || 0, rate: Number(p.rate || p.preferredRate || 12),
+        driverId: p.driverId || '', driverName: p.name || ''
+      })).id;
+    }
+    const rateV = $('#offerRate') ? Number($('#offerRate').value) : 0;
+    await API.sendOffer(rideId, rateV, kind);
+    toast(kind === 'approve' ? 'Request approved · rate locked' : 'Request rejected');
+    go();
+  }
+
+  window.addEventListener('hashchange', () => go());
+  if (!location.hash) location.hash = '#/home';
+  go();
+})();

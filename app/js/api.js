@@ -1,0 +1,70 @@
+/* MetrePi app — Apps Script Web App client.
+   Configure the Web App URL once in Settings; token is kept in localStorage. */
+(function () {
+  const URL_KEY = 'mp2.backendUrl';
+  const APP_KEY = 'mp2.appUrl';
+  const TOKEN_KEY = 'mp2.token';
+  const USER_KEY = 'mp2.user';
+
+  function getUrl() { return (localStorage.getItem(URL_KEY) || '').trim(); }
+  function setUrl(v) { localStorage.setItem(URL_KEY, (v || '').trim()); }
+  function getAppUrl() { return (localStorage.getItem(APP_KEY) || '').trim() || location.origin + location.pathname; }
+  function setAppUrl(v) { localStorage.setItem(APP_KEY, (v || '').trim()); }
+  function getToken() { return localStorage.getItem(TOKEN_KEY) || ''; }
+  function setToken(v) { if (v) localStorage.setItem(TOKEN_KEY, v); else localStorage.removeItem(TOKEN_KEY); }
+  function getUser() { try { return JSON.parse(localStorage.getItem(USER_KEY) || 'null'); } catch (e) { return null; } }
+  function setUser(u) { if (u) localStorage.setItem(USER_KEY, JSON.stringify(u)); else localStorage.removeItem(USER_KEY); }
+  function configured() { return !!getUrl(); }
+
+  async function call(action, payload, params) {
+    if (!configured()) throw new Error('Backend URL not set. Open Settings.');
+    const base = getUrl();
+    const q = new URLSearchParams(Object.assign({ action }, params || {}));
+    const token = getToken();
+    if (token) q.set('token', token);
+    const init = { method: payload ? 'POST' : 'GET' };
+    if (payload) { init.headers = { 'Content-Type': 'text/plain;charset=utf-8' }; init.body = JSON.stringify(payload); }
+    let res, text;
+    try {
+      res = await fetch(base + (base.includes('?') ? '&' : '?') + q.toString(), init);
+      text = await res.text();
+    } catch (e) { throw new Error('Cannot reach backend. Check the URL and your connection.'); }
+    let json;
+    try { json = JSON.parse(text); } catch (e) { throw new Error('Backend returned non-JSON: ' + text.slice(0, 120)); }
+    if (json.ok === false) throw new Error(json.error || 'Backend error');
+    return json.data !== undefined ? json.data : json;
+  }
+
+  const API = {
+    getUrl, setUrl, getAppUrl, setAppUrl, getToken, setToken, getUser, setUser, configured, call,
+    ping: () => call('ping'),
+    config: () => call('getConfig'),
+    sendOtp: (phone) => call('sendOtp', { phone }),
+    verifyOtp: (phone, code) => call('verifyOtp', { phone, code }),
+    me: () => call('me'),
+    logout: () => { setToken(''); setUser(null); },
+    registerUser: (p) => call('registerUser', p),
+    registerDriver: (p) => call('registerDriver', p),
+    adminListDrivers: () => call('adminListDrivers'),
+    adminApprove: (id, approve, note) => call('adminApprove', { id, approve, note }),
+    adminStats: () => call('adminStats'),
+    uploadFile: (file) => new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(call('uploadFile', { name: file.name, mime: file.type || 'application/octet-stream', data: String(reader.result).split(',')[1] || '' }));
+      reader.onerror = () => reject(new Error('Could not read file'));
+      reader.readAsDataURL(file);
+    }),
+    createRide: (p) => call('createRide', p),
+    getRide: (id) => call('getRide', null, { id }),
+    listRides: () => call('listRides', null, { phone: localStorage.getItem('mp2.phone') || '' }),
+    sendOffer: (rideId, rate, kind) => call('sendOffer', { rideId, rate, kind }),
+    acceptOffer: (rideId, offerId) => call('acceptOffer', { rideId, offerId }),
+    getRideOffers: (rideId) => call('getRideOffers', null, { rideId }),
+    startTrip: (rideId) => call('startTrip', { rideId }),
+    endTrip: (rideId, km) => call('endTrip', { rideId, km }),
+    saveLocation: (p) => call('saveLocation', p),
+    getLocations: (rideId) => call('getLocations', null, { rideId }),
+    logEvent: (kind, p) => call('appendEvent', Object.assign({ kind }, p || {}))
+  };
+  window.MetrePiApi = API;
+})();
