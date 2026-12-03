@@ -38,7 +38,7 @@
   function parseRoute() {
     const raw = (location.hash || '#/home').slice(1);
     const i = raw.indexOf('?');
-    const path = (i < 0 ? raw : raw.slice(0, i)) || 'home';
+    const path = ((i < 0 ? raw : raw.slice(0, i)).replace(/^\/+/, '') || 'home');
     return { path, q: new URLSearchParams(i < 0 ? '' : raw.slice(i + 1)) };
   }
   const pages = { home: renderHome, map: renderMap, scan: renderScan, requests: renderRequests, ride: renderRide, auth: renderAuth, admin: renderAdmin, profile: renderProfile, settings: renderSettings, invite: renderInvite, driver: renderDriver };
