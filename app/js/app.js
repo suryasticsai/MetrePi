@@ -309,9 +309,9 @@
       <div class="page-head"><div><h1>Account</h1><p>OTP login. Passengers stay simple; drivers add KYC for approval.</p></div></div>
       <div class="two"><div>
         <section class="card"><h3 style="margin-bottom:10px">${u ? 'Signed in' : 'Login with OTP'}</h3>
-          ${u ? `<div class="fare-line"><span>Phone</span><b>${esc(u.phone)}</b></div><div class="fare-line"><span>Role</span><b>${esc(u.role)}</b></div><div class="fare-line"><span>Status</span><b>${esc(u.status)}</b></div>
+          ${u ? `<div class="fare-line"><span>Email</span><b>${esc(u.email || '—')}</b></div><div class="fare-line"><span>Phone</span><b>${esc(u.phone || '—')}</b></div><div class="fare-line"><span>Role</span><b>${esc(u.role)}</b></div><div class="fare-line"><span>Status</span><b>${esc(u.status)}</b></div>
             <button class="btn btn-ghost btn-block" data-act="logout" style="margin-top:12px">Sign out</button>` : `
-          <div class="field"><label>Phone number</label><input class="input" id="otpPhone" placeholder="10-digit mobile" /></div>
+          <div class="field"><label>Registered email</label><input class="input" id="otpEmail" type="email" placeholder="you@example.com" /></div>
           <button class="btn btn-primary btn-block" data-act="send-otp">Send OTP</button>
           <div class="field" style="margin-top:12px"><label>OTP code</label><input class="input" id="otpCode" placeholder="6 digits" /></div>
           <button class="btn btn-ghost btn-block" data-act="verify-otp">Verify & login</button>
@@ -629,16 +629,16 @@
       else if (act === 'end-trip') { await API.endTrip(id, 0); localStorage.removeItem('mp2.activeRide'); S.activeRide = null; stopTracking(); toast('Trip ended · fare saved'); nav('requests'); }
       else if (act === 'sos') { await API.logEvent('sos', { rideId: S.activeRide }); toast('SOS logged'); }
       else if (act === 'send-otp') {
-        const phone = $('#otpPhone').value.trim();
-        const r = await API.sendOtp(phone); localStorage.setItem('mp2.phone', phone); toast(r.devCode ? 'OTP: ' + r.devCode + ' (demo)' : 'OTP sent');
+        const email = $('#otpEmail').value.trim();
+        const r = await API.sendOtp(email); localStorage.setItem('mp2.email', email); toast(r.devCode ? 'OTP: ' + r.devCode + ' (demo)' : 'OTP sent to your email');
       }
       else if (act === 'verify-otp') {
-        const phone = $('#otpPhone').value.trim(), code = $('#otpCode').value.trim();
-        const r = await API.verifyOtp(phone, code); API.setToken(r.token); API.setUser(r.user); S.user = r.user; toast('Logged in'); go();
+        const email = $('#otpEmail').value.trim(), code = $('#otpCode').value.trim();
+        const r = await API.verifyOtp(email, code); API.setToken(r.token); API.setUser(r.user); S.user = r.user; toast('Logged in'); go();
       }
       else if (act === 'register-otp') {
-        const phone = $('#otpPhone').value.trim(), code = $('#otpCode').value.trim(), name = $('#regName') ? $('#regName').value.trim() : '';
-        const r = await API.registerWithOtp({ phone, code, name }); API.setToken(r.token); API.setUser(r.user); S.user = r.user; localStorage.setItem('mp2.phone', phone); toast('Account created · verified'); go();
+        const email = $('#otpEmail').value.trim(), code = $('#otpCode').value.trim(), name = $('#regName') ? $('#regName').value.trim() : '';
+        const r = await API.registerWithOtp({ email, code, name }); API.setToken(r.token); API.setUser(r.user); S.user = r.user; localStorage.setItem('mp2.email', email); toast('Account created · verified'); go();
       }
       else if (act === 'logout') { API.logout(); S.user = null; toast('Signed out'); go(); }
       else if (act === 'save-user') { const u = await API.registerUser({ name: $('#userName').value.trim(), upiId: $('#userUpi').value.trim() }); API.setUser(u); S.user = u; toast('Profile saved'); go(); }

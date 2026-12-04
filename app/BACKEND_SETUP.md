@@ -9,7 +9,7 @@ shareable QR links, negotiation, and live GPS tracking.
 1. Create a Google Sheet named **MetrePi Real App**.
 2. In the Sheet: **Extensions → Apps Script**.
 3. Replace `Code.gs` with the contents of `app/code.gs` in this repo.
-4. Near the top, set `ADMIN_PHONES` to your 10-digit admin number, e.g. `['9876543210']`.
+4. Near the top, set `ADMIN_EMAILS` to your admin email, e.g. `['you@example.com']`. (`ADMIN_PHONES` is legacy.)
 5. Save. Run function `setupAll` once and authorize. This creates all tabs and a
    **MetrePi KYC** folder in your Google Drive for driver documents.
 6. **Deploy → New deployment → Web app**:
@@ -36,15 +36,15 @@ only if you host the app elsewhere.
 
 ## 3. Accounts
 
-- **Passenger:** login with phone + OTP is enough for ride history. Sharing a QR does not
+- **Passenger:** login with registered email + OTP is enough for ride history. OTP is sent to your email. Sharing a QR does not
   require registration. Guest requests work: create a ride without logging in.
 - **Driver:** login, then **Account → Driver registration**. Provide name, vehicle number,
   model, type, licence number, ID proof type/number, optional regular route, preferred ₹/km,
   and upload photo, licence scan, ID scan and vehicle photo. Status becomes **PENDING**.
-- **Admin:** log in with the phone number in `ADMIN_PHONES`. In **Admin**, approve or reject
+- **Admin:** log in with the email in `ADMIN_EMAILS`. In **Admin**, approve or reject
   drivers and open their uploaded documents from the list.
 
-Demo OTP: the code is returned in the response toast, so you can log in without SMS.
+OTP is emailed to the registered address. With `OTP_EXPOSE_CODE=true` the code is also returned in the response for testing; set it `false` in production.
 
 ## 4. QR sharing and details in the URL
 
@@ -77,7 +77,7 @@ Camera and GPS require HTTPS (GitHub Pages is HTTPS) and browser permission.
 |---|---|
 | Users | phone, name, role (user/driver/admin), status, rate, UPI |
 | Drivers | vehicle, licence, ID proof, route, Drive file IDs + URLs, approval status |
-| OTP / Sessions | one-time codes and login tokens |
+| EmailOTP / Sessions | one-time email codes and login tokens |
 | Rides | requests, status, distance, agreed rate, fare, timing |
 | Offers | every counter offer with 60 s expiry |
 | Trips / LocationPings | completed trips and GPS trail |
@@ -85,8 +85,8 @@ Camera and GPS require HTTPS (GitHub Pages is HTTPS) and browser permission.
 
 ## 7. Prototype limits
 
-- OTP codes are returned in responses; tokens are bearer tokens in localStorage; the Web App
-  is public. Harden with real SMS, server secrets and short-lived tokens before production.
+- OTP codes are emailed; `OTP_EXPOSE_CODE=true` also returns them in responses; tokens are bearer tokens in localStorage; the Web App
+  is public. Harden with `OTP_EXPOSE_CODE=false`, verified sender domain, server secrets and short-lived tokens before production.
 - Distance is straight-line from the two map points, not road distance. OSRM can be added later.
 - Nominatim is rate-limited; use a paid geocoder for heavy traffic.
 - Apps Script quotas apply; this is a prototype data store, not a production database.

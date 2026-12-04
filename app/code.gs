@@ -13,20 +13,21 @@
  * For production use a real auth provider and server-side secrets.
  */
 
-var ADMIN_PHONES = ['8341277189'];   // <-- change to your admin phone (10 digits)
-// OTP delivery. Keep code exposure on for demo; in production set false and add an SMS webhook.
-var OTP_EXPOSE_CODE = true;          // return devCode in responses for testing
-var SMS_WEBHOOK_URL = '';            // optional: POST {to,message,code} to an SMS provider
+var ADMIN_PHONES = ['8341277189'];   // legacy; OTP is email-based
+var ADMIN_EMAILS = [];              // <-- add admin email(s) for OTP login
+// OTP delivery via Gmail/Apps Script MailApp to registered email. Set false in production.
+var OTP_EXPOSE_CODE = true;          // return devCode in responses for testing; set false in production
 var REQUEST_TTL_MS = 10 * 60 * 1000; // passenger request / QR lifetime
 var OFFER_TTL_MS = 60 * 1000;        // each counter offer lifetime
 var SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 var TABS = {
   Settings: ['key', 'value'],
-  OTP: ['phone', 'code', 'expiresAt', 'used', 'createdAt'],
-  Sessions: ['token', 'phone', 'userId', 'role', 'createdAt', 'expiresAt'],
-  Users: ['id', 'phone', 'name', 'role', 'status', 'preferredRate', 'upiId', 'createdAt', 'updatedAt'],
-  Drivers: ['id', 'userId', 'name', 'phone', 'vehicleNo', 'vehicleModel', 'vehicleType', 'licenseNo',
+  EmailOTP: ['email', 'code', 'expiresAt', 'used', 'createdAt'],
+  OTP: ['phone', 'code', 'expiresAt', 'used', 'createdAt'], // legacy; not used for email OTP
+  Sessions: ['token', 'phone', 'email', 'userId', 'role', 'createdAt', 'expiresAt'],
+  Users: ['id', 'phone', 'email', 'name', 'role', 'status', 'preferredRate', 'upiId', 'createdAt', 'updatedAt'],
+  Drivers: ['id', 'userId', 'name', 'phone', 'email', 'vehicleNo', 'vehicleModel', 'vehicleType', 'licenseNo',
             'idProofType', 'idProofNo', 'route', 'preferredRate', 'photoFileId', 'photoUrl',
             'licenseFileId', 'licenseUrl', 'idFileId', 'idUrl', 'vehicleFileId', 'vehicleUrl',
             'status', 'approvedBy', 'approvedAt', 'note', 'createdAt'],
@@ -59,6 +60,14 @@ function ensureSheet(name) {
   var sh = ss().getSheetByName(name);
   if (!sh) { sh = ss().insertSheet(name); sh.appendRow(TABS[name] || ['key']); sh.setFrozenRows(1); }
   return sh;
+}
+
+
+function ensureHeader(name, header) {
+  var sh = ensureSheet(name);
+  var last = Math.max(sh.getLastColumn(), 1);
+  var hdrs = sh.getRange(1, 1, 1, last).getValues()[0].map(function (x) { return String(x); });
+  if (hdrs.indexOf(header) === -1) { sh.getRange(1, last + 1).setValue(header); }
 }
 
 function readTab(name) {
@@ -112,6 +121,7 @@ function uid(p) { return (p || 'id') + '_' + Utilities.getUuid().replace(/-/g, '
 
 function setupAll() {
   Object.keys(TABS).forEach(function (n) { ensureSheet(n); });
+  ensureHeader('Users', 'email'); ensureHeader('Sessions', 'email'); ensureHeader('Drivers', 'email');
   getFolder();
   return { ok: true, tabs: Object.keys(TABS), folderId: getSetting('driveFolderId') };
 }
@@ -141,14 +151,16 @@ function uploadFile(payload) {
 
 /* ------------------------- Auth ------------------------- */
 function normPhone(p) { return String(p || '').replace(/\D/g, '').slice(-10); }
+function normEmail(e) { return String(e || '').trim().toLowerCase(); }
+function isEmail(e) { return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e); }
 
 function sessionOf(params) {
   var token = params.token || '';
   if (!token) return null;
   var s = findRow('Sessions', 'token', token);
   if (!s || Number(s.expiresAt) < now() || s.used) return null;
-  var user = findRow('Users', 'phone', s.phone);
-  return { token: token, phone: s.phone, user: user };
+  var user = findRow('Users', 'email', s.email) || findRow('Users', 'phone', s.phone);
+  return { token: token, phone: s.phone, email: s.email || (user ? user.email : ''), user: user };
 }
 
 function requireAuth(params, roles) {
@@ -160,54 +172,59 @@ function requireAuth(params, roles) {
 }
 
 function sendOtp(payload) {
-  var phone = normPhone(payload.phone);
-  if (phone.length !== 10) throw new Error('Enter a valid 10-digit phone number');
+  var email = normEmail(payload.email || payload.mail || payload.registeredEmail || payload.registeredMail || payload.phone);
+  if (!isEmail(email)) throw new Error('Enter a valid registered email address');
   var code = String(Math.floor(100000 + Math.random() * 900000));
-  appendObj('OTP', { phone: phone, code: code, expiresAt: now() + 5 * 60 * 1000, used: false, createdAt: now() });
-  if (SMS_WEBHOOK_URL) {
-    try {
-      UrlFetchApp.fetch(SMS_WEBHOOK_URL, { method: 'post', contentType: 'application/json', payload: JSON.stringify({ to: phone, message: 'Your MetrePi OTP is ' + code, code: code }) });
-    } catch (e) {}
+  appendObj('EmailOTP', { email: email, code: code, expiresAt: now() + 5 * 60 * 1000, used: false, createdAt: now() });
+  var subject = 'MetrePi OTP';
+  var body = 'Your MetrePi one-time code is ' + code + '. It expires in 5 minutes.';
+  try {
+    MailApp.sendEmail(email, subject, body);
+  } catch (e) {
+    try { GmailApp.sendEmail(email, subject, body); } catch (e2) { /* OTP still stored; see devCode if exposed */ }
   }
-  var out = { phone: phone, sentViaSms: !!SMS_WEBHOOK_URL, note: 'Enter the OTP code.' };
-  if (OTP_EXPOSE_CODE) { out.devCode = code; out.note = 'Demo: code returned here. Set OTP_EXPOSE_CODE=false in production.'; }
+  var out = { email: email, sentViaEmail: true, note: 'OTP sent to your registered email.' };
+  if (OTP_EXPOSE_CODE) { out.devCode = code; out.note = 'Demo: code returned here and emailed. Set OTP_EXPOSE_CODE=false in production.'; }
   return out;
 }
 
 function registerWithOtp(payload) {
   var v = verifyOtp(payload);   // verifies code, then creates/finds account
-  return registerUser(Object.assign({}, payload), { token: v.token });
+  var user = registerUser(Object.assign({}, payload), { token: v.token });
+  return { token: v.token, user: user, driver: findRow('Drivers', 'userId', user.id) };
 }
 
 function verifyOtp(payload) {
-  var phone = normPhone(payload.phone);
+  var email = normEmail(payload.email || payload.mail || payload.registeredEmail || payload.registeredMail || payload.phone);
+  var phone = normPhone(payload.phone || '');
   var code = String(payload.code || '');
-  var rows = readTab('OTP');
+  var rows = readTab('EmailOTP');
   var found = null;
   for (var i = rows.length - 1; i >= 0; i--) {
-    if (String(rows[i].phone) === phone && String(rows[i].code) === code && !rows[i].used && Number(rows[i].expiresAt) > now()) { found = rows[i]; break; }
+    if (String(rows[i].email) === email && String(rows[i].code) === code && !rows[i].used && Number(rows[i].expiresAt) > now()) { found = rows[i]; break; }
   }
   if (!found) throw new Error('Invalid or expired OTP');
-  upsert('OTP', 'createdAt', found.createdAt, { phone: phone, code: code, used: true });
+  upsert('EmailOTP', 'createdAt', found.createdAt, { email: email, code: code, used: true });
 
-  var user = findRow('Users', 'phone', phone);
-  var isAdmin = ADMIN_PHONES.indexOf(phone) !== -1;
+  var user = findRow('Users', 'email', email) || findRow('Users', 'phone', phone);
+  var isAdmin = ADMIN_PHONES.indexOf(phone) !== -1 || (ADMIN_EMAILS && ADMIN_EMAILS.indexOf(email) !== -1);
   if (!user) {
     user = appendObj('Users', {
-      id: uid('u'), phone: phone, name: isAdmin ? 'Admin' : ('User ' + phone.slice(-4)),
+      id: uid('u'), phone: phone, email: email, name: isAdmin ? 'Admin' : (payload.name || email.split('@')[0]),
       role: isAdmin ? 'admin' : 'user', status: isAdmin ? 'APPROVED' : 'BASIC',
       preferredRate: 12, upiId: '', createdAt: now(), updatedAt: now()
     });
   }
   var token = uid('t') + uid('r');
-  appendObj('Sessions', { token: token, phone: phone, userId: user.id, role: user.role, createdAt: now(), expiresAt: now() + SESSION_TTL_MS, used: false });
+  appendObj('Sessions', { token: token, phone: user.phone || phone, email: email, userId: user.id, role: user.role, createdAt: now(), expiresAt: now() + SESSION_TTL_MS, used: false });
   return { token: token, user: user, driver: findRow('Drivers', 'userId', user.id) };
 }
 
 function registerUser(payload, params) {
   var s = requireAuth(params);
-  var u = upsert('Users', 'phone', s.phone, {
-    id: s.user.id, phone: s.phone, name: payload.name || s.user.name,
+  var email = s.email || s.user.email || '';
+  var u = upsert('Users', 'email', email, {
+    id: s.user.id, phone: payload.phone || s.user.phone || '', email: email, name: payload.name || s.user.name,
     role: s.user.role, status: s.user.status || 'BASIC',
     preferredRate: payload.preferredRate || s.user.preferredRate || 12,
     upiId: payload.upiId || '', updatedAt: now()
@@ -218,7 +235,7 @@ function registerUser(payload, params) {
 function registerDriver(payload, params) {
   var s = requireAuth(params);
   var d = {
-    id: uid('drv'), userId: s.user.id, name: payload.name || s.user.name, phone: s.phone,
+    id: uid('drv'), userId: s.user.id, name: payload.name || s.user.name, phone: payload.phone || s.user.phone || '', email: s.email || s.user.email || '',
     vehicleNo: payload.vehicleNo || '', vehicleModel: payload.vehicleModel || '',
     vehicleType: payload.vehicleType || 'Auto', licenseNo: payload.licenseNo || '',
     idProofType: payload.idProofType || 'Aadhaar', idProofNo: payload.idProofNo || '',
@@ -234,7 +251,7 @@ function registerDriver(payload, params) {
     d.id = existing.id; d.status = 'PENDING'; d.createdAt = existing.createdAt;
     upsert('Drivers', 'userId', s.user.id, d);
   } else { appendObj('Drivers', d); }
-  upsert('Users', 'phone', s.phone, { id: s.user.id, phone: s.phone, name: d.name, role: 'driver', status: 'PENDING', updatedAt: now() });
+  upsert('Users', 'email', (s.email || s.user.email || ''), { id: s.user.id, email: (s.email || s.user.email || ''), phone: payload.phone || s.user.phone || '', name: d.name, role: 'driver', status: 'PENDING', updatedAt: now() });
   return d;
 }
 
