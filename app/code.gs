@@ -13,7 +13,7 @@
  * For production use a real auth provider and server-side secrets.
  */
 
-var ADMIN_PHONES = ['9000000000'];   // <-- change to your admin phone (10 digits)
+var ADMIN_PHONES = ['8341277189'];   // <-- change to your admin phone (10 digits)
 var REQUEST_TTL_MS = 10 * 60 * 1000; // passenger request / QR lifetime
 var OFFER_TTL_MS = 60 * 1000;        // each counter offer lifetime
 var SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
