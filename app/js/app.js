@@ -69,7 +69,7 @@
   function setupBanner() {
     if (API.configured()) return '';
     return `<section class="card" style="border-color:#ffd9a8;background:#fff9ee;margin-bottom:14px">
-      <h3>⚙️ Connect your backend</h3><p class="muted" style="font-size:14px;margin:6px 0 10px">This real app stores accounts, rides and KYC in Google Sheets + Drive. Deploy <code>code.gs</code> and paste the Web App URL in Settings.</p>
+      <h3>⚙️ Connect your backend</h3><p class="muted" style="font-size:14px;margin:6px 0 10px">This app stores accounts, rides and KYC in Google Sheets + Drive. Your administrator configures the backend via GitHub Actions; it is not shown here.</p>
       <a class="btn btn-primary" href="#/settings">Open Settings</a></section>`;
   }
   function meterHTML(km, rate, extra) {
