@@ -1,14 +1,17 @@
 # MetrePi 🛺⚖️
-[Try Now] (https://suryasticsai.github.io/MetrePi/) 
 
 > **One commitment for your ride, let's put on meter for every ride.**
 
-[![Status](https://img.shields.io/badge/status-design%20phase-orange)]()
-[![Platform](https://img.shields.io/badge/platform-Android%20%7C%20iOS-blue)]()
+**Try it now**
+- 🌐 **Static demo (untouched prototype):** https://suryasticsai.github.io/MetrePi/
+- 🚀 **Real working app:** https://suryasticsai.github.io/MetrePi/app/
+
+[![Status](https://img.shields.io/badge/status-working%20prototype-green)]()
+[![Platform](https://img.shields.io/badge/platform-web-brightgreen)]()
 [![License](https://img.shields.io/badge/license-MIT-green)]()
 [![PRs](https://img.shields.io/badge/PRs-welcome-brightgreen)]()
 
-**MetrePi** is a per-kilometre fare negotiation app for auto-rickshaw [Libk] (commuters. It lets a passenger and a nearby driver agree on a fair per-km rate before the trip starts — with server-verified distance, live GPS tracking, and zero platform commission.
+**MetrePi** is a per-kilometre fare negotiation app for auto-rickshaw commuters. It lets a passenger and a nearby driver agree on a fair per-km rate before the trip starts — with server-verified distance, live GPS tracking, and zero platform commission.
 
 ---
 
@@ -45,6 +48,19 @@ Daily commuters in areas without community or state RTC bus service depend on au
 MetrePi removes the middleman: the passenger and the driver standing in front of them agree on a **per-km rate**, the app computes the **actual road distance**, and the fare is simply `distance × agreed rate`. Payment happens directly between the two parties via cash or UPI — MetrePi never touches the money.
 
 **Built for:** college commuters, daily wage travellers, and auto drivers who want more trips without losing 20–30% to a platform.
+
+---
+
+## Real app & backend
+
+- **Demo (untouched):** https://suryasticsai.github.io/MetrePi/
+- **Real app:** https://suryasticsai.github.io/MetrePi/app/
+- **Backend source:** `app/code.gs` (Google Apps Script + Sheets + Drive)
+- **Setup:** `app/BACKEND_SETUP.md`
+
+The real app is a no-build static web app. Its Apps Script Web App URL is **not shown on any UI**. It is injected at build time from the GitHub repository variable `METREPI_BACKEND_URL` (Settings → Secrets and variables → Actions → Variables) by `.github/workflows/deploy-pages.yml`, which writes `app/config.js`. GitHub Pages source is **GitHub Actions**.
+
+OTP registration/login is **email, not SMS**: `sendOtp` emails a 6-digit code to the registered address via Apps Script `MailApp`; `verifyOtp` then creates a session; `registerWithOtp` registers the account. Driver KYC is uploaded to Google Drive and needs **admin approval**. Set `ADMIN_EMAILS` in `code.gs`. `OTP_EXPOSE_CODE=true` returns the code for testing; set `false` in production.
 
 ---
 
@@ -342,7 +358,7 @@ Before launch:
 
 Project Status & Roadmap
 
-Current status: 🟠 Design phase — PRD and HLD complete; implementation not started.
+Current status: 🟢 Working prototype — static demo + real app (`app/`) + Apps Script backend. PRD retained; production hardening remains.
 
 Phase 0 — Corridor MVP (2–3 weeks)
 
@@ -373,7 +389,7 @@ Phase 2 — Scale
 
 Getting Started
 
-Note: The project is in the design phase. Setup instructions below describe the intended local development environment and will be updated as code lands.
+Note: The static prototype and the real app need no build. The real app requires a deployed `code.gs` Web App and `METREPI_BACKEND_URL`. The detailed local development notes below describe the target full stack for production.
 
 Prerequisites
 
@@ -421,31 +437,27 @@ OTP_PROVIDER_KEY SMS/OTP provider key
 
 ---
 
-Repository Structure (planned)
+Repository Structure
 
 ```
 MetrePi/
-├── app/                 # Flutter / React Native mobile app
-│   ├── lib/
-│   │   ├── screens/     # Passenger + driver screens
-│   │   ├── widgets/     # Shared UI
-│   │   ├── services/    # API, WebRTC, location
-│   │   └── models/
-│   └── pubspec.yaml
-├── server/              # Backend API + ride service
-│   ├── src/
-│   │   ├── auth/
-│   │   ├── rides/
-│   │   ├── trips/
-│   │   ├── drivers/
-│   │   └── realtime/
-│   ├── migrations/
-│   └── package.json
-├── infra/               # Docker, TURN, OSRM config
-├── docs/                # PRD, HLD, API spec
-├── docker-compose.yml
-├── README.md
-└── LICENSE
+├── index.html           # untouched static demo
+├── styles.css
+├── app.js
+├── app/                 # real no-build web app
+│   ├── index.html
+│   ├── styles.css
+│   ├── config.js        # generated at deploy time from METREPI_BACKEND_URL
+│   ├── js/
+│   │   ├── api.js       # Apps Script Web App client
+│   │   ├── app.js       # router, views, QR, map, GPS, actions
+│   │   └── store.js     # local-first helpers + QR links
+│   ├── code.gs          # Google Apps Script backend (Sheets + Drive + OTP + KYC + admin)
+│   └── BACKEND_SETUP.md
+├── .github/workflows/deploy-pages.yml
+└── README.md
+
+Production target (still planned for scale): server/ + infra/ + PostGIS/Redis/OSRM/LiveKit.
 ```
 
 ---
