@@ -315,7 +315,9 @@
           <button class="btn btn-primary btn-block" data-act="send-otp">Send OTP</button>
           <div class="field" style="margin-top:12px"><label>OTP code</label><input class="input" id="otpCode" placeholder="6 digits" /></div>
           <button class="btn btn-ghost btn-block" data-act="verify-otp">Verify & login</button>
-          <p class="muted" style="font-size:12px;margin-top:8px">Demo backend returns the OTP in the response so you can test without SMS.</p>`}
+          <div class="field" style="margin-top:12px"><label>Name (for new account)</label><input class="input" id="regName" placeholder="Your name" /></div>
+          <button class="btn btn-primary btn-block" data-act="register-otp">Create account with OTP</button>
+          <p class="muted" style="font-size:12px;margin-top:8px">Registration requires OTP verification. Accounts are created only after a valid code. Demo backend may return the code for testing.</p>`}
         </section>
         ${u ? `<section class="card" style="margin-top:14px"><h3 style="margin-bottom:10px">Simple user profile</h3>
           <div class="field"><label>Name</label><input class="input" id="userName" value="${esc(u.name)}" /></div>
@@ -402,10 +404,9 @@
       <div class="page-head"><div><h1>Settings</h1><p>Connect the Apps Script backend and set your share link.</p></div></div>
       <div class="two"><div>
         <section class="card"><h3 style="margin-bottom:10px">Google Sheets backend</h3>
-          <div class="field"><label>Apps Script Web App URL</label><input class="input" id="backendUrl" value="${esc(API.getUrl())}" placeholder="https://script.google.com/macros/s/.../exec" /></div>
-          <button class="btn btn-primary btn-block" data-act="save-backend">Save URL</button>
+          <p class="pill" style="display:inline-block">${API.configured() ? '✅ Backend connected' : '⚠️ Backend not configured'}</p>
+          <p class="muted" style="font-size:13px;margin:8px 0 10px">The Apps Script connection is configured by your administrator via GitHub Actions. It is not shown here.</p>
           <button class="btn btn-ghost btn-block" data-act="test-backend" style="margin-top:8px">Test connection</button>
-          <p class="muted" style="font-size:13px;margin-top:10px">Deploy <code>app/code.gs</code> as a Web App (execute as you, access: anyone), then paste the URL here. Run <code>setupAll()</code> once in Apps Script.</p>
         </section>
         <section class="card" style="margin-top:14px"><h3 style="margin-bottom:10px">Share link base</h3>
           <div class="field"><label>App URL used inside QR codes</label><input class="input" id="appUrl" value="${esc(API.getAppUrl())}" /></div>
@@ -629,11 +630,15 @@
       else if (act === 'sos') { await API.logEvent('sos', { rideId: S.activeRide }); toast('SOS logged'); }
       else if (act === 'send-otp') {
         const phone = $('#otpPhone').value.trim();
-        const r = await API.sendOtp(phone); localStorage.setItem('mp2.phone', phone); toast('OTP: ' + r.devCode + ' (demo)');
+        const r = await API.sendOtp(phone); localStorage.setItem('mp2.phone', phone); toast(r.devCode ? 'OTP: ' + r.devCode + ' (demo)' : 'OTP sent');
       }
       else if (act === 'verify-otp') {
         const phone = $('#otpPhone').value.trim(), code = $('#otpCode').value.trim();
         const r = await API.verifyOtp(phone, code); API.setToken(r.token); API.setUser(r.user); S.user = r.user; toast('Logged in'); go();
+      }
+      else if (act === 'register-otp') {
+        const phone = $('#otpPhone').value.trim(), code = $('#otpCode').value.trim(), name = $('#regName') ? $('#regName').value.trim() : '';
+        const r = await API.registerWithOtp({ phone, code, name }); API.setToken(r.token); API.setUser(r.user); S.user = r.user; localStorage.setItem('mp2.phone', phone); toast('Account created · verified'); go();
       }
       else if (act === 'logout') { API.logout(); S.user = null; toast('Signed out'); go(); }
       else if (act === 'save-user') { const u = await API.registerUser({ name: $('#userName').value.trim(), upiId: $('#userUpi').value.trim() }); API.setUser(u); S.user = u; toast('Profile saved'); go(); }
@@ -651,7 +656,7 @@
         toast('Submitted for admin approval'); go();
       }
       else if (act === 'admin-decision') { await API.adminApprove(id, b.dataset.yes === '1'); toast('Decision saved'); go(); }
-      else if (act === 'save-backend') { API.setUrl($('#backendUrl').value.trim()); toast('URL saved'); go(); }
+      else if (act === 'save-backend') { const inp = $('#backendUrl'); if (inp) { API.setUrl(inp.value.trim()); toast('Saved'); go(); } }
       else if (act === 'save-appurl') { API.setAppUrl($('#appUrl').value.trim()); toast('App URL saved'); go(); }
       else if (act === 'test-backend') { toast((await API.ping()) ? 'Backend OK ✅' : 'Not reachable'); }
     } catch (err) { toast(err.message); }

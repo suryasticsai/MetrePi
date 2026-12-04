@@ -6,7 +6,7 @@
   const TOKEN_KEY = 'mp2.token';
   const USER_KEY = 'mp2.user';
 
-  function getUrl() { return (localStorage.getItem(URL_KEY) || '').trim(); }
+  function getUrl() { return ((window.MP_BACKEND_URL || '').trim() || (localStorage.getItem(URL_KEY) || '').trim()); }
   function setUrl(v) { localStorage.setItem(URL_KEY, (v || '').trim()); }
   function getAppUrl() { return (localStorage.getItem(APP_KEY) || '').trim() || location.origin + location.pathname; }
   function setAppUrl(v) { localStorage.setItem(APP_KEY, (v || '').trim()); }
@@ -41,6 +41,7 @@
     config: () => call('getConfig'),
     sendOtp: (phone) => call('sendOtp', { phone }),
     verifyOtp: (phone, code) => call('verifyOtp', { phone, code }),
+    registerWithOtp: (p) => call('registerWithOtp', p),
     me: () => call('me'),
     logout: () => { setToken(''); setUser(null); },
     registerUser: (p) => call('registerUser', p),

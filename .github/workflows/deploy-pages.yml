@@ -1,0 +1,59 @@
+name: Deploy GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Build static site
+        env:
+          METREPI_BACKEND_URL: ${{ vars.METREPI_BACKEND_URL }}
+        run: |
+          rm -rf _site
+          mkdir -p _site/app
+          # ship the untouched demo at site root + the real app under /app
+          cp -a index.html styles.css app.js _site/ 2>/dev/null || true
+          cp -a app/. _site/app/
+          # remove source-only/noise from artifact
+          rm -rf _site/.git _site/_site 2>/dev/null || true
+          # inject backend URL from a GitHub repo VARIABLE (not shown on any UI)
+          if [ -n "$METREPI_BACKEND_URL" ]; then
+            printf 'window.MP_BACKEND_URL = "%s";\n' "$METREPI_BACKEND_URL" > _site/app/config.js
+          else
+            printf 'window.MP_BACKEND_URL = "";\n' > _site/app/config.js
+          fi
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

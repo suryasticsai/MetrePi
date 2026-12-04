@@ -14,6 +14,9 @@
  */
 
 var ADMIN_PHONES = ['8341277189'];   // <-- change to your admin phone (10 digits)
+// OTP delivery. Keep code exposure on for demo; in production set false and add an SMS webhook.
+var OTP_EXPOSE_CODE = true;          // return devCode in responses for testing
+var SMS_WEBHOOK_URL = '';            // optional: POST {to,message,code} to an SMS provider
 var REQUEST_TTL_MS = 10 * 60 * 1000; // passenger request / QR lifetime
 var OFFER_TTL_MS = 60 * 1000;        // each counter offer lifetime
 var SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -161,7 +164,19 @@ function sendOtp(payload) {
   if (phone.length !== 10) throw new Error('Enter a valid 10-digit phone number');
   var code = String(Math.floor(100000 + Math.random() * 900000));
   appendObj('OTP', { phone: phone, code: code, expiresAt: now() + 5 * 60 * 1000, used: false, createdAt: now() });
-  return { phone: phone, devCode: code, note: 'Demo: code returned here. Remove devCode in production and send SMS.' };
+  if (SMS_WEBHOOK_URL) {
+    try {
+      UrlFetchApp.fetch(SMS_WEBHOOK_URL, { method: 'post', contentType: 'application/json', payload: JSON.stringify({ to: phone, message: 'Your MetrePi OTP is ' + code, code: code }) });
+    } catch (e) {}
+  }
+  var out = { phone: phone, sentViaSms: !!SMS_WEBHOOK_URL, note: 'Enter the OTP code.' };
+  if (OTP_EXPOSE_CODE) { out.devCode = code; out.note = 'Demo: code returned here. Set OTP_EXPOSE_CODE=false in production.'; }
+  return out;
+}
+
+function registerWithOtp(payload) {
+  var v = verifyOtp(payload);   // verifies code, then creates/finds account
+  return registerUser(Object.assign({}, payload), { token: v.token });
 }
 
 function verifyOtp(payload) {
@@ -420,6 +435,7 @@ function route(action, p, params) {
 
     case 'sendOtp': return sendOtp(p);
     case 'verifyOtp': return verifyOtp(p);
+    case 'registerWithOtp': return registerWithOtp(p);
     case 'me': {
       var m = requireAuth(params);
       return { user: m.user, driver: findRow('Drivers', 'userId', m.user.id) };
