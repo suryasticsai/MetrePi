@@ -21,10 +21,18 @@ After editing `code.gs` later: Deploy → Manage deployments → edit → **New 
 
 ## 2. Connect the app
 
-1. Open `https://suryasticsai.github.io/MetrePi/app/`
-2. **Settings → Apps Script Web App URL** → paste the `/exec` URL → Save URL → Test connection.
-3. The **App URL used inside QR codes** defaults to the app page URL. Keep it as-is unless
-   you host the app elsewhere.
+The Apps Script URL is NOT shown on any UI. It is injected at build time from a GitHub
+repo variable by `.github/workflows/deploy-pages.yml`.
+
+1. GitHub repo → Settings → Secrets and variables → Actions → Variables → New repository variable.
+2. Name: `METREPI_BACKEND_URL`. Value: your Apps Script `/exec` URL.
+3. Re-run the **Deploy GitHub Pages** workflow. The build writes `app/config.js` with
+   `window.MP_BACKEND_URL`; end users and drivers never see it. There is no editable URL field.
+4. In the app, **Settings → Google Sheets backend → Test connection** shows connected/not.
+
+Pages source must be **GitHub Actions** (not legacy branch). The workflow sets it.
+The **App URL used inside QR codes** defaults to the app page URL. Change it in Settings
+only if you host the app elsewhere.
 
 ## 3. Accounts
 
