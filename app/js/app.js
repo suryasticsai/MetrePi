@@ -305,51 +305,66 @@
     const u = S.user;
     let drv = null;
     if (u && API.configured()) { try { drv = (await API.me()).driver; } catch (e) {} }
+    const LOGO = '<img class="logo-circle" src="logo.svg" alt="MetrePi logo" />';
     return `${setupBanner()}
-      <div class="page-head"><div><h1>Account</h1><p>OTP login. Passengers stay simple; drivers add KYC for approval.</p></div></div>
-      <div class="two"><div>
-        <section class="card"><h3 style="margin-bottom:10px">${u ? 'Signed in' : 'Login with OTP'}</h3>
-          ${u ? `<div class="fare-line"><span>Email</span><b>${esc(u.email || '—')}</b></div><div class="fare-line"><span>Phone</span><b>${esc(u.phone || '—')}</b></div><div class="fare-line"><span>Role</span><b>${esc(u.role)}</b></div><div class="fare-line"><span>Status</span><b>${esc(u.status)}</b></div>
-            <button class="btn btn-ghost btn-block" data-act="logout" style="margin-top:12px">Sign out</button>` : `
-          <div class="field"><label>Registered email</label><input class="input" id="otpEmail" type="email" placeholder="you@example.com" /></div>
-          <button class="btn btn-primary btn-block" data-act="send-otp">Send OTP</button>
-          <div class="field" style="margin-top:12px"><label>OTP code</label><input class="input" id="otpCode" placeholder="6 digits" /></div>
-          <button class="btn btn-ghost btn-block" data-act="verify-otp">Verify & login</button>
-          <div class="field" style="margin-top:12px"><label>Name (for new account)</label><input class="input" id="regName" placeholder="Your name" /></div>
-          <button class="btn btn-primary btn-block" data-act="register-otp">Create account with OTP</button>
-          <p class="muted" style="font-size:12px;margin-top:8px">Registration requires OTP verification. Accounts are created only after a valid code. Demo backend may return the code for testing.</p>`}
-        </section>
-        ${u ? `<section class="card" style="margin-top:14px"><h3 style="margin-bottom:10px">Simple user profile</h3>
+      <div class="page-head"><div><h1>Account</h1><p>Email OTP + 4-digit PIN. Passengers are simple; drivers add KYC for approval.</p></div></div>
+      ${u ? `<div class="two"><div>
+        <section class="card auth-card">${LOGO}<h3 style="margin-bottom:10px">Signed in</h3>
+          <div class="fare-line"><span>Email</span><b>${esc(u.email || '—')}</b></div><div class="fare-line"><span>Phone</span><b>${esc(u.phone || '—')}</b></div><div class="fare-line"><span>Role</span><b>${esc(u.role)}</b></div><div class="fare-line"><span>Status</span><b>${esc(u.status)}</b></div>
+          <button class="btn btn-ghost btn-block" data-act="logout" style="margin-top:12px">Sign out</button></section>
+        <section class="card" style="margin-top:14px"><h3 style="margin-bottom:10px">Simple user profile</h3>
           <div class="field"><label>Name</label><input class="input" id="userName" value="${esc(u.name)}" /></div>
           <div class="field"><label>UPI ID (optional)</label><input class="input" id="userUpi" value="${esc(u.upiId || '')}" /></div>
-          <button class="btn btn-primary btn-block" data-act="save-user">Save profile</button></section>` : ''}
-      </div><div>
-        <section class="card"><h3 style="margin-bottom:8px">Driver registration</h3>
-          <p class="muted" style="font-size:13px;margin-bottom:12px">Requires name, vehicle, licence and ID proof. Photos go to Google Drive. An admin must approve you before you can accept rides.</p>
-          ${!u ? '<p class="muted">Login first to register as a driver.</p>' : drv && drv.status === 'APPROVED' ? `<div class="hero" style="padding:14px">✅ Approved driver · ${esc(drv.vehicleNo)}</div>` : `
-          <div class="field"><label>Full name</label><input class="input" id="drvName" value="${esc(u.name)}" /></div>
-          <div class="field"><label>Vehicle number</label><input class="input" id="drvVehicleNo" placeholder="AP 07 AX 4821" /></div>
-          <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
-            <div class="field"><label>Vehicle model</label><input class="input" id="drvModel" placeholder="Bajaj RE" /></div>
-            <div class="field"><label>Vehicle type</label><select class="input" id="drvType"><option>Auto</option><option>Shared</option><option>Cab</option></select></div>
-          </div>
-          <div class="field"><label>License number</label><input class="input" id="drvLicense" /></div>
-          <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
-            <div class="field"><label>ID proof type</label><select class="input" id="drvIdType"><option>Aadhaar</option><option>Voter ID</option><option>Passport</option></select></div>
-            <div class="field"><label>ID proof number</label><input class="input" id="drvIdNo" /></div>
-          </div>
-          <div class="field"><label>Regular route (optional)</label><input class="input" id="drvRoute" placeholder="Kothapet → AU College" /></div>
-          <div class="field"><label>Preferred ₹/km</label><input class="input" id="drvRate" type="number" value="12" step="0.5" /></div>
-          <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
-            <div class="field"><label>Photo</label><input class="input" type="file" id="fPhoto" accept="image/*" /></div>
-            <div class="field"><label>License scan</label><input class="input" type="file" id="fLicense" accept="image/*,application/pdf" /></div>
-            <div class="field"><label>ID proof scan</label><input class="input" type="file" id="fId" accept="image/*,application/pdf" /></div>
-            <div class="field"><label>Vehicle photo</label><input class="input" type="file" id="fVehicle" accept="image/*" /></div>
-          </div>
-          <button class="btn btn-primary btn-block" data-act="register-driver">Submit for approval</button>
-          ${drv && drv.status === 'PENDING' ? '<p class="pill warn" style="margin-top:10px;display:inline-block">Pending admin approval</p>' : ''}`}
+          <button class="btn btn-primary btn-block" data-act="save-user">Save profile</button></section>
+      </div><div>` : `<div class="two"><div>
+        <section class="card auth-card">${LOGO}<h3 style="margin-bottom:10px">Login</h3>
+          <div class="field"><label>Number</label><input class="input" id="loginNumber" inputmode="numeric" placeholder="10-digit mobile" /></div>
+          <div class="field"><label>PIN</label><input class="input" id="loginPin" type="password" inputmode="numeric" maxlength="4" placeholder="4-digit PIN" /></div>
+          <button class="btn btn-primary btn-block" data-act="login-pin">Login</button>
+          <button class="btn btn-ghost btn-block" data-act="login-otp-start" style="margin-top:8px">Login with OTP</button>
+          <div class="field" style="margin-top:12px"><label>OTP sent to your mail</label><input class="input" id="loginOtpCode" inputmode="numeric" maxlength="6" placeholder="6-digit OTP" /></div>
+          <button class="btn btn-ghost btn-block" data-act="login-otp-verify">Verify OTP & login</button>
         </section>
-      </div></div>`;
+      </div><div>
+        <section class="card auth-card">${LOGO}<h3 style="margin-bottom:10px">Create account</h3>
+          <div class="field"><label>Name</label><input class="input" id="regName" placeholder="Your name" /></div>
+          <div class="field"><label>Phone number</label><input class="input" id="regPhone" inputmode="numeric" placeholder="10-digit mobile" /></div>
+          <div class="field"><label>Email</label><input class="input" id="regEmail" type="email" placeholder="you@example.com" /></div>
+          <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
+            <div class="field"><label>Set 4-digit PIN</label><input class="input" id="regPin" type="password" inputmode="numeric" maxlength="4" placeholder="••••" /></div>
+            <div class="field"><label>Confirm 4-digit PIN</label><input class="input" id="regPin2" type="password" inputmode="numeric" maxlength="4" placeholder="••••" /></div>
+          </div>
+          <button class="btn btn-ghost btn-block" data-act="send-signup-otp">Send OTP to mail</button>
+          <div class="field" style="margin-top:12px"><label>OTP sent to your mail</label><input class="input" id="regOtp" inputmode="numeric" maxlength="6" placeholder="6-digit OTP" /></div>
+          <button class="btn btn-primary btn-block" data-act="signup">Signup</button>
+          <p class="muted" style="font-size:12px;margin-top:8px">OTP is emailed, not sent by SMS. Demo backend may also return it for testing.</p>
+        </section>
+      </div></div>`}
+      <section class="card" style="margin-top:14px"><h3 style="margin-bottom:8px">Driver registration</h3>
+        <p class="muted" style="font-size:13px;margin-bottom:12px">Requires name, vehicle, licence and ID proof. Photos go to Google Drive. An admin must approve you before you can accept rides.</p>
+        ${!u ? '<p class="muted">Create your account and log in first to register as a driver.</p>' : drv && drv.status === 'APPROVED' ? `<div class="hero" style="padding:14px">✅ Approved driver · ${esc(drv.vehicleNo)}</div>` : `
+        <div class="field"><label>Full name</label><input class="input" id="drvName" value="${esc(u.name)}" /></div>
+        <div class="field"><label>Vehicle number</label><input class="input" id="drvVehicleNo" placeholder="AP 07 AX 4821" /></div>
+        <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
+          <div class="field"><label>Vehicle model</label><input class="input" id="drvModel" placeholder="Bajaj RE" /></div>
+          <div class="field"><label>Vehicle type</label><select class="input" id="drvType"><option>Auto</option><option>Shared</option><option>Cab</option></select></div>
+        </div>
+        <div class="field"><label>License number</label><input class="input" id="drvLicense" /></div>
+        <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
+          <div class="field"><label>ID proof type</label><select class="input" id="drvIdType"><option>Aadhaar</option><option>Voter ID</option><option>Passport</option></select></div>
+          <div class="field"><label>ID proof number</label><input class="input" id="drvIdNo" /></div>
+        </div>
+        <div class="field"><label>Regular route (optional)</label><input class="input" id="drvRoute" placeholder="Kothapet → AU College" /></div>
+        <div class="field"><label>Preferred ₹/km</label><input class="input" id="drvRate" type="number" value="12" step="0.5" /></div>
+        <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
+          <div class="field"><label>Photo</label><input class="input" type="file" id="fPhoto" accept="image/*" /></div>
+          <div class="field"><label>License scan</label><input class="input" type="file" id="fLicense" accept="image/*,application/pdf" /></div>
+          <div class="field"><label>ID proof scan</label><input class="input" type="file" id="fId" accept="image/*,application/pdf" /></div>
+          <div class="field"><label>Vehicle photo</label><input class="input" type="file" id="fVehicle" accept="image/*" /></div>
+        </div>
+        <button class="btn btn-primary btn-block" data-act="register-driver">Submit for approval</button>
+        ${drv && drv.status === 'PENDING' ? '<p class="pill warn" style="margin-top:10px;display:inline-block">Pending admin approval</p>' : ''}`}
+      </section>`;
   }
 
   async function renderAdmin() {
@@ -628,17 +643,30 @@
       else if (act === 'open-trip') { S.activeRide = id; localStorage.setItem('mp2.activeRide', id); S.liveRide = (await API.getRide(id)).ride; nav('ride'); }
       else if (act === 'end-trip') { await API.endTrip(id, 0); localStorage.removeItem('mp2.activeRide'); S.activeRide = null; stopTracking(); toast('Trip ended · fare saved'); nav('requests'); }
       else if (act === 'sos') { await API.logEvent('sos', { rideId: S.activeRide }); toast('SOS logged'); }
-      else if (act === 'send-otp') {
-        const email = $('#otpEmail').value.trim();
-        const r = await API.sendOtp(email); localStorage.setItem('mp2.email', email); toast(r.devCode ? 'OTP: ' + r.devCode + ' (demo)' : 'OTP sent to your email');
+      else if (act === 'login-pin') {
+        const phone = $('#loginNumber').value.trim(), pin = $('#loginPin').value.trim();
+        const r = await API.loginWithPin(phone, pin); API.setToken(r.token); API.setUser(r.user); S.user = r.user; localStorage.setItem('mp2.phone', phone); toast('Logged in'); go();
       }
-      else if (act === 'verify-otp') {
-        const email = $('#otpEmail').value.trim(), code = $('#otpCode').value.trim();
-        const r = await API.verifyOtp(email, code); API.setToken(r.token); API.setUser(r.user); S.user = r.user; toast('Logged in'); go();
+      else if (act === 'login-otp-start') {
+        const phone = $('#loginNumber').value.trim();
+        const r = await API.sendOtpLogin(phone); localStorage.setItem('mp2.phone', phone); toast(r.devCode ? 'OTP: ' + r.devCode + ' (demo) · sent to registered mail' : 'OTP sent to your registered mail');
       }
-      else if (act === 'register-otp') {
-        const email = $('#otpEmail').value.trim(), code = $('#otpCode').value.trim(), name = $('#regName') ? $('#regName').value.trim() : '';
-        const r = await API.registerWithOtp({ email, code, name }); API.setToken(r.token); API.setUser(r.user); S.user = r.user; localStorage.setItem('mp2.email', email); toast('Account created · verified'); go();
+      else if (act === 'login-otp-verify') {
+        const phone = $('#loginNumber').value.trim(), code = $('#loginOtpCode').value.trim();
+        const r = await API.verifyOtp('', code, { phone }); API.setToken(r.token); API.setUser(r.user); S.user = r.user; localStorage.setItem('mp2.phone', phone); toast('Logged in'); go();
+      }
+      else if (act === 'send-signup-otp') {
+        const name = $('#regName').value.trim(), phone = $('#regPhone').value.trim(), email = $('#regEmail').value.trim();
+        const pin = $('#regPin').value.trim(), pin2 = $('#regPin2').value.trim();
+        if (pin !== pin2) { toast('PINs do not match'); return; }
+        if (!/^\d{4}$/.test(pin)) { toast('PIN must be 4 digits'); return; }
+        const r = await API.sendOtpSignup({ name, phone, email }); localStorage.setItem('mp2.email', email); toast(r.devCode ? 'OTP: ' + r.devCode + ' (demo) · sent to mail' : 'OTP sent to your mail');
+      }
+      else if (act === 'signup') {
+        const name = $('#regName').value.trim(), phone = $('#regPhone').value.trim(), email = $('#regEmail').value.trim();
+        const pin = $('#regPin').value.trim(), pinConfirm = $('#regPin2').value.trim(), code = $('#regOtp').value.trim();
+        const r = await API.registerWithOtp({ name, phone, email, pin, pinConfirm, code });
+        API.setToken(r.token); API.setUser(r.user); S.user = r.user; localStorage.setItem('mp2.email', email); localStorage.setItem('mp2.phone', phone); toast('Account created · verified'); go();
       }
       else if (act === 'logout') { API.logout(); S.user = null; toast('Signed out'); go(); }
       else if (act === 'save-user') { const u = await API.registerUser({ name: $('#userName').value.trim(), upiId: $('#userUpi').value.trim() }); API.setUser(u); S.user = u; toast('Profile saved'); go(); }

@@ -23,10 +23,10 @@ var SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 var TABS = {
   Settings: ['key', 'value'],
-  EmailOTP: ['email', 'code', 'expiresAt', 'used', 'createdAt'],
+  EmailOTP: ['email', 'phone', 'purpose', 'code', 'expiresAt', 'used', 'createdAt'],
   OTP: ['phone', 'code', 'expiresAt', 'used', 'createdAt'], // legacy; not used for email OTP
   Sessions: ['token', 'phone', 'email', 'userId', 'role', 'createdAt', 'expiresAt'],
-  Users: ['id', 'phone', 'email', 'name', 'role', 'status', 'preferredRate', 'upiId', 'createdAt', 'updatedAt'],
+  Users: ['id', 'phone', 'email', 'name', 'role', 'status', 'preferredRate', 'upiId', 'pinHash', 'createdAt', 'updatedAt'],
   Drivers: ['id', 'userId', 'name', 'phone', 'email', 'vehicleNo', 'vehicleModel', 'vehicleType', 'licenseNo',
             'idProofType', 'idProofNo', 'route', 'preferredRate', 'photoFileId', 'photoUrl',
             'licenseFileId', 'licenseUrl', 'idFileId', 'idUrl', 'vehicleFileId', 'vehicleUrl',
@@ -121,7 +121,7 @@ function uid(p) { return (p || 'id') + '_' + Utilities.getUuid().replace(/-/g, '
 
 function setupAll() {
   Object.keys(TABS).forEach(function (n) { ensureSheet(n); });
-  ensureHeader('Users', 'email'); ensureHeader('Sessions', 'email'); ensureHeader('Drivers', 'email');
+  ensureHeader('Users', 'email'); ensureHeader('Sessions', 'email'); ensureHeader('Drivers', 'email'); ensureHeader('Users', 'pinHash');
   getFolder();
   return { ok: true, tabs: Object.keys(TABS), folderId: getSetting('driveFolderId') };
 }
@@ -172,10 +172,13 @@ function requireAuth(params, roles) {
 }
 
 function sendOtp(payload) {
-  var email = normEmail(payload.email || payload.mail || payload.registeredEmail || payload.registeredMail || payload.phone);
+  var phone = normPhone(payload.phone || '');
+  var email = normEmail(payload.email || payload.mail || payload.registeredEmail || payload.registeredMail || '');
+  if (!email && phone) { var u = findRow('Users', 'phone', phone); email = normEmail(u && u.email); }
   if (!isEmail(email)) throw new Error('Enter a valid registered email address');
+  var purpose = payload.purpose || '';
   var code = String(Math.floor(100000 + Math.random() * 900000));
-  appendObj('EmailOTP', { email: email, code: code, expiresAt: now() + 5 * 60 * 1000, used: false, createdAt: now() });
+  appendObj('EmailOTP', { email: email, phone: phone, purpose: purpose, code: code, expiresAt: now() + 5 * 60 * 1000, used: false, createdAt: now() });
   var subject = 'MetrePi OTP';
   var body = 'Your MetrePi one-time code is ' + code + '. It expires in 5 minutes.';
   try {
@@ -189,14 +192,47 @@ function sendOtp(payload) {
 }
 
 function registerWithOtp(payload) {
-  var v = verifyOtp(payload);   // verifies code, then creates/finds account
-  var user = registerUser(Object.assign({}, payload), { token: v.token });
+  var name = String(payload.name || '').trim();
+  var phone = normPhone(payload.phone || '');
+  var email = normEmail(payload.email || '');
+  var pin = String(payload.pin || '').trim();
+  var pinConfirm = String(payload.pinConfirm || payload.pin2 || payload.confirmPin || '').trim();
+  if (!name) throw new Error('Name is required');
+  if (phone.length !== 10) throw new Error('Enter a valid 10-digit phone number');
+  if (!isEmail(email)) throw new Error('Enter a valid email');
+  if (!/^\d{4}$/.test(pin)) throw new Error('PIN must be 4 digits');
+  if (pin !== pinConfirm) throw new Error('PINs do not match');
+  var v = verifyOtp(Object.assign({}, payload, { email: email, phone: phone, purpose: 'signup' }));
+  var user = upsert('Users', 'email', email, {
+    id: v.user.id, phone: phone, email: email, name: name,
+    role: v.user.role || 'user', status: v.user.status || 'BASIC',
+    preferredRate: v.user.preferredRate || 12, upiId: v.user.upiId || '',
+    pinHash: hashPin(pin, phone), updatedAt: now()
+  });
   return { token: v.token, user: user, driver: findRow('Drivers', 'userId', user.id) };
 }
 
+function hashPin(pin, phone) {
+  return Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, pin + ':' + phone, Utilities.Charset.UTF_8));
+}
+
+function loginWithPin(payload) {
+  var phone = normPhone(payload.phone || payload.number || '');
+  var pin = String(payload.pin || '').trim();
+  if (phone.length !== 10) throw new Error('Enter a valid 10-digit phone number');
+  if (!/^\d{4}$/.test(pin)) throw new Error('PIN must be 4 digits');
+  var user = findRow('Users', 'phone', phone);
+  if (!user) throw new Error('Account not found');
+  if (!user.pinHash || String(user.pinHash) !== hashPin(pin, phone)) throw new Error('Invalid PIN');
+  var token = uid('t') + uid('r');
+  appendObj('Sessions', { token: token, phone: user.phone, email: user.email, userId: user.id, role: user.role, createdAt: now(), expiresAt: now() + SESSION_TTL_MS, used: false });
+  return { token: token, user: user, driver: findRow('Drivers', 'userId', user.id) };
+}
+
 function verifyOtp(payload) {
-  var email = normEmail(payload.email || payload.mail || payload.registeredEmail || payload.registeredMail || payload.phone);
+  var email = normEmail(payload.email || payload.mail || payload.registeredEmail || payload.registeredMail || '');
   var phone = normPhone(payload.phone || '');
+  if (!email && phone) { var pu = findRow('Users', 'phone', phone); email = normEmail(pu && pu.email); }
   var code = String(payload.code || '');
   var rows = readTab('EmailOTP');
   var found = null;
@@ -453,6 +489,8 @@ function route(action, p, params) {
     case 'sendOtp': return sendOtp(p);
     case 'verifyOtp': return verifyOtp(p);
     case 'registerWithOtp': return registerWithOtp(p);
+    case 'loginWithPin': return loginWithPin(p);
+    case 'loginWithOtp': return verifyOtp(p);
     case 'me': {
       var m = requireAuth(params);
       return { user: m.user, driver: findRow('Drivers', 'userId', m.user.id) };

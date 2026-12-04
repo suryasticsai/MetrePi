@@ -395,3 +395,15 @@ p { margin: 0; }
 .suggestion:hover { background: var(--brand-soft); }
 code { background: #eef3f1; padding: 1px 5px; border-radius: 5px; font-size: .92em; }
 .suggestion:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid var(--brand-2); outline-offset: 2px; }
+
+/* Circle dummy logo art */
+.logo-circle {
+  display: inline-grid; place-items: center; width: 64px; height: 64px; border-radius: 50%;
+  background: linear-gradient(135deg, var(--brand), var(--brand-2)); color: #fff; font-size: 26px; font-weight: 800;
+  box-shadow: 0 8px 22px rgba(15,107,92,.28); margin-bottom: 10px; border: 3px solid #fff;
+}
+img.logo-circle { object-fit: cover; background: transparent; padding: 0; }
+.auth-card { text-align: center; }
+.auth-card .field { text-align: left; }
+.brand-mark { border-radius: 50%; }
+img.brand-mark { object-fit: cover; }
