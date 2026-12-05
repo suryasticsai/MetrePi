@@ -31,13 +31,14 @@
     </header>
 
     <aside class="sidebar" aria-label="Sidebar">
-      <a href="#/home" data-nav="home"><span>🏠</span>Dashboard</a>
-      <a href="#/map" data-nav="map"><span>🗺️</span>Map & request</a>
-      <a href="#/scan" data-nav="scan"><span>🔳</span>Scan QR</a>
-      <a href="#/requests" data-nav="requests"><span>📋</span>Requests</a>
+      <a href="#/home" data-nav="home"><i data-lucide="home"></i>Dashboard</a>
+      <a href="#/map" data-nav="map"><i data-lucide="map"></i>Map & request</a>
+      <a href="#/scan" data-nav="scan"><i data-lucide="scan-line"></i>Scan QR</a>
+      <a href="#/requests" data-nav="requests"><i data-lucide="list-checks"></i>Requests</a>
       <a href="#/ride" data-nav="ride"><span>🛺</span>Live ride</a>
-      <a href="#/auth" data-nav="auth"><span>🔐</span>Account</a>
-      <a href="#/profile" data-nav="profile"><span>👤</span>Profile</a>
+      <a href="#/auth" data-nav="auth"><i data-lucide="log-in"></i>Login</a>
+      <a href="#/register" data-nav="register"><i data-lucide="plus"></i>Signup</a>
+      <a href="#/profile" data-nav="profile"><i data-lucide="user"></i>Profile</a>
       <a href="#/admin" data-nav="admin"><span>🛡️</span>Admin</a>
       <a href="#/settings" data-nav="settings"><span>⚙️</span>Settings</a>
     </aside>
@@ -50,7 +51,8 @@
         <p class="footer-links">
           <a href="#/settings">Setup</a>
           <a href="#/about">How to use</a>
-          <a href="#/auth">Account</a>
+          <a href="#/auth">Login</a>
+          <a href="#/register">Signup</a>
           <a href="../index.html">Demo</a>
           <a href="https://github.com/suryasticsai/MetrePi" target="_blank" rel="noopener">GitHub</a>
         </p>
@@ -58,19 +60,22 @@
     </footer>
 
     <nav class="tabbar" aria-label="Mobile">
-      <a href="#/home" data-nav="home"><span>🏠</span>Home</a>
-      <a href="#/map" data-nav="map"><span>🗺️</span>Map</a>
-      <a href="#/scan" data-nav="scan"><span>🔳</span>Scan</a>
-      <a href="#/requests" data-nav="requests"><span>📋</span>Requests</a>
-      <a href="#/profile" data-nav="profile"><span>👤</span>Account</a>
+      <a href="#/home" data-nav="home"><i data-lucide="home"></i>Home</a>
+      <a href="#/map" data-nav="map"><i data-lucide="map"></i>Map</a>
+      <a href="#/scan" data-nav="scan"><i data-lucide="scan-line"></i>Scan</a>
+      <a href="#/requests" data-nav="requests"><i data-lucide="list-checks"></i>Requests</a>
+      <a href="#/profile" data-nav="profile"><i data-lucide="user"></i>Account</a>
+      <a href="#/register" data-nav="register"><i data-lucide="plus"></i>Signup</a>
     </nav>
   </div>
 
   <div class="progress" id="progress" aria-hidden="true"><i></i></div>
+  <div class="logo-loader" id="logoLoader" hidden aria-hidden="true"><img src="metrepi-logo.png" alt="Loading" /></div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://unpkg.com/qrcodejs@1.0.0/qrcode.min.js"></script>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
   <script src="config.js"></script>
   <script src="js/api.js"></script>
   <script src="js/store.js"></script>

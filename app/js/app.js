@@ -33,8 +33,8 @@
   function toast(msg) { toastEl.textContent = msg; toastEl.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => toastEl.classList.remove('show'), 2800); }
   function stopTimers() { timers.forEach(clearInterval); timers = []; }
   function every(ms, fn) { const t = setInterval(fn, ms); timers.push(t); return t; }
-  function startProgress() { const p = $('#progress'); if (p) { p.classList.add('active'); p.querySelector('i').style.width = '20%'; } }
-  function finishProgress() { const p = $('#progress'); if (p) { p.querySelector('i').style.width = '100%'; setTimeout(() => p.classList.remove('active'), 250); } }
+  function startProgress() { const p = $('#progress'); if (p) { p.classList.add('active'); p.querySelector('i').style.width = '20%'; } const l = $('#logoLoader'); if (l) l.hidden = false; }
+  function finishProgress() { const p = $('#progress'); if (p) { p.querySelector('i').style.width = '100%'; setTimeout(() => p.classList.remove('active'), 250); } const l = $('#logoLoader'); if (l) l.hidden = true; }
   function applyTheme() { document.documentElement.dataset.theme = localStorage.getItem('mp2.theme') || 'light'; }
   function updateConnChip() {
     const el = $('#connChip');
@@ -64,7 +64,7 @@
     const path = ((i < 0 ? raw : raw.slice(0, i)).replace(/^\/+/, '') || 'home');
     return { path, q: new URLSearchParams(i < 0 ? '' : raw.slice(i + 1)) };
   }
-  const pages = { home: renderHome, map: renderMap, scan: renderScan, requests: renderRequests, ride: renderRide, auth: renderAuth, admin: renderAdmin, profile: renderProfile, settings: renderSettings, invite: renderInvite, driver: renderDriver, about: renderAbout };
+  const pages = { home: renderHome, map: renderMap, scan: renderScan, requests: renderRequests, ride: renderRide, auth: renderAuth, admin: renderAdmin, profile: renderProfile, settings: renderSettings, invite: renderInvite, driver: renderDriver, about: renderAbout, register: renderRegister };
   async function go() {
     startProgress();
     applyTheme();
@@ -189,6 +189,9 @@
       </div>`;
   }
 
+  function savedPlaces() { try { return JSON.parse(localStorage.getItem('mp2.savedPlaces') || '[]'); } catch (e) { return []; } }
+  function savedPlacesHTML() { return savedPlaces().map((p, i) => `<option value="${i}">${esc(p.name || '').slice(0, 40)}</option>`).join(''); }
+  function savePlace(pt) { const list = savedPlaces().filter((p) => p.name !== pt.name); list.unshift(pt); localStorage.setItem('mp2.savedPlaces', JSON.stringify(list.slice(0, 12))); }
   async function renderMap() {
     const d = S.draft;
     return `${setupBanner()}
@@ -197,8 +200,13 @@
         <div class="map-wrap">
           <div class="map" id="map"></div>
           <div class="map-search" style="flex-direction:column">
-            <input class="input" id="placeSearch" placeholder="Search place (try 'Guntur railway station')" aria-label="Search place" />
+            <select class="input" id="savedPlaces" aria-label="Saved places"><option value="">Saved places…</option>${savedPlacesHTML()}</select>
+            <input class="input" id="fromSearch" placeholder="From…" value="${d.pick ? esc(d.pick.name) : ''}" aria-label="From" />
             <div id="suggestions" class="suggestions" hidden></div>
+            <input class="input" id="toSearch" placeholder="To…" value="${d.drop ? esc(d.drop.name) : ''}" aria-label="To" />
+            <div id="suggestionsTo" class="suggestions" hidden></div>
+            <input class="input" id="placeSearch" placeholder="Search any place" aria-label="Search place" />
+            <div id="suggestionsAny" class="suggestions" hidden></div>
           </div>
           <div class="map-overlay"><span class="chip" id="pickChip">📍 Pickup: ${d.pick ? esc(d.pick.name).slice(0, 24) : 'tap map'}</span><span class="chip" id="dropChip">🏁 Drop: ${d.drop ? esc(d.drop.name).slice(0, 24) : 'tap map'}</span><span class="chip" id="nearbyChip">🛺 checking drivers…</span></div>
         </div>
@@ -316,8 +324,8 @@
   async function renderRide() {
     const id = S.activeRide || localStorage.getItem('mp2.activeRide') || '';
     if (!id) return `${setupBanner()}<section class="card" style="text-align:center;padding:30px"><div style="font-size:48px">🛺</div><h3>No active ride</h3><p class="muted">Create and agree a ride first.</p><a class="btn btn-primary" href="#/map">Go to map</a></section>`;
-    let r = {};
-    try { r = (await API.getRide(id)).ride || {}; } catch (e) { return `<p class="muted">${esc(e.message)}</p>`; }
+    let r = {}; let drvInfo = {};
+    try { const info = await API.getRide(id); r = info.ride || {}; drvInfo = info.driver || {}; } catch (e) { return `<p class="muted">${esc(e.message)}</p>`; }
     S.liveRide = r;
     const secs = r.startAt ? Math.floor((Date.now() - Number(r.startAt)) / 1000) : 0;
     const km = Number(r.actualKm || r.km || 0);
@@ -325,7 +333,7 @@
       <div class="page-head"><div><h1>Live ride</h1><p>${esc(r.from)} → ${esc(r.to)}</p></div><span class="chip chip-live"><i></i> Live GPS</span></div>
       <div class="dash-grid"><div class="grid">
         <section class="card trip-hero"><div class="t">Elapsed time</div><div class="big-timer" id="liveClock">${U.fmtTime(secs)}</div>
-          <div class="metrics"><div><b id="liveKm">${km.toFixed(2)} km</b><span>Distance</span></div><div><b>${U.rate(r.agreedRate || r.rate)}</b><span>Per km</span></div><div><b>${U.money(km * Number(r.agreedRate || r.rate || 0))}</b><span>Fare</span></div></div>
+          <div class="metrics"><div><b id="liveKm">${km.toFixed(2)} km</b><span>Distance</span></div><div><b>${U.rate(r.agreedRate || r.rate)}</b><span>Per km</span></div><div><b>${U.money(km * Number(r.agreedRate || r.rate || 0))}</b><span>Fare</span></div></div>${isDriver() ? `<div class='metric-chip'>Mileage ${esc(drvInfo.mileage || '—')} km/l · trip ${km.toFixed(1)} km</div>` : ''}
           <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px"><button class="btn btn-ghost" data-act="sos">🆘 SOS</button><button class="btn btn-primary" data-act="end-trip" data-id="${esc(r.id)}">✓ End trip</button></div>
         </section>
         <section class="card"><h3 style="margin-bottom:8px">Live vehicle location</h3><div class="map" id="liveMap" style="height:320px"></div>
@@ -336,68 +344,80 @@
 
   async function renderAuth() {
     const u = S.user;
-    let drv = null;
-    if (u && API.configured()) { try { drv = (await API.me()).driver; } catch (e) {} }
+    const LOGO = '<img class="logo-circle" src="metrepi-logo.png" alt="MetrePi logo" />';
+    if (u) {
+      let drv = null;
+      if (API.configured()) { try { drv = (await API.me()).driver; } catch (e) {} }
+      return `${setupBanner()}
+        <div class="two"><div>
+          <section class="card glass auth-card">${LOGO}<h3>Signed in</h3>
+            <div class="fare-line"><span>Email</span><b>${esc(u.email || '—')}</b></div><div class="fare-line"><span>Phone</span><b>${esc(u.phone || '—')}</b></div><div class="fare-line"><span>Role</span><b>${esc(u.role)}</b></div><div class="fare-line"><span>Status</span><b>${esc(u.status)}</b></div>
+            <button class="btn btn-ghost btn-block" data-act="logout" style="margin-top:12px">Sign out</button></section>
+          <section class="card glass" style="margin-top:14px"><h3>Simple user profile</h3>
+            <div class="field"><label>Name</label><input class="input" id="userName" value="${esc(u.name)}" /></div>
+            <div class="field"><label>UPI ID (optional)</label><input class="input" id="userUpi" value="${esc(u.upiId || '')}" /></div>
+            <button class="btn btn-primary btn-block" data-act="save-user">Save profile</button></section>
+        </div><div>
+          <section class="card glass" style="margin-top:14px"><h3>Driver registration</h3>${driverKycHTML(u, drv)}</section>
+        </div></div>`;
+    }
+    return `${setupBanner()}
+      <section class="card glass auth-card">${LOGO}<h1>Welcome back</h1><p class="muted">Email OTP + 4-digit PIN. No SMS.</p>
+        <div class="field"><label>Number</label><input class="input" id="loginNumber" inputmode="numeric" placeholder="10-digit mobile" /></div>
+        <div class="field"><label>PIN</label><input class="input" id="loginPin" type="password" inputmode="numeric" maxlength="4" placeholder="4-digit PIN" /></div>
+        <button class="btn btn-primary btn-block" data-act="login-pin">Login</button>
+        <button class="btn btn-ghost btn-block" data-act="login-otp-start" style="margin-top:8px">Login with OTP</button>
+        <div class="field" style="margin-top:12px"><label>OTP sent to your mail</label><input class="input" id="loginOtpCode" inputmode="numeric" maxlength="6" placeholder="6-digit OTP" /></div>
+        <button class="btn btn-ghost btn-block" data-act="login-otp-verify">Verify OTP & login</button>
+      </section>
+      <div class="auth-switch"><span>New to MetrePi?</span><a class="btn btn-primary" href="#/register">Signup</a></div>`;
+  }
+
+  function driverKycHTML(u, drv) {
+    if (drv && drv.status === 'APPROVED') return `<div class="hero" style="padding:14px">Approved driver · ${esc(drv.vehicleNo)}</div>`;
+    return `<p class="muted" style="font-size:13px;margin-bottom:12px">Requires name, vehicle, licence and ID proof. Photos go to Google Drive. Admin approval needed.</p>
+      <div class="field"><label>Full name</label><input class="input" id="drvName" value="${esc(u.name)}" /></div>
+      <div class="field"><label>Vehicle number</label><input class="input" id="drvVehicleNo" placeholder="AP 07 AX 4821" /></div>
+      <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
+        <div class="field"><label>Vehicle model</label><input class="input" id="drvModel" placeholder="Bajaj RE" /></div>
+        <div class="field"><label>Vehicle type</label><select class="input" id="drvType"><option>Auto</option><option>Shared</option><option>Cab</option></select></div>
+      </div>
+      <div class="field"><label>Vehicle mileage (km/l)</label><input class="input" id="drvMileage" type="number" placeholder="40" /></div>
+      <div class="field"><label>License number</label><input class="input" id="drvLicense" /></div>
+      <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
+        <div class="field"><label>ID proof type</label><select class="input" id="drvIdType"><option>Aadhaar</option><option>Voter ID</option><option>Passport</option></select></div>
+        <div class="field"><label>ID proof number</label><input class="input" id="drvIdNo" /></div>
+      </div>
+      <div class="field"><label>Regular route (optional)</label><input class="input" id="drvRoute" placeholder="Kothapet → AU College" /></div>
+      <div class="field"><label>Preferred ₹/km</label><input class="input" id="drvRate" type="number" value="12" step="0.5" /></div>
+      <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
+        <div class="field"><label>Photo</label><input class="input" type="file" id="fPhoto" accept="image/*" /></div>
+        <div class="field"><label>License scan</label><input class="input" type="file" id="fLicense" accept="image/*,application/pdf" /></div>
+        <div class="field"><label>ID proof scan</label><input class="input" type="file" id="fId" accept="image/*,application/pdf" /></div>
+        <div class="field"><label>Vehicle photo</label><input class="input" type="file" id="fVehicle" accept="image/*" /></div>
+      </div>
+      <button class="btn btn-primary btn-block" data-act="register-driver">Submit for approval</button>
+      ${drv && drv.status === 'PENDING' ? '<p class="pill warn" style="margin-top:10px;display:inline-block">Pending admin approval</p>' : ''}`;
+  }
+
+  async function renderRegister() {
+    const u = S.user;
     const LOGO = '<img class="logo-circle" src="metrepi-logo.png" alt="MetrePi logo" />';
     return `${setupBanner()}
-      <div class="page-head"><div><h1>Account</h1><p>Email OTP + 4-digit PIN. Passengers are simple; drivers add KYC for approval.</p></div></div>
-      ${u ? `<div class="two"><div>
-        <section class="card auth-card">${LOGO}<h3 style="margin-bottom:10px">Signed in</h3>
-          <div class="fare-line"><span>Email</span><b>${esc(u.email || '—')}</b></div><div class="fare-line"><span>Phone</span><b>${esc(u.phone || '—')}</b></div><div class="fare-line"><span>Role</span><b>${esc(u.role)}</b></div><div class="fare-line"><span>Status</span><b>${esc(u.status)}</b></div>
-          <button class="btn btn-ghost btn-block" data-act="logout" style="margin-top:12px">Sign out</button></section>
-        <section class="card" style="margin-top:14px"><h3 style="margin-bottom:10px">Simple user profile</h3>
-          <div class="field"><label>Name</label><input class="input" id="userName" value="${esc(u.name)}" /></div>
-          <div class="field"><label>UPI ID (optional)</label><input class="input" id="userUpi" value="${esc(u.upiId || '')}" /></div>
-          <button class="btn btn-primary btn-block" data-act="save-user">Save profile</button></section>
-      </div><div>` : `<div class="two"><div>
-        <section class="card auth-card">${LOGO}<h3 style="margin-bottom:10px">Login</h3>
-          <div class="field"><label>Number</label><input class="input" id="loginNumber" inputmode="numeric" placeholder="10-digit mobile" /></div>
-          <div class="field"><label>PIN</label><input class="input" id="loginPin" type="password" inputmode="numeric" maxlength="4" placeholder="4-digit PIN" /></div>
-          <button class="btn btn-primary btn-block" data-act="login-pin">Login</button>
-          <button class="btn btn-ghost btn-block" data-act="login-otp-start" style="margin-top:8px">Login with OTP</button>
-          <div class="field" style="margin-top:12px"><label>OTP sent to your mail</label><input class="input" id="loginOtpCode" inputmode="numeric" maxlength="6" placeholder="6-digit OTP" /></div>
-          <button class="btn btn-ghost btn-block" data-act="login-otp-verify">Verify OTP & login</button>
-        </section>
-      </div><div>
-        <section class="card auth-card">${LOGO}<h3 style="margin-bottom:10px">Create account</h3>
-          <div class="field"><label>Name</label><input class="input" id="regName" placeholder="Your name" /></div>
-          <div class="field"><label>Phone number</label><input class="input" id="regPhone" inputmode="numeric" placeholder="10-digit mobile" /></div>
-          <div class="field"><label>Email</label><input class="input" id="regEmail" type="email" placeholder="you@example.com" /></div>
-          <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
-            <div class="field"><label>Set 4-digit PIN</label><input class="input" id="regPin" type="password" inputmode="numeric" maxlength="4" placeholder="••••" /></div>
-            <div class="field"><label>Confirm 4-digit PIN</label><input class="input" id="regPin2" type="password" inputmode="numeric" maxlength="4" placeholder="••••" /></div>
-          </div>
-          <button class="btn btn-ghost btn-block" data-act="send-signup-otp">Send OTP to mail</button>
-          <div class="field" style="margin-top:12px"><label>OTP sent to your mail</label><input class="input" id="regOtp" inputmode="numeric" maxlength="6" placeholder="6-digit OTP" /></div>
-          <button class="btn btn-primary btn-block" data-act="signup">Signup</button>
-          <p class="muted" style="font-size:12px;margin-top:8px">OTP is emailed, not sent by SMS. Demo backend may also return it for testing.</p>
-        </section>
-      </div></div>`}
-      <section class="card" style="margin-top:14px"><h3 style="margin-bottom:8px">Driver registration</h3>
-        <p class="muted" style="font-size:13px;margin-bottom:12px">Requires name, vehicle, licence and ID proof. Photos go to Google Drive. An admin must approve you before you can accept rides.</p>
-        ${!u ? '<p class="muted">Create your account and log in first to register as a driver.</p>' : drv && drv.status === 'APPROVED' ? `<div class="hero" style="padding:14px">✅ Approved driver · ${esc(drv.vehicleNo)}</div>` : `
-        <div class="field"><label>Full name</label><input class="input" id="drvName" value="${esc(u.name)}" /></div>
-        <div class="field"><label>Vehicle number</label><input class="input" id="drvVehicleNo" placeholder="AP 07 AX 4821" /></div>
+      <section class="card glass auth-card">${LOGO}<h1>Create account</h1><p class="muted">Name, phone, email, 4-digit PIN + OTP to mail.</p>
+        <div class="field"><label>Name</label><input class="input" id="regName" placeholder="Your name" /></div>
+        <div class="field"><label>Phone number</label><input class="input" id="regPhone" inputmode="numeric" placeholder="10-digit mobile" /></div>
+        <div class="field"><label>Email</label><input class="input" id="regEmail" type="email" placeholder="you@example.com" /></div>
         <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
-          <div class="field"><label>Vehicle model</label><input class="input" id="drvModel" placeholder="Bajaj RE" /></div>
-          <div class="field"><label>Vehicle type</label><select class="input" id="drvType"><option>Auto</option><option>Shared</option><option>Cab</option></select></div>
+          <div class="field"><label>Set 4-digit PIN</label><input class="input" id="regPin" type="password" inputmode="numeric" maxlength="4" placeholder="••••" /></div>
+          <div class="field"><label>Confirm 4-digit PIN</label><input class="input" id="regPin2" type="password" inputmode="numeric" maxlength="4" placeholder="••••" /></div>
         </div>
-        <div class="field"><label>License number</label><input class="input" id="drvLicense" /></div>
-        <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
-          <div class="field"><label>ID proof type</label><select class="input" id="drvIdType"><option>Aadhaar</option><option>Voter ID</option><option>Passport</option></select></div>
-          <div class="field"><label>ID proof number</label><input class="input" id="drvIdNo" /></div>
-        </div>
-        <div class="field"><label>Regular route (optional)</label><input class="input" id="drvRoute" placeholder="Kothapet → AU College" /></div>
-        <div class="field"><label>Preferred ₹/km</label><input class="input" id="drvRate" type="number" value="12" step="0.5" /></div>
-        <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
-          <div class="field"><label>Photo</label><input class="input" type="file" id="fPhoto" accept="image/*" /></div>
-          <div class="field"><label>License scan</label><input class="input" type="file" id="fLicense" accept="image/*,application/pdf" /></div>
-          <div class="field"><label>ID proof scan</label><input class="input" type="file" id="fId" accept="image/*,application/pdf" /></div>
-          <div class="field"><label>Vehicle photo</label><input class="input" type="file" id="fVehicle" accept="image/*" /></div>
-        </div>
-        <button class="btn btn-primary btn-block" data-act="register-driver">Submit for approval</button>
-        ${drv && drv.status === 'PENDING' ? '<p class="pill warn" style="margin-top:10px;display:inline-block">Pending admin approval</p>' : ''}`}
-      </section>`;
+        <button class="btn btn-ghost btn-block" data-act="send-signup-otp">Send OTP to mail</button>
+        <div class="field" style="margin-top:12px"><label>OTP sent to your mail</label><input class="input" id="regOtp" inputmode="numeric" maxlength="6" placeholder="6-digit OTP" /></div>
+        <button class="btn btn-primary btn-block" data-act="signup">Signup</button>
+        <p class="muted" style="font-size:12px;margin-top:8px">OTP is emailed, not sent by SMS.</p>
+      </section>
+      <div class="auth-switch"><span>Already have an account?</span><a class="btn btn-ghost" href="#/auth">Login</a></div>`;
   }
 
   async function renderAdmin() {
@@ -504,7 +524,13 @@
     if (path === 'scan') { if (stateAutoScan) setTimeout(startScan, 0); }
     if (path === 'ride') { setTimeout(initLiveMap, 0); if (isDriver()) startTracking(); startPolling(); }
     const search = $('#placeSearch');
-    if (search) search.addEventListener('input', () => searchPlaces(search.value));
+    if (search) search.addEventListener('input', () => searchPlaces(search.value, S.target, '#suggestionsAny'));
+    const from = $('#fromSearch');
+    if (from) from.addEventListener('input', () => { S.target = 'pick'; searchPlaces(from.value, 'pick', '#suggestions'); });
+    const to = $('#toSearch');
+    if (to) to.addEventListener('input', () => { S.target = 'drop'; searchPlaces(to.value, 'drop', '#suggestionsTo'); });
+    const saved = $('#savedPlaces');
+    if (saved) saved.addEventListener('change', () => { const i = Number(saved.value); const p = savedPlaces()[i]; if (!p) return; setPoint('drop', p.lat, p.lng); if (S.map) S.map.setView([p.lat, p.lng], 15); });
   }
   let stateAutoScan = false;
 
@@ -575,7 +601,7 @@
       if (j && j.display_name) name = j.display_name.split(',').slice(0, 3).join(',').trim();
     } catch (e) {}
     const pt = { lat, lng, name };
-    S[kind] = pt;
+    S[kind] = pt; savePlace(pt);
     U.setDraft(kind === 'pick' ? { pick: pt } : { drop: pt });
     if (S.map) {
       if (S.markers[kind]) S.map.removeLayer(S.markers[kind]);
@@ -583,6 +609,7 @@
       drawRoute();
     }
     const chip = $(`#${kind}Chip`), label = $(`#${kind === 'pick' ? 'pick' : 'drop'}Label`);
+    if (kind === 'pick' && $('#fromSearch')) $('#fromSearch').value = name; if (kind === 'drop' && $('#toSearch')) $('#toSearch').value = name;
     if (chip) chip.textContent = (kind === 'pick' ? '📍 Pickup: ' : '🏁 Drop: ') + name.slice(0, 24);
     if (label) label.textContent = name;
     updateMeter();
@@ -595,14 +622,15 @@
     const slot = $('#meterSlot'); if (slot) slot.innerHTML = meterHTML(km, d.rate);
     const dist = $('#distLabel'); if (dist) dist.textContent = km.toFixed(1) + ' km';
   }
-  async function searchPlaces(q) {
-    const box = $('#suggestions');
+  async function searchPlaces(q, target, boxId) {
+    const box = $(boxId || '#suggestions');
     if (!box || !q || q.length < 3) { if (box) box.hidden = true; return; }
     try {
       const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&q=${encodeURIComponent(q)}`);
       const rows = await r.json();
-      box.innerHTML = rows.map((x, i) => `<button class="suggestion" data-act="choose-place" data-i="${i}">${esc(x.display_name)}</button>`).join('');
+      box.innerHTML = rows.map((x, i) => `<button class="suggestion" data-act="choose-place" data-i="${i}" data-target="${target || S.target}">${esc(x.display_name)}</button>`).join('');
       S.suggestions = rows; box.hidden = false;
+      ['#suggestions', '#suggestionsTo', '#suggestionsAny'].forEach((id) => { const b = $(id); if (b && id !== (boxId || '#suggestions')) b.hidden = true; });
     } catch (e) { box.hidden = true; }
   }
   async function createRide() {
@@ -690,7 +718,8 @@
       else if (act === 'mode') { U.setDraft({ mode: b.dataset.mode }); $$('[data-act="mode"]').forEach((x) => x.classList.toggle('on', x === b)); }
       else if (act === 'choose-place') {
         const x = S.suggestions[Number(b.dataset.i)];
-        if (x) { await setPoint(S.target, Number(x.lat), Number(x.lon)); if (S.map) S.map.setView([Number(x.lat), Number(x.lon)], 15); $('#suggestions').hidden = true; }
+        const tgt = b.dataset.target || S.target;
+        if (x) { await setPoint(tgt, Number(x.lat), Number(x.lon)); if (S.map) S.map.setView([Number(x.lat), Number(x.lon)], 15); ['#suggestions','#suggestionsTo','#suggestionsAny'].forEach((id) => { const bb=$(id); if(bb) bb.hidden=true; }); }
       }
       else if (act === 'locate-me') {
         navigator.geolocation.getCurrentPosition((p) => setPoint(S.target, p.coords.latitude, p.coords.longitude), () => toast('Location unavailable'));
@@ -760,12 +789,14 @@
       else if (act === 'logout') { API.logout(); S.user = null; toast('Signed out'); go(); }
       else if (act === 'save-user') { const u = await API.registerUser({ name: $('#userName').value.trim(), upiId: $('#userUpi').value.trim() }); API.setUser(u); S.user = u; toast('Profile saved'); go(); }
       else if (act === 'register-driver') {
-        // validate
-        if (!$('#drvName').value.trim()) { toast('Name is required'); return; }
-        if (!$('#drvVehicleNo').value.trim()) { toast('Vehicle number is required'); return; }
-        if (!$('#drvLicense').value.trim()) { toast('License number is required'); return; }
-        if (!$('#drvIdNo').value.trim()) { toast('ID proof number is required'); return; }
-        const files = { photo: $('#fPhoto').files[0], license: $('#fLicense').files[0], id: $('#fId').files[0], vehicle: $('#fVehicle').files[0] };
+        // validate (safe reads; never throw on missing field)
+        const g = (id) => { const el = $(id); return (el && el.value) ? String(el.value).trim() : ''; };
+        const pick = (id) => { const el = $(id); return el && el.files && el.files[0] ? el.files[0] : null; };
+        if (!g('#drvName')) { toast('Name is required'); return; }
+        if (!g('#drvVehicleNo')) { toast('Vehicle number is required'); return; }
+        if (!g('#drvLicense')) { toast('License number is required'); return; }
+        if (!g('#drvIdNo')) { toast('ID proof number is required'); return; }
+        const files = { photo: pick('#fPhoto'), license: pick('#fLicense'), id: pick('#fId'), vehicle: pick('#fVehicle') };
         const missing = Object.keys(files).filter((k) => !files[k]);
         if (missing.length) { toast('Please upload all documents: ' + missing.join(', ')); return; }
         startProgress();
@@ -776,11 +807,11 @@
             docs[k + 'FileId'] = up.fileId; docs[k + 'Url'] = up.url;
           }
           await API.registerDriver(Object.assign({
-            name: $('#drvName').value.trim(), vehicleNo: $('#drvVehicleNo').value.trim(),
-            vehicleModel: $('#drvModel').value.trim(), vehicleType: $('#drvType').value,
-            licenseNo: $('#drvLicense').value.trim(), idProofType: $('#drvIdType').value,
-            idProofNo: $('#drvIdNo').value.trim(), route: $('#drvRoute').value.trim(),
-            preferredRate: Number($('#drvRate').value) || 12
+            name: g('#drvName'), vehicleNo: g('#drvVehicleNo'),
+            vehicleModel: g('#drvModel'), vehicleType: g('#drvType') || 'Auto',
+            licenseNo: g('#drvLicense'), idProofType: g('#drvIdType') || 'Aadhaar',
+            idProofNo: g('#drvIdNo'), route: g('#drvRoute'),
+            mileage: Number(g('#drvMileage')) || '', preferredRate: Number(g('#drvRate')) || 12
           }, docs));
           toast('Submitted for admin approval'); go();
         } catch (e) { finishProgress(); toast('Could not submit: ' + e.message); }
