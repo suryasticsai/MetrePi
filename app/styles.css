@@ -485,3 +485,16 @@ img.logo-circle { background: transparent !important; padding: 0 !important; bor
 .vehicle-crawl img { width: 120px; height: auto; }
 @keyframes crawl-vanish { 0%{ left:-140px; opacity:0; transform:translateY(0); } 12%{ opacity:1; } 55%{ left:50vw; transform:translateY(-10px); } 90%{ left:calc(100vw + 10px); opacity:1; } 100%{ left:calc(100vw + 140px); opacity:0; } }
 @media (prefers-reduced-motion: reduce){ .vehicle-crawl{ animation: none; opacity:0; } }
+
+/* parallax + richer UI */
+.parallax-root { perspective: 1200px; }
+.parallax-bg { background-attachment: fixed; background-position: center; }
+.hero { transform-style: preserve-3d; }
+.hero::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 45%, rgba(0,0,0,.18)); pointer-events: none; }
+.card { transform-style: preserve-3d; }
+.card:hover { transform: translateY(-4px) rotateX(1.2deg) rotateY(-1.2deg); }
+@supports (animation-timeline: view()) {
+  .card { animation: parallax-in linear both; animation-timeline: view(); }
+  @keyframes parallax-in { from { opacity: .4; transform: translateY(28px) scale(.98); } to { opacity: 1; transform: none; } }
+}
+@media (prefers-reduced-motion: reduce) { .card:hover { transform: none; } }

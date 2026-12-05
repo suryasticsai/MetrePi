@@ -55,8 +55,14 @@
     adminApprove: (id, approve, note) => call('adminApprove', { id, approve, note }),
     adminStats: () => call('adminStats'),
     uploadFile: (file) => new Promise((resolve, reject) => {
+      if (!file) { reject(new Error('No file selected')); return; }
       const reader = new FileReader();
-      reader.onload = () => resolve(call('uploadFile', { name: file.name, mime: file.type || 'application/octet-stream', data: String(reader.result).split(',')[1] || '' }));
+      reader.onload = () => {
+        const raw = String(reader.result || '');
+        const base64 = raw.includes(',') ? raw.split(',')[1] : raw;
+        call('uploadFile', { name: file.name || 'document', mime: file.type || 'application/octet-stream', data: base64 || '' })
+          .then(resolve).catch(reject);
+      };
       reader.onerror = () => reject(new Error('Could not read file'));
       reader.readAsDataURL(file);
     }),

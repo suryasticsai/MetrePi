@@ -172,7 +172,7 @@
     const active = rides.filter((r) => ['PENDING', 'AGREED', 'IN_PROGRESS'].indexOf(r.status) !== -1);
     return `${setupBanner()}<div class="vehicle-crawl" aria-hidden="true"><img src="vehicle.svg" alt="" /></div>
       <div class="page-head"><div><h1>${S.user ? 'Hi, ' + esc((S.user.name || '').split(' ')[0]) : 'Welcome to MetrePi'} 👋</h1><p>Agree a fair per-km fare. No commission.</p></div><a class="btn btn-primary" href="#/map">+ Request a ride</a></div>
-      <section class="hero"><img class="hero-logo" src="metrepi-logo.png" alt="" /><h1>Your ride, your rate</h1><p>Share a QR with a driver, or scan theirs. Negotiate openly and pay directly.</p>
+      <section class="hero parallax-bg"><img class="hero-logo" src="metrepi-logo.png" alt="" /><h1>Your ride, your rate</h1><p>Share a QR with a driver, or scan theirs. Negotiate openly and pay directly.</p>
         <div class="cta"><a class="btn btn-primary" href="#/map">Request ride</a><a class="btn btn-ghost" href="#/scan">Scan QR</a></div><span class="deco">🛺</span></section>
       <section class="card rate-adjust" style="margin-top:14px"><h3>Your price per km</h3>
         <div class="adj" style="justify-content:center;margin-top:8px"><button data-act="home-rate-down">−</button><b id="homeRate">₹${Number(S.draft.rate || 12).toFixed(1)}</b><button data-act="home-rate-up">+</button></div>
@@ -805,6 +805,7 @@
         const files = { photo: pick('#fPhoto'), license: pick('#fLicense'), id: pick('#fId'), vehicle: pick('#fVehicle') };
         const missing = Object.keys(files).filter((k) => !files[k]);
         if (missing.length) { toast('Please upload all documents: ' + missing.join(', ')); return; }
+        if (btn) { btn.disabled = true; btn.textContent = 'Uploading documents…'; }
         startProgress();
         try {
           const docs = {};
@@ -819,8 +820,8 @@
             idProofNo: g('#drvIdNo'), route: g('#drvRoute'),
             mileage: Number(g('#drvMileage')) || '', preferredRate: Number(g('#drvRate')) || 12
           }, docs));
-          toast('Submitted for admin approval'); go();
-        } catch (e) { finishProgress(); toast('Could not submit: ' + e.message); }
+          toast('Submitted for admin approval'); restoreBtn(); go();
+        } catch (e) { finishProgress(); restoreBtn(); toast('Could not submit: ' + e.message); }
       }
       else if (act === 'admin-decision') { await API.adminApprove(id, b.dataset.yes === '1'); toast('Decision saved'); go(); }
       else if (act === 'save-backend') { const inp = $('#backendUrl'); if (inp) { API.setUrl(inp.value.trim()); toast('Saved'); go(); } }

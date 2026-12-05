@@ -142,8 +142,14 @@ function getFolder() {
 }
 
 function uploadFile(payload) {
-  var bytes = Utilities.base64Decode(String(payload.data || ''));
-  var blob = Utilities.newBlob(bytes, payload.mime || 'application/octet-stream', payload.name || 'file');
+  var raw = String(payload.data || '');
+  if (!raw) throw new Error('Empty file data');
+  // accept either raw base64 or a full data:...;base64,... URL
+  if (raw.indexOf('base64,') !== -1) raw = raw.split('base64,')[1];
+  var bytes;
+  try { bytes = Utilities.base64Decode(raw); }
+  catch (e) { throw new Error('Could not decode uploaded file'); }
+  var blob = Utilities.newBlob(bytes, payload.mime || 'application/octet-stream', payload.name || 'document');
   var file = getFolder().createFile(blob);
   try { file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) {}
   return { fileId: file.getId(), url: file.getUrl(), name: file.getName() };
