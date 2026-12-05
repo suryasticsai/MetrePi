@@ -564,3 +564,21 @@ body { overflow-y: auto !important; }
 @media (max-width:520px){ .map-search{ max-width: calc(100% - 16px); } }
 /* notifications collapsible */
 .notif summary { cursor:pointer; font-weight:800; }
+
+/* header + sticky tabbar robust */
+*, *::before, *::after { box-sizing: border-box; }
+.topbar { height: var(--topbar-h); min-height: var(--topbar-h); box-sizing: border-box; }
+.topbar > * { min-width: 0; }
+.brand-mark { width:36px; height:36px; }
+.app { grid-template-rows: var(--topbar-h) minmax(0,1fr) auto; }
+.tabbar { position: fixed !important; left:0; right:0; bottom:0; transform:none; z-index:60; }
+.content { padding-bottom: calc(var(--tabbar-h) + 24px); }
+/* dark readability */
+[data-theme="dark"] { color: var(--ink); }
+[data-theme="dark"] .input, [data-theme="dark"] input, [data-theme="dark"] select, [data-theme="dark"] textarea { color: var(--ink); background: #0f1d19; border-color: var(--line); }
+[data-theme="dark"] label, [data-theme="dark"] .field label { color: var(--muted); }
+[data-theme="dark"] .page-head h1, [data-theme="dark"] h1, [data-theme="dark"] h2, [data-theme="dark"] h3, [data-theme="dark"] .t { color: var(--ink); }
+[data-theme="dark"] .muted, [data-theme="dark"] .s { color: var(--muted); }
+[data-theme="dark"] option { background: var(--card); color: var(--ink); }
+[data-theme="dark"] .menu-btn { color: var(--ink); }
+[data-theme="dark"] .pill { background: var(--brand-soft); color: var(--brand); }

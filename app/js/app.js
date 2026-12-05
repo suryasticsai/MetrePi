@@ -86,7 +86,11 @@
     updateConnChip();
     $('#roleChip').hidden = !S.user;
     $('#roleChip').textContent = S.user ? `${S.user.role} · ${S.user.status}` : '';
-    $('#topAvatar').textContent = S.user ? (S.user.name || 'MP').slice(0, 2).toUpperCase() : 'MP';
+    const topAv = $('#topAvatar');
+    if (topAv) {
+      if (S.user) { topAv.hidden = false; topAv.textContent = (S.user.name || 'MP').slice(0, 2).toUpperCase(); topAv.dataset.act = 'toggle-avatar'; topAv.className = 'avatar'; topAv.title = 'Account'; }
+      else { topAv.hidden = false; topAv.textContent = 'Login'; topAv.dataset.act = 'login-link'; topAv.className = 'btn btn-ghost'; topAv.title = 'Login'; }
+    }
     try {
       view.innerHTML = await fn(r.q);
     } catch (e) {
@@ -798,7 +802,8 @@
   document.addEventListener('click', (e) => {
     const b = e.target.closest('[data-act="toggle-avatar"]');
     const act = e.target.closest('[data-act]') && e.target.closest('[data-act]').dataset.act;
-    if (e.target.closest('#avatarMenu') && act) { const m=$('#avatarMenu'); if(act==='logout'){API.logout();S.user=null;toast('Signed out');go();if(m)m.hidden=true;} else if(act==='toggle-dark'){localStorage.setItem('mp2.theme', localStorage.getItem('mp2.theme')==='dark'?'light':'dark');applyTheme();if(m)m.innerHTML=avatarMenuHTML();} else if(act==='signout'){API.logout();S.user=null;toast('Signed out');go();if(m)m.hidden=true;} else if(act==='goto-income'){nav('requests');if(m)m.hidden=true;} }
+    if (act === 'login-link') { nav('auth'); if ($('#avatarMenu')) $('#avatarMenu').hidden = true; }
+    if (e.target.closest('#avatarMenu') && act) { const m=$('#avatarMenu'); if(act==='logout'){API.logout();S.user=null;toast('Signed out');go();if(m)m.hidden=true;} else if(act==='toggle-dark'){localStorage.setItem('mp2.theme', localStorage.getItem('mp2.theme')==='dark'?'light':'dark');applyTheme();if(m)m.innerHTML=avatarMenuHTML();} else if(act==='signout'){API.logout();S.user=null;toast('Signed out');if(m)m.hidden=true;go();} else if(act==='goto-income'){nav('requests');if(m)m.hidden=true;} }
     if (b) { const m = $('#avatarMenu'); if (m) { m.hidden = !m.hidden; m.innerHTML = avatarMenuHTML(); } e.stopPropagation(); }
     else { const m = $('#avatarMenu'); if (m && !e.target.closest('#avatarMenu')) m.hidden = true; }
   });
@@ -855,9 +860,12 @@
       else if (act === 'end-trip') { await API.endTrip(id, 0); localStorage.removeItem('mp2.activeRide'); S.activeRide = null; stopTracking(); toast('Trip ended · fare saved'); nav('requests'); }
       else if (act === 'sos') { await API.logEvent('sos', { rideId: S.activeRide }); toast('SOS logged'); }
       else if (act === 'home-rate-down' || act === 'home-rate-up') {
-        const cur = Number(($('#homeRateInput') && $('#homeRateInput').value) || U.draft.rate || 12);
+        const inp = $('#homeRateInput');
+        const cur = Number((inp && inp.value) || U.draft.rate || 12);
         const r = Math.min(25, Math.max(8, +(cur + (act === 'home-rate-up' ? 0.5 : -0.5)).toFixed(1)));
-        U.setDraft({ rate: r }); S.draft = U.draft; go();
+        U.setDraft({ rate: r }); S.draft = U.draft;
+        if (inp) inp.value = r.toFixed(1);
+        go();
       }
       else if (act === 'rate-trip') { await API.logEvent('driver_rating', { rideId: id, stars: Number(b.dataset.stars) }); toast(`Thanks! Rated ${b.dataset.stars} ★`); }
       else if (act === 'pay-upi') {
