@@ -76,11 +76,17 @@
     $('#roleChip').hidden = !S.user;
     $('#roleChip').textContent = S.user ? `${S.user.role} · ${S.user.status}` : '';
     $('#topAvatar').textContent = S.user ? (S.user.name || 'MP').slice(0, 2).toUpperCase() : 'MP';
-    try { view.innerHTML = await fn(r.q); } catch (e) { view.innerHTML = `<section class="card"><h3>Could not load</h3><p class="muted">${esc(e.message)}</p><a class="btn btn-primary" href="#/settings">Check setup</a></section>`; }
+    try {
+      view.innerHTML = await fn(r.q);
+    } catch (e) {
+      view.innerHTML = `<section class="card"><h3>Could not load</h3><p class="muted">${esc(e.message)}</p><a class="btn btn-primary" href="#/settings">Check setup</a></section>`;
+    }
     view.focus({ preventScroll: true });
     window.scrollTo(0, 0);
-    bindView(r.path, r.q);
+    try { bindView(r.path, r.q); } catch (e) { /* binding issues must not hide the UI */ }
     every(1000, tickCountdowns);
+    try { if (window.lucide) { lucide.createIcons(); } } catch (e) {}
+    finishProgress();
   }
   const nav = (p) => { location.hash = '#/' + p; if (parseRoute().path === p) go(); };
   function tickCountdowns() {
