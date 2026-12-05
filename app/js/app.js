@@ -20,7 +20,8 @@
     watchId: null,
     poll: null,
     activeRide: null,
-    negotiateRide: null
+    negotiateRide: null,
+    conn: null
   };
   const GUNTUR = [16.3067, 80.4365];
   let timers = [];
@@ -32,6 +33,25 @@
   function toast(msg) { toastEl.textContent = msg; toastEl.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => toastEl.classList.remove('show'), 2800); }
   function stopTimers() { timers.forEach(clearInterval); timers = []; }
   function every(ms, fn) { const t = setInterval(fn, ms); timers.push(t); return t; }
+  function updateConnChip() {
+    const el = $('#connChip');
+    if (!el) return;
+    const state = S.conn === true ? 'ok' : S.conn === false ? 'off' : 'wait';
+    el.dataset.state = state;
+    el.querySelector('span').textContent = state === 'ok' ? 'Connected' : state === 'off' ? 'Offline' : 'Connecting…';
+  }
+  async function checkBackend() {
+    if (!API.configured()) { S.conn = false; updateConnChip(); return; }
+    try { await API.ping(); S.conn = true; } catch (e) { S.conn = false; }
+    updateConnChip();
+  }
+  function shareHTML(link) {
+    return `<div class="grid" style="grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">
+      <button class="btn btn-ghost btn-sm" data-act="share-copy" data-link="${esc(link)}">Copy link</button>
+      <button class="btn btn-ghost btn-sm" data-act="share-wa" data-link="${esc(link)}">WhatsApp</button>
+      <button class="btn btn-ghost btn-sm" data-act="share-native" data-link="${esc(link)}" style="grid-column:1/-1">Share…</button>
+    </div>`;
+  }
   function stopScan() { if (S.scan) { try { S.scan.stop().catch(() => {}).finally(() => { try { S.scan.clear(); } catch (e) {} }); } catch (e) {} S.scan = null; } }
   function stopTracking() { if (S.watchId != null) { navigator.geolocation && navigator.geolocation.clearWatch(S.watchId); S.watchId = null; } }
 
@@ -47,6 +67,7 @@
     const r = parseRoute();
     const fn = pages[r.path] || renderHome;
     document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('active', a.dataset.nav === r.path));
+    updateConnChip();
     $('#roleChip').hidden = !S.user;
     $('#roleChip').textContent = S.user ? `${S.user.role} · ${S.user.status}` : '';
     $('#topAvatar').textContent = S.user ? (S.user.name || 'MP').slice(0, 2).toUpperCase() : 'MP';
@@ -140,7 +161,7 @@
     const active = rides.filter((r) => ['PENDING', 'AGREED', 'IN_PROGRESS'].indexOf(r.status) !== -1);
     return `${setupBanner()}
       <div class="page-head"><div><h1>${S.user ? 'Hi, ' + esc((S.user.name || '').split(' ')[0]) : 'Welcome to MetrePi'} 👋</h1><p>Agree a fair per-km fare. No commission.</p></div><a class="btn btn-primary" href="#/map">+ Request a ride</a></div>
-      <section class="hero"><h1>Your ride, your rate</h1><p>Share a QR with a driver, or scan theirs. Negotiate openly and pay directly.</p>
+      <section class="hero"><img class="hero-logo" src="metrepi-logo.png" alt="" /><h1>Your ride, your rate</h1><p>Share a QR with a driver, or scan theirs. Negotiate openly and pay directly.</p>
         <div class="cta"><a class="btn btn-primary" href="#/map">Request ride</a><a class="btn btn-ghost" href="#/scan">Scan QR</a></div><span class="deco">🛺</span></section>
       <div class="stats" style="margin-top:14px">
         <div class="card stat"><div class="k">Rides</div><div class="v">${rides.length}</div><div class="d">all time</div></div>
@@ -231,7 +252,11 @@
             <button class="btn btn-ghost btn-sm" data-act="negotiate" data-id="${esc(r.id)}">Negotiate</button>
             <button class="btn btn-ghost btn-sm" data-act="reject" data-id="${esc(r.id)}">Reject</button></div>` : ''}
           ${r.status === 'AGREED' ? `<div style="padding:0 12px 12px"><button class="btn btn-primary btn-block btn-sm" data-act="start-trip" data-id="${esc(r.id)}">Start trip</button></div>` : ''}
-          ${r.status === 'IN_PROGRESS' ? `<div style="padding:0 12px 12px"><button class="btn btn-primary btn-block btn-sm" data-act="open-trip" data-id="${esc(r.id)}">Live tracking</button></div>` : ''}
+          ${r.status === 'IN_PROGRESS' ? `<div style="padding:0 12px 12px"><div class="grid" style="grid-template-columns:1fr 1fr;gap:8px"><button class="btn btn-primary btn-sm" data-act="open-trip" data-id="${esc(r.id)}">Live tracking</button><button class="btn btn-ghost btn-sm" data-act="end-trip" data-id="${esc(r.id)}">End trip</button></div></div>` : ''}
+          ${r.status === 'COMPLETED' ? `<div style="padding:0 12px 12px"><div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
+            <button class="btn btn-ghost btn-sm" data-act="pay-upi" data-id="${esc(r.id)}">Pay UPI</button>
+            <button class="btn btn-ghost btn-sm" data-act="track" data-id="${esc(r.id)}">Trip receipt</button></div>
+            <div class="stars-row" aria-label="Rate driver">${[1,2,3,4,5].map((n) => `<button class="star" data-act="rate-trip" data-id="${esc(r.id)}" data-stars="${n}" aria-label="${n} stars">★</button>`).join('')}</div></div>` : ''}
           ${S.negotiateRide === r.id ? negotiateFormHTML(r.id, r.rate) : ''}
         </div>`;
       }).join('') : '<p class="muted">No requests yet.</p>'}</div></section>
@@ -305,7 +330,7 @@
     const u = S.user;
     let drv = null;
     if (u && API.configured()) { try { drv = (await API.me()).driver; } catch (e) {} }
-    const LOGO = '<img class="logo-circle" src="logo.svg" alt="MetrePi logo" />';
+    const LOGO = '<img class="logo-circle" src="metrepi-logo.png" alt="MetrePi logo" />';
     return `${setupBanner()}
       <div class="page-head"><div><h1>Account</h1><p>Email OTP + 4-digit PIN. Passengers are simple; drivers add KYC for approval.</p></div></div>
       ${u ? `<div class="two"><div>
@@ -411,17 +436,19 @@
       </section></div>
       ${driverQr ? `<section class="card" style="margin-top:14px"><h3 style="margin-bottom:8px">Your driver QR</h3><p class="muted" style="font-size:13px">Passengers scan this to see your approved details and preferred rate.</p>
         <div id="driverQr" class="qr-real" style="width:180px;height:180px;margin:12px auto"></div>
-        <button class="btn btn-ghost btn-block" data-act="copy-link" data-link="${esc(driverQr)}">Copy share link</button></section>` : ''}`;
+        ${shareHTML(driverQr)}</section>` : ''}`;
   }
 
   async function renderSettings() {
     return `${setupBanner()}
       <div class="page-head"><div><h1>Settings</h1><p>Connect the Apps Script backend and set your share link.</p></div></div>
       <div class="two"><div>
-        <section class="card"><h3 style="margin-bottom:10px">Google Sheets backend</h3>
-          <p class="pill" style="display:inline-block">${API.configured() ? '✅ Backend connected' : '⚠️ Backend not configured'}</p>
-          <p class="muted" style="font-size:13px;margin:8px 0 10px">The Apps Script connection is configured by your administrator via GitHub Actions. It is not shown here.</p>
-          <button class="btn btn-ghost btn-block" data-act="test-backend" style="margin-top:8px">Test connection</button>
+        <section class="card">
+          <div class="driver"><img class="logo-circle sm" src="metrepi-logo.png" alt="" /><div style="flex:1"><div class="t" style="font-weight:800">MetrePi Cloud</div>
+            <div class="s" style="font-size:13px">Google Sheets · Drive · email OTP</div></div>
+            <span class="conn" id="connChip2"><i></i><span>${S.conn === true ? 'Connected' : S.conn === false ? 'Offline' : 'Checking…'}</span></span></div>
+          <p class="muted" style="font-size:13px;margin:10px 0">The Apps Script connection is configured by your administrator. Its address is never shown in the app.</p>
+          <button class="btn btn-ghost btn-block" data-act="test-backend">Test connection</button>
         </section>
         <section class="card" style="margin-top:14px"><h3 style="margin-bottom:10px">Share link base</h3>
           <div class="field"><label>App URL used inside QR codes</label><input class="input" id="appUrl" value="${esc(API.getAppUrl())}" /></div>
@@ -557,7 +584,7 @@
       const slot = $('#createdSlot');
       if (slot) slot.innerHTML = `<div class="card" style="margin-top:14px;text-align:center"><div class="muted" style="font-size:12px">Show this QR to your driver · expires in ${deadlineHTML(r.expiresAt)}</div>
         <div id="rideQr" class="qr-real" style="width:180px;height:180px;margin:10px auto"></div>
-        <button class="btn btn-ghost btn-block" data-act="copy-link" data-link="${esc(link)}">Copy share link</button></div>`;
+        ${shareHTML(link)}</div>`;
       const qr = $('#rideQr');
       if (qr && typeof QRCode !== 'undefined') new QRCode(qr, { text: link, width: 180, height: 180, colorDark: '#0f1b19', colorLight: '#ffffff' });
       toast('Request created · QR ready');
@@ -627,7 +654,9 @@
         navigator.geolocation.getCurrentPosition((p) => setPoint(S.target, p.coords.latitude, p.coords.longitude), () => toast('Location unavailable'));
       }
       else if (act === 'create-ride') await createRide();
-      else if (act === 'copy-link') { await navigator.clipboard.writeText(b.dataset.link || ''); toast('Link copied'); }
+      else if (act === 'copy-link' || act === 'share-copy') { await navigator.clipboard.writeText(b.dataset.link || ''); toast('Link copied'); }
+      else if (act === 'share-wa') { window.open('https://wa.me/?text=' + encodeURIComponent(b.dataset.link || ''), '_blank'); }
+      else if (act === 'share-native') { if (navigator.share) { try { await navigator.share({ title: 'MetrePi ride', url: b.dataset.link }); } catch (e) {} } else { await navigator.clipboard.writeText(b.dataset.link || ''); toast('Link copied'); } }
       else if (act === 'start-scan' || act === 'stop-scan') { stateAutoScan = act === 'start-scan'; if (act === 'stop-scan') stopScan(); else await startScan(); }
       else if (act === 'open-link') { const v = $('#linkInput').value.trim(); const p = U.parseScanned(v); if (!p.data) { toast('Invalid link'); return; } location.hash = '#/' + p.type + '?d=' + U.b64url(p.data); if (parseRoute().path === p.type) go(); }
       else if (act === 'view-request') { location.hash = '#/invite?d=' + U.b64url({ id, rideId: id }); if (parseRoute().path === 'invite') go(); }
@@ -643,6 +672,16 @@
       else if (act === 'open-trip') { S.activeRide = id; localStorage.setItem('mp2.activeRide', id); S.liveRide = (await API.getRide(id)).ride; nav('ride'); }
       else if (act === 'end-trip') { await API.endTrip(id, 0); localStorage.removeItem('mp2.activeRide'); S.activeRide = null; stopTracking(); toast('Trip ended · fare saved'); nav('requests'); }
       else if (act === 'sos') { await API.logEvent('sos', { rideId: S.activeRide }); toast('SOS logged'); }
+      else if (act === 'rate-trip') { await API.logEvent('driver_rating', { rideId: id, stars: Number(b.dataset.stars) }); toast(`Thanks! Rated ${b.dataset.stars} ★`); }
+      else if (act === 'pay-upi') {
+        try {
+          const info = await API.getRide(id); const r = info.ride || {}; const drv = info.driver || {};
+          const payee = drv.upiId || ''; if (!payee) { toast('Driver UPI not available'); return; }
+          const u = await API.upiLink(payee, r.finalFare || r.fare || '', drv.name || 'MetrePi driver');
+          if (u && u.upi) location.href = u.upi;
+        } catch (e) { toast(e.message); }
+      }
+      else if (act === 'track') { S.activeRide = id; localStorage.setItem('mp2.activeRide', id); S.liveRide = (await API.getRide(id)).ride; nav('ride'); }
       else if (act === 'login-pin') {
         const phone = $('#loginNumber').value.trim(), pin = $('#loginPin').value.trim();
         const r = await API.loginWithPin(phone, pin); API.setToken(r.token); API.setUser(r.user); S.user = r.user; localStorage.setItem('mp2.phone', phone); toast('Logged in'); go();
@@ -686,7 +725,7 @@
       else if (act === 'admin-decision') { await API.adminApprove(id, b.dataset.yes === '1'); toast('Decision saved'); go(); }
       else if (act === 'save-backend') { const inp = $('#backendUrl'); if (inp) { API.setUrl(inp.value.trim()); toast('Saved'); go(); } }
       else if (act === 'save-appurl') { API.setAppUrl($('#appUrl').value.trim()); toast('App URL saved'); go(); }
-      else if (act === 'test-backend') { toast((await API.ping()) ? 'Backend OK ✅' : 'Not reachable'); }
+      else if (act === 'test-backend') { await checkBackend(); go(); toast(S.conn ? 'Backend connected ✅' : 'Backend not reachable'); }
     } catch (err) { toast(err.message); }
   });
 
@@ -713,4 +752,5 @@
   window.addEventListener('hashchange', () => go());
   if (!location.hash) location.hash = '#/home';
   go();
+  checkBackend();
 })();

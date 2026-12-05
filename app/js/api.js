@@ -69,7 +69,8 @@
     endTrip: (rideId, km) => call('endTrip', { rideId, km }),
     saveLocation: (p) => call('saveLocation', p),
     getLocations: (rideId) => call('getLocations', null, { rideId }),
-    logEvent: (kind, p) => call('appendEvent', Object.assign({ kind }, p || {}))
+    logEvent: (kind, p) => call('appendEvent', Object.assign({ kind }, p || {})),
+    upiLink: (payee, amount, name) => call('upiLink', null, { payee, amount, name })
   };
   window.MetrePiApi = API;
 })();

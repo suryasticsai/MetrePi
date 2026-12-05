@@ -407,3 +407,21 @@ img.logo-circle { object-fit: cover; background: transparent; padding: 0; }
 .auth-card .field { text-align: left; }
 .brand-mark { border-radius: 50%; }
 img.brand-mark { object-fit: cover; }
+
+/* ---------- Realistic app polish ---------- */
+.conn { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; background: #eef3f1; color: var(--muted); white-space: nowrap; }
+.conn i { width: 8px; height: 8px; border-radius: 50%; background: #b3bfbc; }
+.conn[data-state="ok"], #connChip2[data-state="ok"] { background: var(--brand-soft); color: var(--brand); }
+.conn[data-state="ok"] i { background: var(--brand-2); box-shadow: 0 0 0 3px rgba(20,138,118,.18); }
+.conn[data-state="off"] i { background: var(--danger); }
+.conn[data-state="wait"] i { animation: pulse 1.2s infinite; }
+#connChip2 i { width: 8px; height: 8px; border-radius: 50%; background: var(--brand-2); }
+@media (max-width: 520px) { .conn span { display: none; } }
+.hero-logo { position: absolute; right: 16px; top: 16px; width: 64px; height: 64px; border-radius: 50%; object-fit: cover; box-shadow: 0 6px 16px rgba(0,0,0,.25); border: 2px solid rgba(255,255,255,.5); }
+.logo-circle.sm { width: 44px; height: 44px; margin: 0; border-width: 2px; }
+.footer-logo { width: 18px; height: 18px; border-radius: 50%; vertical-align: -4px; object-fit: cover; }
+img.brand-mark { border-radius: 50%; object-fit: cover; }
+.auth-card .logo-circle { width: 72px; height: 72px; }
+.stars-row { display: flex; gap: 4px; margin-top: 10px; justify-content: center; }
+.star { border: 0; background: #f3f6f5; color: #c9d3d0; font-size: 22px; line-height: 1; width: 42px; height: 38px; border-radius: 10px; cursor: pointer; transition: transform .1s, color .15s, background .15s; }
+.star:hover, .star:focus-visible { color: var(--accent); background: #fff4df; transform: scale(1.08); }
