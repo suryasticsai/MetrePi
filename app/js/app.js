@@ -229,11 +229,17 @@
         <div class="fare-line"><span>Pickup</span><b id="pickLabel">${d.pick ? esc(d.pick.name) : 'Not set'}</b></div>
         <div class="fare-line"><span>Drop</span><b id="dropLabel">${d.drop ? esc(d.drop.name) : 'Not set'}</b></div>
         <div class="fare-line"><span>Road distance</span><b id="distLabel">${d.km ? Number(d.km).toFixed(1) + ' km' : '—'}</b></div>
-        <div id="meterSlot">${meterHTML(d.km || 0, d.rate)}</div>
-        <div class="negotiate"><div class="negotiate-head"><span>Your price per km</span><span class="muted">₹8 – ₹25</span></div>
-          <div class="adj"><button data-act="rate-down">−</button><b id="rateLabel">${U.rate(d.rate)}</b><button data-act="rate-up">+</button></div>
+        <button class="btn btn-ghost btn-block" data-act="calculate-fare" style="margin-top:8px">Calculate fair price</button>
+        <div class="negotiate"><div class="negotiate-head"><span>Price per km</span><span class="muted">₹8 – ₹25</span></div>
+          <div class="adj">
+            <button class="adj-btn" data-act="rate-down" aria-label="Decrease">−</button>
+            <input class="input rate-input" id="rateInput" type="number" inputmode="decimal" min="8" max="25" step="0.5" value="${Number(d.rate || 12).toFixed(1)}" aria-label="Price per km" />
+            <button class="adj-btn" data-act="rate-up" aria-label="Increase">+</button>
+          </div>
+          <b id="rateLabel" class="muted" style="font-size:12px">₹/km</b>
         </div>
-        <div class="seg" style="margin-top:12px">${['Auto', 'Shared', 'Cab'].map((m) => `<button data-act="mode" data-mode="${m}" class="${m === d.mode ? 'on' : ''}">${m}</button>`).join('')}</div>
+        <div id="meterSlot" class="meter-slot">${meterHTML(d.km || 0, d.rate)}</div>
+        <div class="seg mode-seg" style="margin-top:12px">${['Auto', 'Shared', 'Cab', 'Truck', 'Two wheeler'].map((m) => `<button data-act="mode" data-mode="${m}" class="${m === d.mode ? 'on' : ''}">${m}</button>`).join('')}</div>
         <button class="btn btn-primary btn-block" data-act="create-ride" style="margin-top:14px">Create ride request & QR</button>
         <p class="muted" style="font-size:12px;margin-top:8px;text-align:center">Passengers can share a QR without registering. Drivers must register and be approved.</p>
         <div id="createdSlot"></div>
@@ -383,7 +389,7 @@
       <div class="field"><label>Vehicle number</label><input class="input" id="drvVehicleNo" placeholder="AP 07 AX 4821" /></div>
       <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
         <div class="field"><label>Vehicle model</label><input class="input" id="drvModel" placeholder="Bajaj RE" /></div>
-        <div class="field"><label>Vehicle type</label><select class="input" id="drvType"><option>Auto</option><option>Shared</option><option>Cab</option></select></div>
+        <div class="field"><label>Vehicle type</label><select class="input" id="drvType"><option>Auto</option><option>Shared</option><option>Cab</option><option>Truck</option><option>Two wheeler</option></select></div>
       </div>
       <div class="field"><label>Vehicle mileage (km/l)</label><input class="input" id="drvMileage" type="number" placeholder="40" /></div>
       <div class="field"><label>License number</label><input class="input" id="drvLicense" /></div>
@@ -529,6 +535,8 @@
 
     const from = $('#fromSearch');
     if (from) from.addEventListener('input', () => { S.target = 'pick'; searchPlaces(from.value, 'pick', '#suggestions'); });
+    const rateIn = $('#rateInput');
+    if (rateIn) { rateIn.addEventListener('change', () => setRateUI(rateIn.value)); rateIn.addEventListener('input', () => { /* allow typing; apply on change */ }); }
     const to = $('#toSearch');
     if (to) to.addEventListener('input', () => { S.target = 'drop'; searchPlaces(to.value, 'drop', '#suggestionsTo'); });
     // pressing Enter / leaving a From/To field runs the search
@@ -635,13 +643,29 @@
     } catch (e) {}
     return +(Math.abs(a.lat - b.lat) * 111 + Math.abs(a.lng - b.lng) * 100).toFixed(1);
   }
+  function setRateUI(r) {
+    const rate = Math.min(25, Math.max(8, +Number(r).toFixed(1)));
+    U.setDraft({ rate }); S.draft = U.draft;
+    const inp = $('#rateInput'); if (inp) inp.value = rate.toFixed(1);
+    updateMeter();
+  }
+  function calculateFair() {
+    const km = routeKm(S.pick, S.drop);
+    if (S.pick && S.drop) { U.setDraft({ km }); S.draft = U.draft; }
+    const dist = $('#distLabel'); if (dist) dist.textContent = (km || S.draft.km || 0).toFixed(1) + ' km';
+    updateMeter();
+    toast('Fair price calculated: ' + U.rate(S.draft.rate) + '/km · ' + U.money((km || S.draft.km || 0) * S.draft.rate));
+  }
   function updateMeter() {
     if (!S.pick || !S.drop) return;
     const d = S.draft;
+    const typed = Number(($('#rateInput') && $('#rateInput').value) || d.rate || 12);
+    if (isFinite(typed) && typed > 0) { d.rate = Math.min(25, Math.max(8, +typed.toFixed(1))); }
     const km = routeKm(S.pick, S.drop);
     U.setDraft({ km }); S.draft = U.draft;
     const slot = $('#meterSlot'); if (slot) slot.innerHTML = meterHTML(km, S.draft.rate);
     const dist = $('#distLabel'); if (dist) dist.textContent = km.toFixed(1) + ' km';
+    const rateLbl = $('#rateLabel'); if (rateLbl) rateLbl.textContent = U.rate(S.draft.rate) + '/km';
   }
   async function searchPlaces(q, target, boxId) {
     const box = $(boxId || '#suggestions');
@@ -751,9 +775,13 @@
       else if (act === 'clear-points') { S.pick = S.drop = null; U.setDraft({ pick: null, drop: null, km: 0 }); go(); }
       else if (act === 'rate-down' || act === 'rate-up') {
         const d = U.draft;
-        const r = Math.min(25, Math.max(8, +(d.rate + (act === 'rate-up' ? 0.5 : -0.5)).toFixed(1)));
-        U.setDraft({ rate: r }); S.draft = U.draft; if ($('#rateLabel')) $('#rateLabel').textContent = U.rate(r); updateMeter();
-        const slot = $('#meterSlot'); if (slot) slot.innerHTML = meterHTML(S.draft.km || 0, r);
+        const cur = Number((($('#rateInput') && $('#rateInput').value)) || d.rate || 12);
+        const r = Math.min(25, Math.max(8, +(cur + (act === 'rate-up' ? 0.5 : -0.5)).toFixed(1)));
+        setRateUI(r);
+      }
+      else if (act === 'calculate-fare') {
+        // recalc distance via Turf, then set a fair price if rate looks default
+        updateMeter(); calculateFair();
       }
       else if (act === 'mode') { U.setDraft({ mode: b.dataset.mode }); $$('[data-act="mode"]').forEach((x) => x.classList.toggle('on', x === b)); }
       else if (act === 'choose-place') {

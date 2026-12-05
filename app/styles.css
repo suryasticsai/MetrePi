@@ -530,3 +530,17 @@ body { overflow-y: auto !important; }
 .app { height: auto !important; overflow: visible !important; }
 .content { overflow: visible !important; min-width: 0; }
 .card { overflow: visible; }
+
+/* sticky menu bar always */
+.topbar, .tabbar { position: sticky; position: fixed; z-index: 60; }
+.topbar { top:0; }
+.tabbar { bottom:0; }
+@media (max-width:899px){ .tabbar{ position:fixed; } .content{ padding-bottom: calc(var(--tabbar-h) + 24px); } }
+@media (min-width:900px){ .tabbar{ display:none; } }
+/* centered mode seg */
+.mode-seg { display:grid; grid-auto-flow:column; justify-content:center; gap:6px; width:100%; }
+.mode-seg button { text-align:center; }
+/* price per km above estimate */
+.adj-btn { width:46px; height:46px; border-radius:50%; border:1px solid var(--line); background:var(--card); font-size:20px; cursor:pointer; color:var(--brand); }
+.rate-input { text-align:center; font-weight:800; font-size:18px; max-width:110px; padding:10px; }
+.meter-slot { margin-top:12px; }
