@@ -425,3 +425,31 @@ img.brand-mark { border-radius: 50%; object-fit: cover; }
 .stars-row { display: flex; gap: 4px; margin-top: 10px; justify-content: center; }
 .star { border: 0; background: #f3f6f5; color: #c9d3d0; font-size: 22px; line-height: 1; width: 42px; height: 38px; border-radius: 10px; cursor: pointer; transition: transform .1s, color .15s, background .15s; }
 .star:hover, .star:focus-visible { color: var(--accent); background: #fff4df; transform: scale(1.08); }
+
+/* progress */
+.progress { position: fixed; top: 0; left: 0; right: 0; height: 3px; background: transparent; z-index: 999; pointer-events: none; }
+.progress i { display: block; height: 100%; width: 0; background: var(--brand-2); transition: width .25s ease; }
+.progress.active { background: rgba(20,138,118,.18); }
+.progress.active i { animation: progress-pulse 1s infinite; }
+@keyframes progress-pulse { 0%{width:18%} 50%{width:72%} 100%{width:28%} }
+.howto { display: grid; gap: 10px; margin-top: 12px; padding-left: 18px; }
+.howto b { color: var(--brand); }
+.rate-adjust .adj { align-items: center; }
+
+/* dark / light */
+[data-theme="dark"] { color-scheme: dark; }
+[data-theme="dark"] body { background: #0e1a17; color: #e7f2ee; }
+[data-theme="dark"] .card, [data-theme="dark"] .sheet, [data-theme="dark"] .topbar, [data-theme="dark"] .sidebar, [data-theme="dark"] .footer { background: #13241f; color: #e7f2ee; border-color: #233a34; }
+[data-theme="dark"] .input { background: #0f1d19; color: #e7f2ee; border-color: #2a443c; }
+[data-theme="dark"] .muted { color: #9fb6ae; }
+[data-theme="dark"] .row { background: #13241f; border-color: #233a34; }
+[data-theme="dark"] .meter { background: #15332b; border-color: #2a443c; }
+[data-theme="dark"] .negotiate, [data-theme="dark"] .meter-cell { background: #0f1d19; }
+[data-theme="dark"] .meter-total { background: var(--brand); }
+[data-theme="dark"] .seg { background: #0f1d19; }
+[data-theme="dark"] .seg button.on { background: #13241f; color: var(--brand-2); }
+[data-theme="dark"] .footer { background: #0b1412; }
+[data-theme="dark"] .hero { background: linear-gradient(135deg,#0b3b33,#0f6b5c); }
+img.brand-mark { background: transparent !important; border: 0 !important; object-fit: cover; }
+img.logo-circle { background: transparent !important; padding: 0 !important; border: 0 !important; object-fit: cover; }
+.logo-circle { background: transparent; }

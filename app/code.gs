@@ -16,7 +16,7 @@
 var ADMIN_PHONES = ['8341277189'];   // legacy; OTP is email-based
 var ADMIN_EMAILS = ['gullyradar@gmail.com'];              // <-- add admin email(s) for OTP login
 // OTP delivery via Gmail/Apps Script MailApp to registered email. Set false in production.
-var OTP_EXPOSE_CODE = true;          // return devCode in responses for testing; set false in production
+var OTP_EXPOSE_CODE = false;         // do NOT return OTP in responses; email only. Set true only for local testing
 var REQUEST_TTL_MS = 10 * 60 * 1000; // passenger request / QR lifetime
 var OFFER_TTL_MS = 60 * 1000;        // each counter offer lifetime
 var SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -499,6 +499,7 @@ function route(action, p, params) {
     case 'registerDriver': return registerDriver(p, params);
     case 'uploadFile': requireAuth(params, ['driver', 'user', 'admin']); return uploadFile(p);
     case 'adminListDrivers': return adminListDrivers(params);
+    case 'listDrivers': return readTab('Drivers').filter(function(d){ return d.status==='APPROVED'; });
     case 'adminApprove': return adminApprove(p, params);
     case 'adminStats': return adminStats(params);
 

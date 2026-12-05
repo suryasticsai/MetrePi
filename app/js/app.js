@@ -33,6 +33,9 @@
   function toast(msg) { toastEl.textContent = msg; toastEl.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => toastEl.classList.remove('show'), 2800); }
   function stopTimers() { timers.forEach(clearInterval); timers = []; }
   function every(ms, fn) { const t = setInterval(fn, ms); timers.push(t); return t; }
+  function startProgress() { const p = $('#progress'); if (p) { p.classList.add('active'); p.querySelector('i').style.width = '20%'; } }
+  function finishProgress() { const p = $('#progress'); if (p) { p.querySelector('i').style.width = '100%'; setTimeout(() => p.classList.remove('active'), 250); } }
+  function applyTheme() { document.documentElement.dataset.theme = localStorage.getItem('mp2.theme') || 'light'; }
   function updateConnChip() {
     const el = $('#connChip');
     if (!el) return;
@@ -61,8 +64,10 @@
     const path = ((i < 0 ? raw : raw.slice(0, i)).replace(/^\/+/, '') || 'home');
     return { path, q: new URLSearchParams(i < 0 ? '' : raw.slice(i + 1)) };
   }
-  const pages = { home: renderHome, map: renderMap, scan: renderScan, requests: renderRequests, ride: renderRide, auth: renderAuth, admin: renderAdmin, profile: renderProfile, settings: renderSettings, invite: renderInvite, driver: renderDriver };
+  const pages = { home: renderHome, map: renderMap, scan: renderScan, requests: renderRequests, ride: renderRide, auth: renderAuth, admin: renderAdmin, profile: renderProfile, settings: renderSettings, invite: renderInvite, driver: renderDriver, about: renderAbout };
   async function go() {
+    startProgress();
+    applyTheme();
     stopTimers(); stopScan(); stopTracking();
     const r = parseRoute();
     const fn = pages[r.path] || renderHome;
@@ -163,6 +168,9 @@
       <div class="page-head"><div><h1>${S.user ? 'Hi, ' + esc((S.user.name || '').split(' ')[0]) : 'Welcome to MetrePi'} 👋</h1><p>Agree a fair per-km fare. No commission.</p></div><a class="btn btn-primary" href="#/map">+ Request a ride</a></div>
       <section class="hero"><img class="hero-logo" src="metrepi-logo.png" alt="" /><h1>Your ride, your rate</h1><p>Share a QR with a driver, or scan theirs. Negotiate openly and pay directly.</p>
         <div class="cta"><a class="btn btn-primary" href="#/map">Request ride</a><a class="btn btn-ghost" href="#/scan">Scan QR</a></div><span class="deco">🛺</span></section>
+      <section class="card rate-adjust" style="margin-top:14px"><h3>Your price per km</h3>
+        <div class="adj" style="justify-content:center;margin-top:8px"><button data-act="home-rate-down">−</button><b id="homeRate">₹${Number(S.draft.rate || 12).toFixed(1)}</b><button data-act="home-rate-up">+</button></div>
+        <p class="muted" style="font-size:12px;text-align:center;margin-top:8px">Band ₹8 – ₹25. Set it on the opening page; no one can change it after agreement.</p></section>
       <div class="stats" style="margin-top:14px">
         <div class="card stat"><div class="k">Rides</div><div class="v">${rides.length}</div><div class="d">all time</div></div>
         <div class="card stat"><div class="k">Spent</div><div class="v">${U.money(spent)}</div><div class="d">direct to driver</div></div>
@@ -192,7 +200,7 @@
             <input class="input" id="placeSearch" placeholder="Search place (try 'Guntur railway station')" aria-label="Search place" />
             <div id="suggestions" class="suggestions" hidden></div>
           </div>
-          <div class="map-overlay"><span class="chip" id="pickChip">📍 Pickup: ${d.pick ? esc(d.pick.name).slice(0, 24) : 'tap map'}</span><span class="chip" id="dropChip">🏁 Drop: ${d.drop ? esc(d.drop.name).slice(0, 24) : 'tap map'}</span></div>
+          <div class="map-overlay"><span class="chip" id="pickChip">📍 Pickup: ${d.pick ? esc(d.pick.name).slice(0, 24) : 'tap map'}</span><span class="chip" id="dropChip">🏁 Drop: ${d.drop ? esc(d.drop.name).slice(0, 24) : 'tap map'}</span><span class="chip" id="nearbyChip">🛺 checking drivers…</span></div>
         </div>
         <div class="card" style="margin-top:14px">
           <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
@@ -439,9 +447,27 @@
         ${shareHTML(driverQr)}</section>` : ''}`;
   }
 
+  async function renderAbout() {
+    return `<div class="page-head"><img class="logo-circle" src="metrepi-logo.png" alt="" /><div><h1>MetrePi</h1><p>One commitment for your ride. Agree a per-km fare. No commission.</p></div></div>
+      <div class="two"><section class="card"><h2>How to use</h2>
+        <ol class="howto"><li><b>Create account</b> with name, phone, email + 4-digit PIN. OTP is emailed to you.</li>
+        <li><b>Passenger:</b> on the map, pick pickup and drop, set your ₹/km, create a ride request, share the QR.</li>
+        <li><b>Driver:</b> sign in, submit KYC + vehicle + licence + ID, wait for admin approval, enable GPS.</li>
+        <li><b>Negotiate:</b> Approve, Counter, or Reject. Each counter has a 60-second timer. No round limit.</li>
+        <li><b>Trip:</b> start, track live GPS, end. Fare = km × agreed rate. Pay cash or UPI directly. Rate the driver.</li>
+        <li><b>Admin:</b> approve drivers in Admin. No commission is taken.</li></ol>
+      </section><section class="card"><h2>About the maker</h2>
+        <p class="muted" style="margin-top:8px">MetrePi is a community-friendly, commission-free fare agreement tool for auto-rickshaw commuters. It is a prototype: not a replacement for RTO-metered fares where regulated.</p>
+        <p class="muted" style="margin-top:8px"><b>Built with</b> no-build static web, Leaflet + OpenStreetMap, Google Apps Script + Sheets + Drive, GitHub Pages + Actions.</p>
+        <p class="muted" style="margin-top:8px">Open source. <a href="https://github.com/suryasticsai/MetrePi" target="_blank" rel="noopener">View on GitHub</a>.</p>
+        <p class="muted" style="margin-top:8px;font-size:12px">Safety note: OTP is emailed, never sent by SMS. GPS is required for drivers; optional for passengers. No payment is held.</p>
+      </section></div>`;
+  }
+
   async function renderSettings() {
+    const dark = localStorage.getItem('mp2.theme') === 'dark';
     return `${setupBanner()}
-      <div class="page-head"><div><h1>Settings</h1><p>Connect the Apps Script backend and set your share link.</p></div></div>
+      <div class="page-head"><div><h1>Settings</h1><p>Backend, sharing, theme.</p></div></div>
       <div class="two"><div>
         <section class="card">
           <div class="driver"><img class="logo-circle sm" src="metrepi-logo.png" alt="" /><div style="flex:1"><div class="t" style="font-weight:800">MetrePi Cloud</div>
@@ -450,6 +476,9 @@
           <p class="muted" style="font-size:13px;margin:10px 0">The Apps Script connection is configured by your administrator. Its address is never shown in the app.</p>
           <button class="btn btn-ghost btn-block" data-act="test-backend">Test connection</button>
         </section>
+        <section class="card" style="margin-top:14px"><h3 style="margin-bottom:10px">Appearance</h3>
+          <div class="row"><div><div class="t">Dark mode</div><div class="s">Easy on the eyes</div></div><label class="switch" style="margin-left:auto"><input type="checkbox" data-act="toggle-dark" ${dark ? 'checked' : ''}><span></span></label></div>
+        </section>
         <section class="card" style="margin-top:14px"><h3 style="margin-bottom:10px">Share link base</h3>
           <div class="field"><label>App URL used inside QR codes</label><input class="input" id="appUrl" value="${esc(API.getAppUrl())}" /></div>
           <button class="btn btn-ghost btn-block" data-act="save-appurl">Save app URL</button>
@@ -457,13 +486,13 @@
         </section>
       </div><div><section class="card"><h3 style="margin-bottom:10px">What is stored where</h3>
         <div class="fare-line"><span>Accounts & sessions</span><b>Users / Sessions</b></div>
-        <div class="fare-line"><span>OTP codes</span><b>OTP tab</b></div>
+        <div class="fare-line"><span>OTP codes</span><b>EmailOTP</b></div>
         <div class="fare-line"><span>Driver KYC</span><b>Drivers + Google Drive</b></div>
         <div class="fare-line"><span>Rides & offers</span><b>Rides / Offers</b></div>
         <div class="fare-line"><span>GPS pings</span><b>LocationPings</b></div>
         <div class="fare-line"><span>SOS / disputes</span><b>SOS / Disputes</b></div>
         <p class="muted" style="font-size:12px;margin-top:10px">Change <code>ADMIN_PHONES</code> in code.gs to your own number, then redeploy.</p>
-      </section><section class="card" style="margin-top:14px"><h3>Prototype notice</h3><p class="muted" style="font-size:13px">OTP codes are returned in demo responses, tokens are bearer tokens in localStorage, and the Web App is public. Harden before real use. See <code>app/BACKEND_SETUP.md</code>.</p>
+      </section><section class="card" style="margin-top:14px"><h3>Prototype notice</h3><p class="muted" style="font-size:13px">OTP codes are emailed. Tokens are bearer tokens in localStorage; the Web App is public. Harden before real use. See <code>app/BACKEND_SETUP.md</code>.</p>
         <a class="btn btn-ghost btn-block" href="../index.html" style="margin-top:10px">Open the untouched demo</a></section>
       </div></div>`;
   }
@@ -516,6 +545,19 @@
     drawRoute();
     S.map.on('click', (e) => setPoint(S.target, e.latlng.lat, e.latlng.lng));
     setTimeout(() => S.map && S.map.invalidateSize(), 150);
+    // Show nearby approved drivers; tapping a driver can send a request.
+    S.driverMarkers = [];
+    let drivers = [];
+    if (API.configured()) { try { drivers = (await API.listDrivers()) || []; } catch (e) {} }
+    if (!drivers.length) drivers = [{ id: 'demo-1', name: 'Ravi Kumar', vehicleNo: 'AP 07 AX 4821', vehicleType: 'Auto', preferredRate: 13, status: 'APPROVED' }];
+    drivers.slice(0, 8).forEach((d, i) => {
+      const off = [0.004 + i * 0.0015, -0.003 + (i % 3) * 0.002];
+      const ll = [GUNTUR[0] + off[0], GUNTUR[1] + off[1]];
+      const m = L.marker(ll).addTo(S.map).bindPopup(`<b>${esc(d.name || 'Driver')}</b><br>${esc(d.vehicleType || 'Auto')} · ₹${Number(d.preferredRate || 12).toFixed(1)}/km<br><a href="#/driver?d=${U.b64url({ driverId: d.id, name: d.name, phone: d.phone, vehicleNo: d.vehicleNo, vehicleModel: d.vehicleModel, vehicleType: d.vehicleType, licenseNo: d.licenseNo, idProofType: d.idProofType, idProofNo: d.idProofNo, route: d.route, rate: d.preferredRate || 12, approved: true })}">Request ride</a>`);
+      m.on('click', () => { S.selectedDriver = d.id; });
+      S.driverMarkers.push(m);
+    });
+    const chip = $('#nearbyChip'); if (chip) chip.textContent = `🛺 ${drivers.length} driver${drivers.length === 1 ? '' : 's'} nearby`;
   }
   function drawRoute() {
     if (!S.map) return;
@@ -572,7 +614,7 @@
     const payload = {
       passengerName: (S.user && S.user.name) || 'Guest', passengerPhone: myPhone(),
       from: S.pick.name, to: S.drop.name, fromLat: S.pick.lat, fromLng: S.pick.lng,
-      toLat: S.drop.lat, toLng: S.drop.lng, km, rate, etaMin: U.eta(km), mode: d.mode
+      toLat: S.drop.lat, toLng: S.drop.lng, km, rate, etaMin: U.eta(km), mode: d.mode, driverId: S.selectedDriver || ''
     };
     try {
       const r = await API.createRide(payload);
@@ -668,10 +710,18 @@
         const r = await API.sendOffer(id, rateV, 'counter'); S.negotiateRide = null; toast('Counter sent'); go();
       }
       else if (act === 'accept-offer') { await API.acceptOffer(id, b.dataset.offer); toast('Offer accepted'); go(); }
-      else if (act === 'start-trip') { const r = await API.startTrip(id); S.activeRide = id; localStorage.setItem('mp2.activeRide', id); S.liveRide = r; toast('Trip started'); nav('ride'); }
+      else if (act === 'start-trip') {
+        if (isDriver() && navigator.geolocation) {
+          // Driver GPS is mandatory; passenger GPS is not.
+          try { await new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, { enableHighAccuracy: true, timeout: 8000 })); }
+          catch (e) { toast('Driver must enable GPS to start the trip'); return; }
+        }
+        const r = await API.startTrip(id); S.activeRide = id; localStorage.setItem('mp2.activeRide', id); S.liveRide = r; toast('Trip started'); nav('ride');
+      }
       else if (act === 'open-trip') { S.activeRide = id; localStorage.setItem('mp2.activeRide', id); S.liveRide = (await API.getRide(id)).ride; nav('ride'); }
       else if (act === 'end-trip') { await API.endTrip(id, 0); localStorage.removeItem('mp2.activeRide'); S.activeRide = null; stopTracking(); toast('Trip ended · fare saved'); nav('requests'); }
       else if (act === 'sos') { await API.logEvent('sos', { rideId: S.activeRide }); toast('SOS logged'); }
+      else if (act === 'home-rate-down' || act === 'home-rate-up') { const d = U.draft; const r = Math.min(25, Math.max(8, +(d.rate + (act === 'home-rate-up' ? 0.5 : -0.5)).toFixed(1))); U.setDraft({ rate: r }); S.draft = U.draft; go(); }
       else if (act === 'rate-trip') { await API.logEvent('driver_rating', { rideId: id, stars: Number(b.dataset.stars) }); toast(`Thanks! Rated ${b.dataset.stars} ★`); }
       else if (act === 'pay-upi') {
         try {
@@ -688,7 +738,7 @@
       }
       else if (act === 'login-otp-start') {
         const phone = $('#loginNumber').value.trim();
-        const r = await API.sendOtpLogin(phone); localStorage.setItem('mp2.phone', phone); toast(r.devCode ? 'OTP: ' + r.devCode + ' (demo) · sent to registered mail' : 'OTP sent to your registered mail');
+        const r = await API.sendOtpLogin(phone); localStorage.setItem('mp2.phone', phone); toast('OTP sent to your registered mail');
       }
       else if (act === 'login-otp-verify') {
         const phone = $('#loginNumber').value.trim(), code = $('#loginOtpCode').value.trim();
@@ -699,7 +749,7 @@
         const pin = $('#regPin').value.trim(), pin2 = $('#regPin2').value.trim();
         if (pin !== pin2) { toast('PINs do not match'); return; }
         if (!/^\d{4}$/.test(pin)) { toast('PIN must be 4 digits'); return; }
-        const r = await API.sendOtpSignup({ name, phone, email }); localStorage.setItem('mp2.email', email); toast(r.devCode ? 'OTP: ' + r.devCode + ' (demo) · sent to mail' : 'OTP sent to your mail');
+        const r = await API.sendOtpSignup({ name, phone, email }); localStorage.setItem('mp2.email', email); toast('OTP sent to your mail');
       }
       else if (act === 'signup') {
         const name = $('#regName').value.trim(), phone = $('#regPhone').value.trim(), email = $('#regEmail').value.trim();
@@ -710,22 +760,36 @@
       else if (act === 'logout') { API.logout(); S.user = null; toast('Signed out'); go(); }
       else if (act === 'save-user') { const u = await API.registerUser({ name: $('#userName').value.trim(), upiId: $('#userUpi').value.trim() }); API.setUser(u); S.user = u; toast('Profile saved'); go(); }
       else if (act === 'register-driver') {
+        // validate
+        if (!$('#drvName').value.trim()) { toast('Name is required'); return; }
+        if (!$('#drvVehicleNo').value.trim()) { toast('Vehicle number is required'); return; }
+        if (!$('#drvLicense').value.trim()) { toast('License number is required'); return; }
+        if (!$('#drvIdNo').value.trim()) { toast('ID proof number is required'); return; }
         const files = { photo: $('#fPhoto').files[0], license: $('#fLicense').files[0], id: $('#fId').files[0], vehicle: $('#fVehicle').files[0] };
-        const docs = {};
-        for (const k in files) { if (files[k]) { const up = await API.uploadFile(files[k]); docs[k + 'FileId'] = up.fileId; docs[k + 'Url'] = up.url; } }
-        await API.registerDriver(Object.assign({
-          name: $('#drvName').value.trim(), vehicleNo: $('#drvVehicleNo').value.trim(),
-          vehicleModel: $('#drvModel').value.trim(), vehicleType: $('#drvType').value,
-          licenseNo: $('#drvLicense').value.trim(), idProofType: $('#drvIdType').value,
-          idProofNo: $('#drvIdNo').value.trim(), route: $('#drvRoute').value.trim(),
-          preferredRate: Number($('#drvRate').value) || 12
-        }, docs));
-        toast('Submitted for admin approval'); go();
+        const missing = Object.keys(files).filter((k) => !files[k]);
+        if (missing.length) { toast('Please upload all documents: ' + missing.join(', ')); return; }
+        startProgress();
+        try {
+          const docs = {};
+          for (const k in files) {
+            const up = await API.uploadFile(files[k]);
+            docs[k + 'FileId'] = up.fileId; docs[k + 'Url'] = up.url;
+          }
+          await API.registerDriver(Object.assign({
+            name: $('#drvName').value.trim(), vehicleNo: $('#drvVehicleNo').value.trim(),
+            vehicleModel: $('#drvModel').value.trim(), vehicleType: $('#drvType').value,
+            licenseNo: $('#drvLicense').value.trim(), idProofType: $('#drvIdType').value,
+            idProofNo: $('#drvIdNo').value.trim(), route: $('#drvRoute').value.trim(),
+            preferredRate: Number($('#drvRate').value) || 12
+          }, docs));
+          toast('Submitted for admin approval'); go();
+        } catch (e) { finishProgress(); toast('Could not submit: ' + e.message); }
       }
       else if (act === 'admin-decision') { await API.adminApprove(id, b.dataset.yes === '1'); toast('Decision saved'); go(); }
       else if (act === 'save-backend') { const inp = $('#backendUrl'); if (inp) { API.setUrl(inp.value.trim()); toast('Saved'); go(); } }
       else if (act === 'save-appurl') { API.setAppUrl($('#appUrl').value.trim()); toast('App URL saved'); go(); }
       else if (act === 'test-backend') { await checkBackend(); go(); toast(S.conn ? 'Backend connected ✅' : 'Backend not reachable'); }
+      else if (act === 'toggle-dark') { localStorage.setItem('mp2.theme', b.checked ? 'dark' : 'light'); applyTheme(); }
     } catch (err) { toast(err.message); }
   });
 
@@ -749,6 +813,7 @@
     go();
   }
 
+  applyTheme();
   window.addEventListener('hashchange', () => go());
   if (!location.hash) location.hash = '#/home';
   go();

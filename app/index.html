@@ -49,6 +49,7 @@
         <p><img class="footer-logo" src="metrepi-logo.png" alt="" /> <b>MetrePi</b> · Agree a per-km fare. Zero commission. Cash or UPI direct.</p>
         <p class="footer-links">
           <a href="#/settings">Setup</a>
+          <a href="#/about">How to use</a>
           <a href="#/auth">Account</a>
           <a href="../index.html">Demo</a>
           <a href="https://github.com/suryasticsai/MetrePi" target="_blank" rel="noopener">GitHub</a>
@@ -59,12 +60,13 @@
     <nav class="tabbar" aria-label="Mobile">
       <a href="#/home" data-nav="home"><span>🏠</span>Home</a>
       <a href="#/map" data-nav="map"><span>🗺️</span>Map</a>
-      <a href="#/scan" data-nav="scan" class="tab-fab"><span>🔳</span></a>
+      <a href="#/scan" data-nav="scan"><span>🔳</span>Scan</a>
       <a href="#/requests" data-nav="requests"><span>📋</span>Requests</a>
       <a href="#/profile" data-nav="profile"><span>👤</span>Account</a>
     </nav>
   </div>
 
+  <div class="progress" id="progress" aria-hidden="true"><i></i></div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://unpkg.com/qrcodejs@1.0.0/qrcode.min.js"></script>

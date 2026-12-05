@@ -51,6 +51,7 @@
     registerUser: (p) => call('registerUser', p),
     registerDriver: (p) => call('registerDriver', p),
     adminListDrivers: () => call('adminListDrivers'),
+    listDrivers: () => call('listDrivers'),
     adminApprove: (id, approve, note) => call('adminApprove', { id, approve, note }),
     adminStats: () => call('adminStats'),
     uploadFile: (file) => new Promise((resolve, reject) => {
