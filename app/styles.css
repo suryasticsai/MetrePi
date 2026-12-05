@@ -477,9 +477,11 @@ img.logo-circle { background: transparent !important; padding: 0 !important; bor
 .btn-primary { background-size: 180% 180%; animation: sheen 3.5s ease infinite; }
 @keyframes sheen { 0%,100%{ background-position: 0% 50%; } 50%{ background-position: 100% 50%; } }
 .stat, .meter, .negotiate { animation: card-in .4s ease both; }
-.logo-loader { position: fixed; inset: 0; z-index: 998; display: grid; place-items: center; background: rgba(244,247,246,.55); backdrop-filter: blur(2px); }
-.logo-loader[hidden] { display: none; }
-.logo-loader img { width: 72px; height: 72px; border-radius: 50%; animation: logo-pulse 1s ease-in-out infinite; box-shadow: 0 10px 30px rgba(0,0,0,.18); }
-@keyframes logo-pulse { 0%,100%{ transform: scale(.92); opacity:.85;} 50%{ transform: scale(1.06); opacity:1;} }
-[data-theme="dark"] .logo-loader { background: rgba(14,26,23,.6); }
+
 .metric-chip { display:inline-block; margin-top:10px; padding:6px 10px; border-radius:999px; background:#eef3f1; color:var(--brand); font-size:12px; font-weight:700; }
+
+/* home vehicle crawl, not a full-screen loader */
+.vehicle-crawl { position: fixed; left: -140px; top: 58%; width: 120px; z-index: 998; pointer-events: none; animation: crawl-vanish 1.9s ease-in-out forwards; }
+.vehicle-crawl img { width: 120px; height: auto; }
+@keyframes crawl-vanish { 0%{ left:-140px; opacity:0; transform:translateY(0); } 12%{ opacity:1; } 55%{ left:50vw; transform:translateY(-10px); } 90%{ left:calc(100vw + 10px); opacity:1; } 100%{ left:calc(100vw + 140px); opacity:0; } }
+@media (prefers-reduced-motion: reduce){ .vehicle-crawl{ animation: none; opacity:0; } }

@@ -33,8 +33,8 @@
   function toast(msg) { toastEl.textContent = msg; toastEl.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => toastEl.classList.remove('show'), 2800); }
   function stopTimers() { timers.forEach(clearInterval); timers = []; }
   function every(ms, fn) { const t = setInterval(fn, ms); timers.push(t); return t; }
-  function startProgress() { const p = $('#progress'); if (p) { p.classList.add('active'); p.querySelector('i').style.width = '20%'; } const l = $('#logoLoader'); if (l) l.hidden = false; }
-  function finishProgress() { const p = $('#progress'); if (p) { p.querySelector('i').style.width = '100%'; setTimeout(() => p.classList.remove('active'), 250); } const l = $('#logoLoader'); if (l) l.hidden = true; }
+  function startProgress() { const p = $('#progress'); if (p) { p.classList.add('active'); p.querySelector('i').style.width = '20%'; } }
+  function finishProgress() { const p = $('#progress'); if (p) { p.querySelector('i').style.width = '100%'; setTimeout(() => p.classList.remove('active'), 250); } }
   function applyTheme() { document.documentElement.dataset.theme = localStorage.getItem('mp2.theme') || 'light'; }
   function updateConnChip() {
     const el = $('#connChip');
@@ -170,7 +170,7 @@
     const spent = rides.reduce((a, r) => a + Number(r.finalFare || r.fare || 0), 0);
     const km = rides.reduce((a, r) => a + Number(r.actualKm || r.km || 0), 0);
     const active = rides.filter((r) => ['PENDING', 'AGREED', 'IN_PROGRESS'].indexOf(r.status) !== -1);
-    return `${setupBanner()}
+    return `${setupBanner()}<div class="vehicle-crawl" aria-hidden="true"><img src="vehicle.svg" alt="" /></div>
       <div class="page-head"><div><h1>${S.user ? 'Hi, ' + esc((S.user.name || '').split(' ')[0]) : 'Welcome to MetrePi'} 👋</h1><p>Agree a fair per-km fare. No commission.</p></div><a class="btn btn-primary" href="#/map">+ Request a ride</a></div>
       <section class="hero"><img class="hero-logo" src="metrepi-logo.png" alt="" /><h1>Your ride, your rate</h1><p>Share a QR with a driver, or scan theirs. Negotiate openly and pay directly.</p>
         <div class="cta"><a class="btn btn-primary" href="#/map">Request ride</a><a class="btn btn-ghost" href="#/scan">Scan QR</a></div><span class="deco">🛺</span></section>
