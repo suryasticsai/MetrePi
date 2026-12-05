@@ -205,21 +205,20 @@
     return `${setupBanner()}
       <div class="page-head"><div><h1>Map & request</h1><p>Enter From & To, search once, then adjust pickup/drop.</p></div><span class="pill">Searchable map</span></div>
       <div class="map-grid"><div>
-        <div class="map-top-search">
-          <input class="input" id="fromSearch" placeholder="From…" value="${d.pick ? esc(d.pick.name) : ''}" aria-label="From" />
-          <input class="input" id="toSearch" placeholder="To…" value="${d.drop ? esc(d.drop.name) : ''}" aria-label="To" />
-          <select class="input" id="savedPlaces" aria-label="Saved places"><option value="">Saved places…</option>${savedPlacesHTML()}</select>
-          <button class="btn btn-primary" data-act="search-once">Search</button>
-        </div>
         <div class="map-wrap">
           <div class="map" id="map"></div>
-          <button class="map-recenter" data-act="recenter" aria-label="Recenter map">◎</button>
-          <div class="map-overlay"><span class="chip" id="pickChip">📍 Pickup: ${d.pick ? esc(d.pick.name).slice(0, 24) : 'not set'}</span><span class="chip" id="dropChip">🏁 Drop: ${d.drop ? esc(d.drop.name).slice(0, 24) : 'not set'}</span><span class="chip" id="nearbyChip">🛺 checking drivers…</span></div>
+          <div class="map-search" style="flex-direction:column">
+            <input class="input" id="fromSearch" placeholder="From…" value="${d.pick ? esc(d.pick.name) : ''}" aria-label="From" />
+            <input class="input" id="toSearch" placeholder="To…" value="${d.drop ? esc(d.drop.name) : ''}" aria-label="To" />
+          </div>
+          <div class="map-overlay"><span class="chip" id="pickChip">📍 ${d.pick ? esc(d.pick.name).slice(0, 24) : 'pickup not set'}</span><span class="chip" id="dropChip">🏁 ${d.drop ? esc(d.drop.name).slice(0, 24) : 'drop not set'}</span><span class="chip" id="nearbyChip">🛺 checking drivers…</span></div>
         </div>
-        <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">
-          <button class="btn btn-ghost" data-act="target" data-target="pick">📍 Pickup indicator</button>
-          <button class="btn btn-ghost" data-act="target" data-target="drop">🏁 Drop indicator</button>
+        <div class="grid" style="grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px">
+          <button class="btn btn-ghost" data-act="recenter">Recenter</button>
+          <button class="btn btn-ghost" data-act="target" data-target="pick">Select pickup</button>
+          <button class="btn btn-ghost" data-act="target" data-target="drop">Select drop</button>
         </div>
+        <p class="muted" style="font-size:12px;margin-top:8px">Long-press the map, then choose pickup or drop.</p>
         <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">
           <button class="btn btn-ghost" data-act="locate-me">Use my location</button>
           <button class="btn btn-ghost" data-act="clear-points">Clear points</button>
@@ -532,8 +531,8 @@
     if (from) from.addEventListener('input', () => { S.target = 'pick'; searchPlaces(from.value, 'pick', '#suggestions'); });
     const to = $('#toSearch');
     if (to) to.addEventListener('input', () => { S.target = 'drop'; searchPlaces(to.value, 'drop', '#suggestionsTo'); });
-    const saved = $('#savedPlaces');
-    if (saved) saved.addEventListener('change', () => { const i = Number(saved.value); const p = savedPlaces()[i]; if (!p) return; setPoint('drop', p.lat, p.lng); if (S.map) S.map.setView([p.lat, p.lng], 15); });
+    // pressing Enter / leaving a From/To field runs the search
+    [from, to].forEach((el) => { if (el) { el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doSearchOnce(); } }); el.addEventListener('change', () => doSearchOnce()); } });
   }
   let stateAutoScan = false;
 
@@ -573,6 +572,15 @@
     if (S.drop) S.markers.drop = L.marker([S.drop.lat, S.drop.lng]).addTo(S.map).bindPopup('🏁 ' + S.drop.name);
     drawRoute();
     S.map.on('click', (e) => setPoint(S.target, e.latlng.lat, e.latlng.lng));
+    // long-press / right-click to choose a point; pair with Select pickup / Select drop
+    let pressTimer = null;
+    const el2 = (S.map.getContainer && S.map.getContainer()) || el;
+    const startPress = (latlng) => { clearTimeout(pressTimer); pressTimer = setTimeout(() => { S.pendingLatLng = latlng; setPoint(S.target, latlng.lat, latlng.lng); toast('Point set as ' + S.target); }, 550); };
+    const cancelPress = () => clearTimeout(pressTimer);
+    el2.addEventListener('mousedown', (ev) => { if (!S.map.mouseEventToLatLng) return; const ll = S.map.mouseEventToLatLng(ev); startPress(ll); });
+    el2.addEventListener('touchstart', (ev) => { if (!S.map.mouseEventToLatLng) return; if (ev.touches && ev.touches[0]) { const ll = S.map.mouseEventToLatLng(ev.touches[0]); startPress(ll); } }, { passive: true });
+    el2.addEventListener('mouseup', cancelPress); el2.addEventListener('mousemove', cancelPress); el2.addEventListener('touchend', cancelPress); el2.addEventListener('touchmove', cancelPress);
+    S.map.on('contextmenu', (e) => { setPoint(S.target, e.latlng.lat, e.latlng.lng); });
     setTimeout(() => S.map && S.map.invalidateSize(), 150);
     // Show nearby approved drivers; tapping a driver can send a request.
     S.driverMarkers = [];
@@ -617,12 +625,22 @@
     if (label) label.textContent = name;
     updateMeter();
   }
+  function routeKm(a, b) {
+    if (!a || !b) return 0;
+    try {
+      if (window.turf && turf.distance && turf.point) {
+        const km = turf.distance(turf.point([a.lng, a.lat]), turf.point([b.lng, b.lat]), { units: 'kilometers' });
+        return +km.toFixed(1);
+      }
+    } catch (e) {}
+    return +(Math.abs(a.lat - b.lat) * 111 + Math.abs(a.lng - b.lng) * 100).toFixed(1);
+  }
   function updateMeter() {
     if (!S.pick || !S.drop) return;
     const d = S.draft;
-    const km = +(Math.abs(S.pick.lat - S.drop.lat) * 111 + Math.abs(S.pick.lng - S.drop.lng) * 100).toFixed(1);
-    U.setDraft({ km });
-    const slot = $('#meterSlot'); if (slot) slot.innerHTML = meterHTML(km, d.rate);
+    const km = routeKm(S.pick, S.drop);
+    U.setDraft({ km }); S.draft = U.draft;
+    const slot = $('#meterSlot'); if (slot) slot.innerHTML = meterHTML(km, S.draft.rate);
     const dist = $('#distLabel'); if (dist) dist.textContent = km.toFixed(1) + ' km';
   }
   async function searchPlaces(q, target, boxId) {

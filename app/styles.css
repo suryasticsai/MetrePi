@@ -508,3 +508,16 @@ img.logo-circle { background: transparent !important; padding: 0 !important; bor
 .map-recenter { position:absolute; right:14px; top:14px; z-index:500; width:42px; height:42px; border-radius:50%; border:1px solid var(--line); background:var(--card); box-shadow:var(--shadow); cursor:pointer; font-size:20px; color:var(--brand); }
 .auth-switch { display:flex; gap:8px; align-items:center; justify-content:center; margin-top:14px; font-size:14px; color:var(--muted); }
 .auth-switch .link { color:var(--brand); font-weight:800; border-bottom:1px solid var(--brand); }
+
+/* stick menu bar to footer; nothing below it */
+html, body { margin:0; }
+.app { min-height:100vh; }
+@media (max-width:899px){
+  .footer{ display:none !important; }
+  body{ padding-bottom: var(--tabbar-h); }
+  .app{ padding-bottom:0; margin-bottom:0; }
+  .content{ padding-bottom: calc(var(--tabbar-h) + 16px); }
+  .tabbar{ bottom:0; margin-bottom:0; }
+}
+body{ margin-bottom:0; }
+.footer{ margin-bottom:0; }
