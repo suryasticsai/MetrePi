@@ -17,7 +17,7 @@
 }
 
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; }
+html, body { margin: 0; min-height: 100%; overflow-y: auto; }
 body {
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   color: var(--ink);
@@ -32,7 +32,9 @@ p { margin: 0; }
 
 /* ---------- Layout ---------- */
 .app {
-  min-height: 100%;
+  min-height: 100vh;
+  height: auto;
+  overflow: visible;
   display: grid;
   grid-template-areas:
     "top"
@@ -521,3 +523,10 @@ html, body { margin:0; }
 }
 body{ margin-bottom:0; }
 .footer{ margin-bottom:0; }
+
+/* kill stuck loaders + allow scroll */
+#progress, .progress { display: none !important; }
+body { overflow-y: auto !important; }
+.app { height: auto !important; overflow: visible !important; }
+.content { overflow: visible !important; min-width: 0; }
+.card { overflow: visible; }

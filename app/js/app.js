@@ -33,8 +33,8 @@
   function toast(msg) { toastEl.textContent = msg; toastEl.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => toastEl.classList.remove('show'), 2800); }
   function stopTimers() { timers.forEach(clearInterval); timers = []; }
   function every(ms, fn) { const t = setInterval(fn, ms); timers.push(t); return t; }
-  function startProgress() { const p = $('#progress'); if (p) { p.classList.add('active'); p.querySelector('i').style.width = '20%'; } }
-  function finishProgress() { const p = $('#progress'); if (p) { p.querySelector('i').style.width = '100%'; setTimeout(() => p.classList.remove('active'), 250); } }
+  function startProgress() { /* no top loader; silent */ }
+  function finishProgress() { const p = $('#progress'); if (p) p.classList.remove('active'); }
   function applyTheme() { document.documentElement.dataset.theme = localStorage.getItem('mp2.theme') || 'light'; }
   function updateConnChip() {
     const el = $('#connChip');
@@ -372,8 +372,8 @@
         <button class="btn btn-ghost btn-block" data-act="login-otp-start" style="margin-top:8px">Login with OTP</button>
         <div class="field" style="margin-top:12px"><label>OTP sent to your mail</label><input class="input" id="loginOtpCode" inputmode="numeric" maxlength="6" placeholder="6-digit OTP" /></div>
         <button class="btn btn-ghost btn-block" data-act="login-otp-verify">Verify OTP & login</button>
-      </section>
-      <div class="auth-switch"><span>New to MetrePi?</span> <a class="link" href="#/register">Signup</a></div>`;
+        <div class="auth-switch"><span>New to MetrePi?</span> <a class="link" href="#/register">Signup</a></div>
+      </section>`;
   }
 
   function driverKycHTML(u, drv) {
@@ -419,8 +419,8 @@
         <div class="field" style="margin-top:12px"><label>OTP sent to your mail</label><input class="input" id="regOtp" inputmode="numeric" maxlength="6" placeholder="6-digit OTP" /></div>
         <button class="btn btn-primary btn-block" data-act="signup">Signup</button>
         <p class="muted" style="font-size:12px;margin-top:8px">OTP is emailed, not sent by SMS.</p>
-      </section>
-      <div class="auth-switch"><span>Already have an account?</span> <a class="link" href="#/auth">Login</a></div>`;
+        <div class="auth-switch"><span>Already have an account?</span> <a class="link" href="#/auth">Login</a></div>
+      </section>`;
   }
 
   async function renderAdmin() {
