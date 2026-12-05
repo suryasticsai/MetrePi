@@ -43,6 +43,7 @@
     verifyOtp: (email, code, extra) => call('verifyOtp', Object.assign({ email, code }, extra || {})),
     sendOtpSignup: (p) => call('sendOtp', Object.assign({ purpose: 'signup' }, p || {})),
     sendOtpLogin: (phone) => call('sendOtp', { phone, purpose: 'login' }),
+    sendOtpEmail: (email, purpose) => call('sendOtp', { email, purpose: purpose || 'login' }),
     loginWithPin: (phone, pin) => call('loginWithPin', { phone, pin }),
     loginWithOtp: (p) => call('verifyOtp', p),
     registerWithOtp: (p) => call('registerWithOtp', p),
@@ -53,6 +54,7 @@
     adminListDrivers: () => call('adminListDrivers'),
     listDrivers: () => call('listDrivers'),
     adminApprove: (id, approve, note) => call('adminApprove', { id, approve, note }),
+    adminNotify: (p) => call('adminNotify', p),
     adminStats: () => call('adminStats'),
     uploadFile: (file) => new Promise((resolve, reject) => {
       if (!file) { reject(new Error('No file selected')); return; }

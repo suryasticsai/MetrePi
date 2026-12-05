@@ -40,7 +40,8 @@ var TABS = {
   Events: ['at', 'kind', 'phone', 'rideId', 'data'],
   LocationPings: ['rideId', 'driverId', 'lat', 'lng', 'ts'],
   SOS: ['at', 'rideId', 'phone', 'note', 'lat', 'lng'],
-  Disputes: ['id', 'at', 'rideId', 'raisedBy', 'reason', 'status']
+  Disputes: ['id', 'at', 'rideId', 'raisedBy', 'reason', 'status'],
+  Notifications: ['id', 'at', 'target', 'title', 'body', 'from', 'read']
 };
 
 var CONFIG = {
@@ -223,13 +224,15 @@ function hashPin(pin, phone) {
 }
 
 function loginWithPin(payload) {
-  var phone = normPhone(payload.phone || payload.number || '');
+  var raw = String(payload.phone || payload.number || payload.email || payload.login || '').trim();
   var pin = String(payload.pin || '').trim();
-  if (phone.length !== 10) throw new Error('Enter a valid 10-digit phone number');
+  var em = normEmail(raw); var phone = normPhone(raw);
+  if (!raw) throw new Error('Enter email or phone number');
   if (!/^\d{4}$/.test(pin)) throw new Error('PIN must be 4 digits');
-  var user = findRow('Users', 'phone', phone);
+  var user = findRow('Users', 'email', em) || findRow('Users', 'phone', phone);
   if (!user) throw new Error('Account not found');
-  if (!user.pinHash || String(user.pinHash) !== hashPin(pin, phone)) throw new Error('Invalid PIN');
+  var secret = user.phone || phone || '';
+  if (!user.pinHash || String(user.pinHash) !== hashPin(pin, secret)) throw new Error('Invalid PIN');
   var token = uid('t') + uid('r');
   appendObj('Sessions', { token: token, phone: user.phone, email: user.email, userId: user.id, role: user.role, createdAt: now(), expiresAt: now() + SESSION_TTL_MS, used: false });
   return { token: token, user: user, driver: findRow('Drivers', 'userId', user.id) };
@@ -294,6 +297,12 @@ function registerDriver(payload, params) {
     upsert('Drivers', 'userId', s.user.id, d);
   } else { appendObj('Drivers', d); }
   upsert('Users', 'email', (s.email || s.user.email || ''), { id: s.user.id, email: (s.email || s.user.email || ''), phone: payload.phone || s.user.phone || '', name: d.name, role: 'driver', status: 'PENDING', updatedAt: now() });
+  appendObj('Events', { at: now(), kind: 'driver_kyc_submitted', phone: s.phone || '', rideId: '', data: JSON.stringify({ id: d.id, name: d.name }) });
+  // notify admin by email
+  try {
+    var admins = (ADMIN_EMAILS || []).concat(ADMIN_PHONES || []);
+    admins.forEach(function(a){ if (a && isEmail(a)) { try { MailApp.sendEmail(a, 'MetrePi driver KYC submitted', 'Driver ' + d.name + ' submitted KYC. Vehicle ' + d.vehicleNo + '. License ' + d.licenseNo + '. Approve in admin panel.'); } catch(e){} } });
+  } catch (e) {}
   return d;
 }
 
@@ -310,6 +319,22 @@ function adminApprove(payload, params) {
   upsert('Users', 'phone', d.phone, { status: status, updatedAt: now() });
   return { id: payload.id, status: status };
 }
+
+function adminNotify(payload, params) {
+  requireAuth(params, ['admin']);
+  var title = payload.title || 'MetrePi notice';
+  var body = payload.body || payload.message || '';
+  var target = payload.target || payload.to || 'all'; // all | users | drivers
+  var recipients = [];
+  if (target === 'all' || target === 'users') recipients = recipients.concat(readTab('Users').map(function(u){ return { email: u.email, name: u.name }; }));
+  if (target === 'all' || target === 'drivers') recipients = recipients.concat(readTab('Drivers').map(function(d){ return { email: d.email || '', name: d.name }; }));
+  appendObj('Notifications', { id: uid('notif'), at: now(), target: target, title: title, body: body, from: sessionOf(params).email || 'admin', read: false });
+  // email recipients with a real address
+  recipients.forEach(function(r){ if (r.email && isEmail(r.email)) { try { MailApp.sendEmail(r.email, title, body); } catch(e){} } });
+  appendObj('Events', { at: now(), kind: 'admin_notification', phone: sessionOf(params).phone || '', rideId: '', data: JSON.stringify({ title: title, target: target }) });
+  return { sent: recipients.length };
+}
+
 function adminStats(params) {
   requireAuth(params, ['admin']);
   var dr = readTab('Drivers');
@@ -358,6 +383,7 @@ function listRides(params) {
   var phone = normPhone(params.phone);
   var s = sessionOf(params);
   var rows = readTab('Rides');
+  if (s && s.user && s.user.role === 'admin') { return rows; }
   if (s && s.user) {
     rows = rows.filter(function (r) {
       return String(r.passengerPhone) === String(s.phone) || String(r.driverId) === String((findRow('Drivers', 'userId', s.user.id) || {}).id);
@@ -508,6 +534,7 @@ function route(action, p, params) {
     case 'listDrivers': return readTab('Drivers').filter(function(d){ return d.status==='APPROVED'; });
     case 'adminApprove': return adminApprove(p, params);
     case 'adminStats': return adminStats(params);
+    case 'adminNotify': return adminNotify(p, params);
 
     case 'createRide': return createRide(p);
     case 'getRide': return getRide(params);

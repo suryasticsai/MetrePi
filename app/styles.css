@@ -544,3 +544,23 @@ body { overflow-y: auto !important; }
 .adj-btn { width:46px; height:46px; border-radius:50%; border:1px solid var(--line); background:var(--card); font-size:20px; cursor:pointer; color:var(--brand); }
 .rate-input { text-align:center; font-weight:800; font-size:18px; max-width:110px; padding:10px; }
 .meter-slot { margin-top:12px; }
+
+/* account menu */
+.topbar-right { position: relative; }
+.avatar-menu { position:absolute; right:0; top:48px; z-index:80; width:240px; background:var(--card); border:1px solid var(--line); border-radius:16px; box-shadow:var(--shadow-lg); padding:12px; }
+.avatar-menu[hidden]{display:none}
+.menu-title{font-weight:800}
+.menu-sub{font-size:12px;color:var(--muted);margin-bottom:8px}
+.menu-row{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-top:1px solid var(--line);font-size:13px}
+.menu-btn{display:block;width:100%;text-align:left;border:0;background:transparent;padding:10px;border-radius:10px;cursor:pointer;font-weight:700;color:var(--ink)}
+.menu-btn:hover{background:var(--brand-soft);color:var(--brand)}
+
+/* sticky android tab bar */
+.tabbar { position: fixed; bottom: 0; left: 0; right: 0; height: calc(var(--tabbar-h) + env(safe-area-inset-bottom,0px)); padding-bottom: env(safe-area-inset-bottom,0px); }
+/* map responsive */
+#map, .map { width:100%; height: clamp(300px, 50vh, 520px); max-width:100%; border-radius:18px; }
+.map-wrap { width:100%; max-width:100%; }
+.map-grid { width:100%; }
+@media (max-width:520px){ .map-search{ max-width: calc(100% - 16px); } }
+/* notifications collapsible */
+.notif summary { cursor:pointer; font-weight:800; }

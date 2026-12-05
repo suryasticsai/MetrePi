@@ -36,6 +36,17 @@
   function startProgress() { /* no top loader; silent */ }
   function finishProgress() { const p = $('#progress'); if (p) p.classList.remove('active'); }
   function applyTheme() { document.documentElement.dataset.theme = localStorage.getItem('mp2.theme') || 'light'; }
+  function avatarMenuHTML() {
+    const dark = localStorage.getItem('mp2.theme') === 'dark';
+    const rides = S.user ? [] : [];
+    return `<div class="menu-title">${esc(S.user ? S.user.name || 'Account' : 'Guest')}</div>
+      <div class="menu-sub">${esc(S.user ? S.user.role + ' · ' + S.user.status : 'QR works without login')}</div>
+      <div class="menu-row"><span>Spent</span><b>—</b></div>
+      <div class="menu-row"><span>Income</span><b>—</b></div>
+      <label class="menu-row"><span>Dark / light</span><label class="switch"><input type="checkbox" data-act="toggle-dark" ${dark ? 'checked' : ''}><span></span></label></label>
+      <a class="menu-btn" href="#/profile">Preferences & settings</a>
+      <button class="menu-btn" data-act="signout">Sign out</button>`;
+  }
   function updateConnChip() {
     const el = $('#connChip');
     if (!el) return;
@@ -181,13 +192,19 @@
     const spent = rides.reduce((a, r) => a + Number(r.finalFare || r.fare || 0), 0);
     const km = rides.reduce((a, r) => a + Number(r.actualKm || r.km || 0), 0);
     const active = rides.filter((r) => ['PENDING', 'AGREED', 'IN_PROGRESS'].indexOf(r.status) !== -1);
-    return `${setupBanner()}<div class="vehicle-crawl" aria-hidden="true"><img src="vehicle.svg" alt="" /></div>
-      <div class="page-head"><div><h1>${S.user ? 'Hi, ' + esc((S.user.name || '').split(' ')[0]) : 'Welcome to MetrePi'} 👋</h1><p>Agree a fair per-km fare. No commission.</p></div><a class="btn btn-primary" href="#/map">+ Request a ride</a></div>
+    return `${setupBanner()}      <div class="page-head"><div><h1>${S.user ? 'Hi, ' + esc((S.user.name || '').split(' ')[0]) : 'Welcome to MetrePi'} 👋</h1><p>Agree a fair per-km fare. No commission.</p></div><a class="btn btn-primary" href="#/map">+ Request a ride</a></div>
       <section class="hero parallax-bg"><img class="hero-logo" src="metrepi-logo.png" alt="" /><h1>Your ride, your rate</h1><p>Share a QR with a driver, or scan theirs. Negotiate openly and pay directly.</p>
         <div class="cta"><a class="btn btn-primary" href="#/map">Request ride</a><a class="btn btn-ghost" href="#/scan">Scan QR</a></div><span class="deco">🛺</span></section>
       <section class="card rate-adjust" style="margin-top:14px"><h3>Your price per km</h3>
-        <div class="adj" style="justify-content:center;margin-top:8px"><button data-act="home-rate-down">−</button><b id="homeRate">₹${Number(S.draft.rate || 12).toFixed(1)}</b><button data-act="home-rate-up">+</button></div>
-        <p class="muted" style="font-size:12px;text-align:center;margin-top:8px">Band ₹8 – ₹25. Set it on the opening page; no one can change it after agreement.</p></section>
+        <div class="adj" style="justify-content:center;margin-top:8px">
+          <button class="adj-btn" data-act="home-rate-down">−</button>
+          <input class="input rate-input" id="homeRateInput" type="number" inputmode="decimal" min="8" max="25" step="0.5" value="${Number(S.draft.rate || 12).toFixed(1)}" aria-label="Price per km" />
+          <button class="adj-btn" data-act="home-rate-up">+</button>
+        </div>
+        <p class="muted" style="font-size:12px;text-align:center;margin-top:8px">Band ₹8 – ₹25. Editable on the opening page; locked after agreement.</p></section>
+      <details class="card notif" style="margin-top:14px"><summary>Notifications</summary>
+        <div class="list" style="margin-top:10px"><div class="row"><div class="ico">🔔</div><div><div class="t">Offer updates</div><div class="s">60-second timer</div></div></div>
+        <div class="row"><div class="ico">🛺</div><div><div class="t">Nearby drivers</div><div class="s">Shown on map</div></div></div></div></details>
       <div class="stats" style="margin-top:14px">
         <div class="card stat"><div class="k">Rides</div><div class="v">${rides.length}</div><div class="d">all time</div></div>
         <div class="card stat"><div class="k">Spent</div><div class="v">${U.money(spent)}</div><div class="d">direct to driver</div></div>
@@ -371,7 +388,7 @@
         </div></div>`;
     }
     return `${setupBanner()}
-      <section class="card glass auth-card">${LOGO}<h1>Welcome back</h1><p class="muted">Email OTP + 4-digit PIN. No SMS.</p>
+      <section class="card glass auth-card">${LOGO}<h1>Welcome back</h1><p class="muted">Login with email or phone. OTP is emailed. No SMS.</p>
         <div class="field"><label>Number</label><input class="input" id="loginNumber" inputmode="numeric" placeholder="10-digit mobile" /></div>
         <div class="field"><label>PIN</label><input class="input" id="loginPin" type="password" inputmode="numeric" maxlength="4" placeholder="4-digit PIN" /></div>
         <button class="btn btn-primary btn-block" data-act="login-pin">Login</button>
@@ -431,10 +448,21 @@
 
   async function renderAdmin() {
     if (!isAdmin()) return `${setupBanner()}<section class="card"><h3>Admin only</h3><p class="muted">Login with the admin phone (set in code.gs).</p><a class="btn btn-primary" href="#/auth">Go to login</a></section>`;
-    let drivers = [], stats = {};
+    let drivers = [], stats = {}, rides = [];
     try { drivers = await API.adminListDrivers(); stats = await API.adminStats(); } catch (e) { return `<p class="muted">${esc(e.message)}</p>`; }
+    try { rides = await API.listRides(); } catch (e) { rides = []; }
     return `${setupBanner()}
-      <div class="page-head"><div><h1>Admin</h1><p>Approve drivers and review KYC documents.</p></div></div>
+      <div class="page-head"><div><h1>Admin</h1><p>Approve drivers, view ride requests, send notifications.</p></div></div>
+      <section class="card" style="margin-bottom:14px"><h3 style="margin-bottom:8px">Admin notifications</h3>
+        <div class="field"><label>Message</label><input class="input" id="adminNotifyMsg" placeholder="Notification to users/drivers" /></div>
+        <div class="grid" style="grid-template-columns:repeat(3,1fr);gap:8px">
+          <button class="btn btn-ghost btn-sm" data-act="admin-notify" data-target="all">All</button>
+          <button class="btn btn-ghost btn-sm" data-act="admin-notify" data-target="users">Users</button>
+          <button class="btn btn-ghost btn-sm" data-act="admin-notify" data-target="drivers">Drivers</button>
+        </div></section>
+      <section class="card" style="margin-bottom:14px"><h3 style="margin-bottom:8px">Ride requests</h3><div class="list">
+        ${rides.length ? rides.slice(0,30).map((r)=>`<div class="row"><div class="ico">🛺</div><div style="flex:1"><div class="t">${esc(r.from)} → ${esc(r.to)}</div><div class="s">${Number(r.km||0).toFixed(1)} km · ${U.rate(r.agreedRate||r.rate)}/km · ${esc(r.status)}</div></div><div class="end">${U.money(r.finalFare||r.fare)}<div style="margin-top:6px"><button class="btn btn-ghost btn-sm" data-act="view-request" data-id="${esc(r.id)}">View</button><button class="btn btn-primary btn-sm" data-act="admin-approve-ride" data-id="${esc(r.id)}">Approve</button></div></div></div>`).join('') : '<p class="muted">No ride requests.</p>'}
+      </div></section>
       <div class="stats" style="margin-bottom:14px">
         <div class="card stat"><div class="k">Drivers</div><div class="v">${stats.drivers || 0}</div></div>
         <div class="card stat"><div class="k">Pending</div><div class="v">${stats.pending || 0}</div></div>
@@ -537,6 +565,7 @@
     if (from) from.addEventListener('input', () => { S.target = 'pick'; searchPlaces(from.value, 'pick', '#suggestions'); });
     const rateIn = $('#rateInput');
     if (rateIn) { rateIn.addEventListener('change', () => setRateUI(rateIn.value)); rateIn.addEventListener('input', () => { /* allow typing; apply on change */ }); }
+    const homeRateIn = $('#homeRateInput'); if (homeRateIn) homeRateIn.addEventListener('change', () => { const r = Math.min(25, Math.max(8, +Number(homeRateIn.value).toFixed(1) || 12)); U.setDraft({ rate: r }); S.draft = U.draft; go(); });
     const to = $('#toSearch');
     if (to) to.addEventListener('input', () => { S.target = 'drop'; searchPlaces(to.value, 'drop', '#suggestionsTo'); });
     // pressing Enter / leaving a From/To field runs the search
@@ -766,6 +795,13 @@
   function startPolling() { S.poll = setInterval(pollLocations, 4000); timers.push(S.poll); }
 
   /* ---------------- Actions ---------------- */
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-act="toggle-avatar"]');
+    const act = e.target.closest('[data-act]') && e.target.closest('[data-act]').dataset.act;
+    if (e.target.closest('#avatarMenu') && act) { const m=$('#avatarMenu'); if(act==='logout'){API.logout();S.user=null;toast('Signed out');go();if(m)m.hidden=true;} else if(act==='toggle-dark'){localStorage.setItem('mp2.theme', localStorage.getItem('mp2.theme')==='dark'?'light':'dark');applyTheme();if(m)m.innerHTML=avatarMenuHTML();} else if(act==='signout'){API.logout();S.user=null;toast('Signed out');go();if(m)m.hidden=true;} else if(act==='goto-income'){nav('requests');if(m)m.hidden=true;} }
+    if (b) { const m = $('#avatarMenu'); if (m) { m.hidden = !m.hidden; m.innerHTML = avatarMenuHTML(); } e.stopPropagation(); }
+    else { const m = $('#avatarMenu'); if (m && !e.target.closest('#avatarMenu')) m.hidden = true; }
+  });
   view.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-act]');
     if (!b) return;
@@ -818,7 +854,11 @@
       else if (act === 'open-trip') { S.activeRide = id; localStorage.setItem('mp2.activeRide', id); S.liveRide = (await API.getRide(id)).ride; nav('ride'); }
       else if (act === 'end-trip') { await API.endTrip(id, 0); localStorage.removeItem('mp2.activeRide'); S.activeRide = null; stopTracking(); toast('Trip ended · fare saved'); nav('requests'); }
       else if (act === 'sos') { await API.logEvent('sos', { rideId: S.activeRide }); toast('SOS logged'); }
-      else if (act === 'home-rate-down' || act === 'home-rate-up') { const d = U.draft; const r = Math.min(25, Math.max(8, +(d.rate + (act === 'home-rate-up' ? 0.5 : -0.5)).toFixed(1))); U.setDraft({ rate: r }); S.draft = U.draft; go(); }
+      else if (act === 'home-rate-down' || act === 'home-rate-up') {
+        const cur = Number(($('#homeRateInput') && $('#homeRateInput').value) || U.draft.rate || 12);
+        const r = Math.min(25, Math.max(8, +(cur + (act === 'home-rate-up' ? 0.5 : -0.5)).toFixed(1)));
+        U.setDraft({ rate: r }); S.draft = U.draft; go();
+      }
       else if (act === 'rate-trip') { await API.logEvent('driver_rating', { rideId: id, stars: Number(b.dataset.stars) }); toast(`Thanks! Rated ${b.dataset.stars} ★`); }
       else if (act === 'pay-upi') {
         try {
@@ -830,16 +870,22 @@
       }
       else if (act === 'track') { S.activeRide = id; localStorage.setItem('mp2.activeRide', id); S.liveRide = (await API.getRide(id)).ride; nav('ride'); }
       else if (act === 'login-pin') {
-        const phone = $('#loginNumber').value.trim(), pin = $('#loginPin').value.trim();
-        const r = await API.loginWithPin(phone, pin); API.setToken(r.token); API.setUser(r.user); S.user = r.user; localStorage.setItem('mp2.phone', phone); toast('Logged in'); go();
+        const login = $('#loginNumber').value.trim(), pin = $('#loginPin').value.trim();
+        const r = await API.loginWithPin(login, pin); API.setToken(r.token); API.setUser(r.user); S.user = r.user; localStorage.setItem('mp2.login', login); toast('Logged in'); go();
       }
       else if (act === 'login-otp-start') {
-        const phone = $('#loginNumber').value.trim();
-        const r = await API.sendOtpLogin(phone); localStorage.setItem('mp2.phone', phone); toast('OTP sent to your registered mail');
+        const login = $('#loginNumber').value.trim();
+        let r;
+        if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(login)) { r = await API.sendOtpEmail(login, 'login'); }
+        else { r = await API.sendOtpLogin(login); }
+        localStorage.setItem('mp2.login', login); toast('OTP sent to your registered mail');
       }
       else if (act === 'login-otp-verify') {
-        const phone = $('#loginNumber').value.trim(), code = $('#loginOtpCode').value.trim();
-        const r = await API.verifyOtp('', code, { phone }); API.setToken(r.token); API.setUser(r.user); S.user = r.user; localStorage.setItem('mp2.phone', phone); toast('Logged in'); go();
+        const login = $('#loginNumber').value.trim(), code = $('#loginOtpCode').value.trim();
+        let r;
+        if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(login)) { r = await API.verifyOtp(login, code); }
+        else { r = await API.verifyOtp('', code, { phone: login }); }
+        API.setToken(r.token); API.setUser(r.user); S.user = r.user; localStorage.setItem('mp2.login', login); toast('Logged in'); go();
       }
       else if (act === 'send-signup-otp') {
         const name = $('#regName').value.trim(), phone = $('#regPhone').value.trim(), email = $('#regEmail').value.trim();
@@ -886,6 +932,8 @@
         } catch (e) { finishProgress(); restoreBtn(); toast('Could not submit: ' + e.message); }
       }
       else if (act === 'admin-decision') { await API.adminApprove(id, b.dataset.yes === '1'); toast('Decision saved'); go(); }
+      else if (act === 'admin-notify') { const msg = ($('#adminNotifyMsg') && $('#adminNotifyMsg').value.trim()) || ''; if (!msg) { toast('Message required'); return; } await API.adminNotify({ title: 'MetrePi', body: msg, target: b.dataset.target || 'all' }); toast('Notification sent'); }
+      else if (act === 'admin-approve-ride') { const r = await API.getRide(id); const ride = r.ride || {}; await API.sendOffer(id, ride.agreedRate || ride.rate || 12, 'approve'); toast('Ride approved'); go(); }
       else if (act === 'save-backend') { const inp = $('#backendUrl'); if (inp) { API.setUrl(inp.value.trim()); toast('Saved'); go(); } }
       else if (act === 'save-appurl') { API.setAppUrl($('#appUrl').value.trim()); toast('App URL saved'); go(); }
       else if (act === 'test-backend') { await checkBackend(); go(); toast(S.conn ? 'Backend connected ✅' : 'Backend not reachable'); }
