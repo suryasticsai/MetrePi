@@ -142,6 +142,17 @@
         </div>` : ''}` : ''}`;
   }
 
+  function tripDetailsHTML(r) {
+    const km = Number(r.km || r.actualKm || 0); const rateV = Number(r.agreedRate || r.rate || 0);
+    return `<div class="fare-line"><span>From</span><b>${esc(r.from || '—')}</b></div>
+      <div class="fare-line"><span>To</span><b>${esc(r.to || '—')}</b></div>
+      <div class="fare-line"><span>Distance</span><b>${km.toFixed(1)} km</b></div>
+      <div class="fare-line"><span>Passenger</span><b>${esc(r.passengerName || 'Guest')}</b></div>
+      <div class="fare-line"><span>Agreed rate</span><b>${U.rate(rateV)}/km</b></div>
+      <div class="fare-line"><span>Status</span><b>${esc(r.status || '—')}</b></div>
+      <div class="fare-line"><span>Total</span><span class="fare-total">${U.money(km * rateV)}</span></div>`;
+  }
+
   function decisionHTML(id) {
     return `<div class="grid" style="grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px">
       <button class="btn btn-primary" data-act="approve" data-id="${esc(id)}">Approve</button>
@@ -183,16 +194,7 @@
         <div class="card stat"><div class="k">Distance</div><div class="v">${km.toFixed(1)}<small style="font-size:13px"> km</small></div><div class="d">travelled</div></div>
         <div class="card stat"><div class="k">Status</div><div class="v" style="font-size:18px">${S.user ? esc(S.user.role) : 'Guest'}</div><div class="d">${S.user ? esc(S.user.status) : 'QR works without login'}</div></div>
       </div>
-      <div class="dash-grid" style="margin-top:14px">
-        <section class="card"><h3 style="margin-bottom:10px">Active requests</h3>
-          ${active.length ? `<div class="list">${active.map((r) => `<div class="row"><div class="ico">🛺</div><div><div class="t">${esc(r.from)} → ${esc(r.to)}</div><div class="s">${U.when(r.createdAt)} · ${esc(r.status)}</div></div><div class="end">${U.rate(r.agreedRate || r.rate)}</div></div>`).join('')}</div>` : '<p class="muted">No active requests. Create one on the map.</p>'}
-        </section>
-        <section class="card"><h3 style="margin-bottom:10px">Quick links</h3><div class="list">
-          <a class="row link" href="#/auth"><div class="ico">🔐</div><div class="t">Account & driver KYC</div><div class="end">›</div></a>
-          <a class="row link" href="#/admin"><div class="ico">🛡️</div><div class="t">Admin approvals</div><div class="end">›</div></a>
-          <a class="row link" href="#/settings"><div class="ico">⚙️</div><div class="t">Backend & sharing setup</div><div class="end">›</div></a>
-        </div></section>
-      </div>`;
+`;
   }
 
   function savedPlaces() { try { return JSON.parse(localStorage.getItem('mp2.savedPlaces') || '[]'); } catch (e) { return []; } }
@@ -201,30 +203,26 @@
   async function renderMap() {
     const d = S.draft;
     return `${setupBanner()}
-      <div class="page-head"><div><h1>Map & request</h1><p>Search a place or tap the map to pick pickup and drop.</p></div><span class="pill">Searchable map</span></div>
+      <div class="page-head"><div><h1>Map & request</h1><p>Enter From & To, search once, then adjust pickup/drop.</p></div><span class="pill">Searchable map</span></div>
       <div class="map-grid"><div>
+        <div class="map-top-search">
+          <input class="input" id="fromSearch" placeholder="From…" value="${d.pick ? esc(d.pick.name) : ''}" aria-label="From" />
+          <input class="input" id="toSearch" placeholder="To…" value="${d.drop ? esc(d.drop.name) : ''}" aria-label="To" />
+          <select class="input" id="savedPlaces" aria-label="Saved places"><option value="">Saved places…</option>${savedPlacesHTML()}</select>
+          <button class="btn btn-primary" data-act="search-once">Search</button>
+        </div>
         <div class="map-wrap">
           <div class="map" id="map"></div>
-          <div class="map-search" style="flex-direction:column">
-            <select class="input" id="savedPlaces" aria-label="Saved places"><option value="">Saved places…</option>${savedPlacesHTML()}</select>
-            <input class="input" id="fromSearch" placeholder="From…" value="${d.pick ? esc(d.pick.name) : ''}" aria-label="From" />
-            <div id="suggestions" class="suggestions" hidden></div>
-            <input class="input" id="toSearch" placeholder="To…" value="${d.drop ? esc(d.drop.name) : ''}" aria-label="To" />
-            <div id="suggestionsTo" class="suggestions" hidden></div>
-            <input class="input" id="placeSearch" placeholder="Search any place" aria-label="Search place" />
-            <div id="suggestionsAny" class="suggestions" hidden></div>
-          </div>
-          <div class="map-overlay"><span class="chip" id="pickChip">📍 Pickup: ${d.pick ? esc(d.pick.name).slice(0, 24) : 'tap map'}</span><span class="chip" id="dropChip">🏁 Drop: ${d.drop ? esc(d.drop.name).slice(0, 24) : 'tap map'}</span><span class="chip" id="nearbyChip">🛺 checking drivers…</span></div>
+          <button class="map-recenter" data-act="recenter" aria-label="Recenter map">◎</button>
+          <div class="map-overlay"><span class="chip" id="pickChip">📍 Pickup: ${d.pick ? esc(d.pick.name).slice(0, 24) : 'not set'}</span><span class="chip" id="dropChip">🏁 Drop: ${d.drop ? esc(d.drop.name).slice(0, 24) : 'not set'}</span><span class="chip" id="nearbyChip">🛺 checking drivers…</span></div>
         </div>
-        <div class="card" style="margin-top:14px">
-          <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
-            <button class="btn btn-ghost" data-act="target" data-target="pick">Set pickup by map tap</button>
-            <button class="btn btn-ghost" data-act="target" data-target="drop">Set drop by map tap</button>
-          </div>
-          <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">
-            <button class="btn btn-ghost" data-act="locate-me">📍 Use my location</button>
-            <button class="btn btn-ghost" data-act="clear-points">Clear points</button>
-          </div>
+        <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">
+          <button class="btn btn-ghost" data-act="target" data-target="pick">📍 Pickup indicator</button>
+          <button class="btn btn-ghost" data-act="target" data-target="drop">🏁 Drop indicator</button>
+        </div>
+        <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">
+          <button class="btn btn-ghost" data-act="locate-me">Use my location</button>
+          <button class="btn btn-ghost" data-act="clear-points">Clear points</button>
         </div>
       </div>
       <aside class="sheet" id="sheet">
@@ -345,7 +343,7 @@
         <section class="card"><h3 style="margin-bottom:8px">Live vehicle location</h3><div class="map" id="liveMap" style="height:320px"></div>
           <p class="muted" style="font-size:12px;margin-top:8px">Driver GPS pings are stored in the Sheet; passengers poll the latest position.</p></section>
       </div><div class="grid"><section class="card"><h3 style="margin-bottom:8px">Trip details</h3>
-        ${detailHTML(r, { driverView: true })}</section></div></div>`;
+        ${tripDetailsHTML(r)}</section></div></div>`;
   }
 
   async function renderAuth() {
@@ -376,7 +374,7 @@
         <div class="field" style="margin-top:12px"><label>OTP sent to your mail</label><input class="input" id="loginOtpCode" inputmode="numeric" maxlength="6" placeholder="6-digit OTP" /></div>
         <button class="btn btn-ghost btn-block" data-act="login-otp-verify">Verify OTP & login</button>
       </section>
-      <div class="auth-switch"><span>New to MetrePi?</span><a class="btn btn-primary" href="#/register">Signup</a></div>`;
+      <div class="auth-switch"><span>New to MetrePi?</span> <a class="link" href="#/register">Signup</a></div>`;
   }
 
   function driverKycHTML(u, drv) {
@@ -423,7 +421,7 @@
         <button class="btn btn-primary btn-block" data-act="signup">Signup</button>
         <p class="muted" style="font-size:12px;margin-top:8px">OTP is emailed, not sent by SMS.</p>
       </section>
-      <div class="auth-switch"><span>Already have an account?</span><a class="btn btn-ghost" href="#/auth">Login</a></div>`;
+      <div class="auth-switch"><span>Already have an account?</span> <a class="link" href="#/auth">Login</a></div>`;
   }
 
   async function renderAdmin() {
@@ -529,8 +527,7 @@
     if (path === 'profile' && S.driverQrLink) drawDriverQr();
     if (path === 'scan') { if (stateAutoScan) setTimeout(startScan, 0); }
     if (path === 'ride') { setTimeout(initLiveMap, 0); if (isDriver()) startTracking(); startPolling(); }
-    const search = $('#placeSearch');
-    if (search) search.addEventListener('input', () => searchPlaces(search.value, S.target, '#suggestionsAny'));
+
     const from = $('#fromSearch');
     if (from) from.addEventListener('input', () => { S.target = 'pick'; searchPlaces(from.value, 'pick', '#suggestions'); });
     const to = $('#toSearch');
@@ -639,6 +636,25 @@
       ['#suggestions', '#suggestionsTo', '#suggestionsAny'].forEach((id) => { const b = $(id); if (b && id !== (boxId || '#suggestions')) b.hidden = true; });
     } catch (e) { box.hidden = true; }
   }
+  async function searchOne(query, kind) {
+    if (!query || query.trim().length < 3) return false;
+    try {
+      const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=${encodeURIComponent(query.trim())}`);
+      const rows = await r.json(); const x = rows && rows[0];
+      if (!x) return false;
+      await setPoint(kind, Number(x.lat), Number(x.lon));
+      return true;
+    } catch (e) { return false; }
+  }
+  async function doSearchOnce() {
+    const fromQ = ($('#fromSearch') && $('#fromSearch').value.trim()) || '';
+    const toQ = ($('#toSearch') && $('#toSearch').value.trim()) || '';
+    if (!fromQ && !toQ) { toast('Enter From and/or To'); return; }
+    if (fromQ) await searchOne(fromQ, 'pick');
+    if (toQ) await searchOne(toQ, 'drop');
+    if (S.map && S.pick && S.drop) S.map.fitBounds([[S.pick.lat,S.pick.lng],[S.drop.lat,S.drop.lng]], { padding: [60,60] });
+    toast('Map updated');
+  }
   async function createRide() {
     if (!API.configured()) { toast('Set the backend URL in Settings first'); nav('settings'); return; }
     if (!S.pick || !S.drop) { toast('Pick pickup and drop on the map'); return; }
@@ -718,8 +734,8 @@
       else if (act === 'rate-down' || act === 'rate-up') {
         const d = U.draft;
         const r = Math.min(25, Math.max(8, +(d.rate + (act === 'rate-up' ? 0.5 : -0.5)).toFixed(1)));
-        U.setDraft({ rate: r }); if ($('#rateLabel')) $('#rateLabel').textContent = U.rate(r); updateMeter();
-        const slot = $('#meterSlot'); if (slot) slot.innerHTML = meterHTML(d.km || 0, r);
+        U.setDraft({ rate: r }); S.draft = U.draft; if ($('#rateLabel')) $('#rateLabel').textContent = U.rate(r); updateMeter();
+        const slot = $('#meterSlot'); if (slot) slot.innerHTML = meterHTML(S.draft.km || 0, r);
       }
       else if (act === 'mode') { U.setDraft({ mode: b.dataset.mode }); $$('[data-act="mode"]').forEach((x) => x.classList.toggle('on', x === b)); }
       else if (act === 'choose-place') {
