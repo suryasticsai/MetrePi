@@ -14,7 +14,7 @@
  */
 
 var ADMIN_PHONES = ['8341277189'];   // legacy; OTP is email-based
-var ADMIN_EMAILS = [];              // <-- add admin email(s) for OTP login
+var ADMIN_EMAILS = ['gullyradar@gmail.com'];              // <-- add admin email(s) for OTP login
 // OTP delivery via Gmail/Apps Script MailApp to registered email. Set false in production.
 var OTP_EXPOSE_CODE = true;          // return devCode in responses for testing; set false in production
 var REQUEST_TTL_MS = 10 * 60 * 1000; // passenger request / QR lifetime
