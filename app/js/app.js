@@ -412,6 +412,13 @@
       </section>`;
   }
 
+  function setBtnProgress(btn, label, pct) {
+    if (!btn) return;
+    btn.disabled = true;
+    btn.classList.add('btn-loading');
+    btn.style.setProperty('--p', Math.max(0, Math.min(100, pct)) + '%');
+    btn.innerHTML = `<span class="spinner" aria-hidden="true"></span><span class="btn-loading-label">${esc(label)}</span>`;
+  }
   function fileField(id, label, accept) {
     return `<div class="file-field">
       <div class="file-label">${label}</div>
@@ -1034,7 +1041,7 @@
         const g = (id) => { const el = $(id); return (el && el.value) ? String(el.value).trim() : ''; };
         const pick = (id) => { const el = $(id); return el && el.files && el.files[0] ? el.files[0] : null; };
         const btn = b;
-        const restoreBtn = () => { if (btn) { btn.disabled = false; btn.textContent = 'Submit for approval'; } };
+        const restoreBtn = () => { if (btn) { btn.disabled = false; btn.classList.remove('btn-loading'); btn.style.removeProperty('--p'); btn.textContent = 'Submit for approval'; } };
         if (!g('#drvName')) { toast('Name is required'); return; }
         if (!g('#drvVehicleNo')) { toast('Vehicle number is required'); return; }
         if (!g('#drvLicense')) { toast('License number is required'); return; }
@@ -1042,14 +1049,18 @@
         const files = { photo: pick('#fPhoto'), license: pick('#fLicense'), id: pick('#fId'), vehicle: pick('#fVehicle') };
         const missing = Object.keys(files).filter((k) => !files[k]);
         if (missing.length) { toast('Please upload all documents: ' + missing.join(', ')); return; }
-        if (btn) { btn.disabled = true; btn.textContent = 'Uploading documents…'; }
+        if (btn) setBtnProgress(btn, 'Uploading documents… 0/4', 0);
         startProgress();
         try {
           const docs = {};
+          let done = 0;
           for (const k in files) {
             const up = await API.uploadFile(files[k]);
             docs[k + 'FileId'] = up.fileId; docs[k + 'Url'] = up.url;
+            done++;
+            setBtnProgress(btn, `Uploading documents… ${done}/4`, (done / 4) * 90);
           }
+          setBtnProgress(btn, 'Submitting for approval…', 95);
           await API.registerDriver(Object.assign({
             name: g('#drvName'), vehicleNo: g('#drvVehicleNo'),
             vehicleModel: g('#drvModel'), vehicleType: g('#drvType') || 'Auto',
