@@ -36,6 +36,13 @@
   function startProgress() { /* no top loader; silent */ }
   function finishProgress() { const p = $('#progress'); if (p) p.classList.remove('active'); }
   function applyTheme() { document.documentElement.dataset.theme = localStorage.getItem('mp2.theme') || 'light'; }
+  function getNotifs() { try { return JSON.parse(localStorage.getItem('mp2.notifications') || '[]'); } catch (e) { return []; } }
+  function pushNotification(title, body) {
+    const list = getNotifs(); list.unshift({ title, body, at: Date.now() }); localStorage.setItem('mp2.notifications', JSON.stringify(list.slice(0, 30)));
+    const dot = $('#notifDot'); if (dot) dot.hidden = false;
+    const box = $('#notifList');
+    if (box) box.innerHTML = getNotifs().map((n) => `<div class="notif-item"><div class="t">${esc(n.title)}</div><div class="s">${esc(n.body)}</div><div class="when">${U.when(n.at)}</div></div>`).join('') || '<p class="muted" style="font-size:13px">No new notifications.</p>';
+  }
   function avatarMenuHTML() {
     const dark = localStorage.getItem('mp2.theme') === 'dark';
     const rides = S.user ? [] : [];
@@ -206,9 +213,6 @@
           <button class="adj-btn" data-act="home-rate-up">+</button>
         </div>
         <p class="muted" style="font-size:12px;text-align:center;margin-top:8px">Band ₹8 – ₹25. Editable on the opening page; locked after agreement.</p></section>
-      <details class="card notif" style="margin-top:14px"><summary>Notifications</summary>
-        <div class="list" style="margin-top:10px"><div class="row"><div class="ico">🔔</div><div><div class="t">Offer updates</div><div class="s">60-second timer</div></div></div>
-        <div class="row"><div class="ico">🛺</div><div><div class="t">Nearby drivers</div><div class="s">Shown on map</div></div></div></div></details>
       <div class="stats" style="margin-top:14px">
         <div class="card stat"><div class="k">Rides</div><div class="v">${rides.length}</div><div class="d">all time</div></div>
         <div class="card stat"><div class="k">Spent</div><div class="v">${U.money(spent)}</div><div class="d">direct to driver</div></div>
@@ -617,7 +621,7 @@
     if (from) from.addEventListener('input', () => { S.target = 'pick'; searchPlaces(from.value, 'pick', '#suggestions'); });
     const rateIn = $('#rateInput');
     if (rateIn) { rateIn.addEventListener('change', () => setRateUI(rateIn.value)); rateIn.addEventListener('input', () => { /* allow typing; apply on change */ }); }
-    const homeRateIn = $('#homeRateInput'); if (homeRateIn) homeRateIn.addEventListener('change', () => { const r = Math.min(25, Math.max(8, +Number(homeRateIn.value).toFixed(1) || 12)); U.setDraft({ rate: r }); S.draft = U.draft; go(); });
+    const homeRateIn = $('#homeRateInput'); if (homeRateIn) homeRateIn.addEventListener('change', () => { const r = Math.min(25, Math.max(8, +Number(homeRateIn.value).toFixed(1) || 12)); persistRate(r); go(); });
     const to = $('#toSearch');
     if (to) to.addEventListener('input', () => { S.target = 'drop'; searchPlaces(to.value, 'drop', '#suggestionsTo'); });
     // pressing Enter / leaving a From/To field runs the search
@@ -729,9 +733,19 @@
     } catch (e) {}
     return +(Math.abs(a.lat - b.lat) * 111 + Math.abs(a.lng - b.lng) * 100).toFixed(1);
   }
-  function setRateUI(r) {
+  let rateSaveTimer = null;
+  function persistRate(r) {
     const rate = Math.min(25, Math.max(8, +Number(r).toFixed(1)));
     U.setDraft({ rate }); S.draft = U.draft;
+    if (S.user) {
+      clearTimeout(rateSaveTimer);
+      rateSaveTimer = setTimeout(() => { API.registerUser({ preferredRate: rate }).then((u) => { if (u) { API.setUser(u); S.user = u; } }).catch(() => {}); }, 700);
+    }
+    return rate;
+  }
+  function setRateUI(r) {
+    const rate = Math.min(25, Math.max(8, +Number(r).toFixed(1)));
+    persistRate(rate);
     const inp = $('#rateInput'); if (inp) inp.value = rate.toFixed(1);
     updateMeter();
   }
@@ -818,7 +832,7 @@
         ${shareHTML(link)}</div>`;
       const qr = $('#rideQr');
       if (qr && typeof QRCode !== 'undefined') new QRCode(qr, { text: link, width: 180, height: 180, colorDark: '#0f1b19', colorLight: '#ffffff' });
-      toast('Request created · QR ready');
+      toast('Request created · QR ready'); pushNotification('Ride request created', 'Share the QR with a driver.');
     } catch (e) { toast(e.message); }
   }
 
@@ -864,12 +878,15 @@
 
   /* ---------------- Actions ---------------- */
   document.addEventListener('click', (e) => {
+    const nb = e.target.closest('[data-act="toggle-notif"]');
+    if (nb) { const m = $('#notifMenu'); if (m) { m.hidden = !m.hidden; if (!m.hidden) { const box = $('#notifList'); if (box) box.innerHTML = getNotifs().map((n) => `<div class="notif-item"><div class="t">${esc(n.title)}</div><div class="s">${esc(n.body)}</div><div class="when">${U.when(n.at)}</div></div>`).join('') || '<p class="muted" style="font-size:13px">No new notifications.</p>'; } } const dot = $('#notifDot'); if (dot) dot.hidden = true; e.stopPropagation(); return; }
+    if (e.target.closest('[data-act="close-notif"]')) { const m = $('#notifMenu'); if (m) m.hidden = true; return; }
     const b = e.target.closest('[data-act="toggle-avatar"]');
     const act = e.target.closest('[data-act]') && e.target.closest('[data-act]').dataset.act;
     if (act === 'login-link') { nav('auth'); if ($('#avatarMenu')) $('#avatarMenu').hidden = true; }
     if (e.target.closest('#avatarMenu') && act) { const m=$('#avatarMenu'); if(act==='logout'){API.logout();S.user=null;toast('Signed out');go();if(m)m.hidden=true;} else if(act==='toggle-dark'){localStorage.setItem('mp2.theme', localStorage.getItem('mp2.theme')==='dark'?'light':'dark');applyTheme();if(m)m.innerHTML=avatarMenuHTML();} else if(act==='signout'){API.logout();S.user=null;toast('Signed out');if(m)m.hidden=true;go();} else if(act==='goto-income'){nav('requests');if(m)m.hidden=true;} }
     if (b) { const m = $('#avatarMenu'); if (m) { m.hidden = !m.hidden; m.innerHTML = avatarMenuHTML(); } e.stopPropagation(); }
-    else { const m = $('#avatarMenu'); if (m && !e.target.closest('#avatarMenu')) m.hidden = true; }
+    else { const m = $('#avatarMenu'); if (m && !e.target.closest('#avatarMenu')) m.hidden = true; const n = $('#notifMenu'); if (n && !e.target.closest('#notifMenu') && !e.target.closest('#notifBtn')) n.hidden = true; }
   });
   view.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-act]');
@@ -921,13 +938,13 @@
         const r = await API.startTrip(id); S.activeRide = id; localStorage.setItem('mp2.activeRide', id); S.liveRide = r; toast('Trip started'); nav('ride');
       }
       else if (act === 'open-trip') { S.activeRide = id; localStorage.setItem('mp2.activeRide', id); S.liveRide = (await API.getRide(id)).ride; nav('ride'); }
-      else if (act === 'end-trip') { await API.endTrip(id, 0); localStorage.removeItem('mp2.activeRide'); S.activeRide = null; stopTracking(); toast('Trip ended · fare saved'); nav('requests'); }
+      else if (act === 'end-trip') { await API.endTrip(id, 0); localStorage.removeItem('mp2.activeRide'); S.activeRide = null; stopTracking(); toast('Trip ended · fare saved'); pushNotification('Trip ended', 'Fare saved to history.'); nav('requests'); }
       else if (act === 'sos') { await API.logEvent('sos', { rideId: S.activeRide }); toast('SOS logged'); }
       else if (act === 'home-rate-down' || act === 'home-rate-up') {
         const inp = $('#homeRateInput');
         const cur = Number((inp && inp.value) || U.draft.rate || 12);
         const r = Math.min(25, Math.max(8, +(cur + (act === 'home-rate-up' ? 0.5 : -0.5)).toFixed(1)));
-        U.setDraft({ rate: r }); S.draft = U.draft;
+        persistRate(r);
         if (inp) inp.value = r.toFixed(1);
         go();
       }
@@ -943,21 +960,21 @@
       else if (act === 'track') { S.activeRide = id; localStorage.setItem('mp2.activeRide', id); S.liveRide = (await API.getRide(id)).ride; nav('ride'); }
       else if (act === 'login-pin') {
         const login = $('#loginNumber').value.trim(), pin = $('#loginPin').value.trim();
-        const r = await API.loginWithPin(login, pin); API.setToken(r.token); API.setUser(r.user); S.user = r.user; localStorage.setItem('mp2.login', login); toast('Logged in'); go();
+        const r = await API.loginWithPin(login, pin); API.setToken(r.token); API.setUser(r.user); S.user = r.user; if (r.user && r.user.preferredRate) U.setDraft({ rate: Number(r.user.preferredRate) }); localStorage.setItem('mp2.login', login); toast('Logged in'); go();
       }
       else if (act === 'login-otp-start') {
         const login = $('#loginNumber').value.trim();
         let r;
         if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(login)) { r = await API.sendOtpEmail(login, 'login'); }
         else { r = await API.sendOtpLogin(login); }
-        localStorage.setItem('mp2.login', login); toast('OTP sent to your registered mail');
+        localStorage.setItem('mp2.login', login); toast('OTP sent to your registered mail'); pushNotification('OTP sent', 'Check your registered email for the code.');
       }
       else if (act === 'login-otp-verify') {
         const login = $('#loginNumber').value.trim(), code = $('#loginOtpCode').value.trim();
         let r;
         if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(login)) { r = await API.verifyOtp(login, code); }
         else { r = await API.verifyOtp('', code, { phone: login }); }
-        API.setToken(r.token); API.setUser(r.user); S.user = r.user; localStorage.setItem('mp2.login', login); toast('Logged in'); go();
+        API.setToken(r.token); API.setUser(r.user); S.user = r.user; if (r.user && r.user.preferredRate) U.setDraft({ rate: Number(r.user.preferredRate) }); localStorage.setItem('mp2.login', login); toast('Logged in'); go();
       }
       else if (act === 'send-verify-otp') {
         const target = $('#verifyTarget').value.trim();
@@ -974,7 +991,7 @@
         const pin = $('#regPin').value.trim(), pin2 = $('#regPin2').value.trim();
         if (pin !== pin2) { toast('PINs do not match'); return; }
         if (!/^\d{4}$/.test(pin)) { toast('PIN must be 4 digits'); return; }
-        const r = await API.sendOtpSignup({ name, phone, email }); localStorage.setItem('mp2.email', email); toast('OTP sent to your mail');
+        const r = await API.sendOtpSignup({ name, phone, email }); localStorage.setItem('mp2.email', email); toast('OTP sent to your mail'); pushNotification('OTP sent', 'Check your registered email for the code.');
       }
       else if (act === 'signup') {
         const name = $('#regName').value.trim(), phoneRaw = $('#regPhone') ? $('#regPhone').value.trim() : '', email = $('#regEmail').value.trim();
@@ -1011,7 +1028,7 @@
             idProofNo: g('#drvIdNo'), route: g('#drvRoute'),
             mileage: Number(g('#drvMileage')) || '', preferredRate: Number(g('#drvRate')) || 12
           }, docs));
-          toast('Submitted for admin approval'); restoreBtn(); go();
+          toast('Submitted for admin approval'); pushNotification('KYC submitted', 'Admin will review your documents.'); restoreBtn(); go();
         } catch (e) { finishProgress(); restoreBtn(); toast('Could not submit: ' + e.message); }
       }
       else if (act === 'admin-decision') { await API.adminApprove(id, b.dataset.yes === '1'); toast('Decision saved'); go(); }

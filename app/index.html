@@ -24,6 +24,11 @@
         <a href="#/admin" data-nav="admin">Admin</a>
       </nav>
       <div class="topbar-right">
+        <button class="icon-btn" id="notifBtn" data-act="toggle-notif" aria-label="Notifications"><i data-lucide="bell"></i><span class="dot" id="notifDot" hidden></span></button>
+        <div class="avatar-menu notif-menu" id="notifMenu" hidden>
+          <div class="notif-head"><b>Notifications</b><button class="icon-btn sm" data-act="close-notif" aria-label="Close">✕</button></div>
+          <div id="notifList"><p class="muted" style="font-size:13px;padding:6px 0">No new notifications.</p></div>
+        </div>
         <span class="conn" id="connChip" title="Backend connection"><i></i><span>Connecting…</span></span>
         <span class="chip" id="roleChip" hidden></span>
         <button class="avatar" id="topAvatar" data-act="toggle-avatar" aria-label="Account menu">MP</button>
