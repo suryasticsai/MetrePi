@@ -412,6 +412,16 @@
       </section>`;
   }
 
+  function fileField(id, label, accept) {
+    return `<div class="file-field">
+      <div class="file-label">${label}</div>
+      <div class="file-box">
+        <div class="file-status" id="${id}Status"><span class="muted">No file added</span></div>
+        <button class="btn btn-ghost btn-sm" data-act="pick-file" data-for="${id}">Add</button>
+      </div>
+      <input type="file" id="${id}" accept="${accept}" data-file-input hidden />
+    </div>`;
+  }
   function driverKycHTML(u, drv) {
     if (drv && drv.status === 'APPROVED') return `<div class="hero" style="padding:14px">Approved driver · ${esc(drv.vehicleNo)}</div>`;
     return `<p class="muted" style="font-size:13px;margin-bottom:12px">Requires name, vehicle, licence and ID proof. Photos go to Google Drive. Admin approval needed.</p>
@@ -429,11 +439,11 @@
       </div>
       <div class="field"><label>Regular route (optional)</label><input class="input" id="drvRoute" placeholder="Kothapet → AU College" /></div>
       <div class="field"><label>Preferred ₹/km</label><input class="input" id="drvRate" type="number" value="12" step="0.5" /></div>
-      <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
-        <div class="field"><label>Photo</label><input class="input" type="file" id="fPhoto" accept="image/*" /></div>
-        <div class="field"><label>License scan</label><input class="input" type="file" id="fLicense" accept="image/*,application/pdf" /></div>
-        <div class="field"><label>ID proof scan</label><input class="input" type="file" id="fId" accept="image/*,application/pdf" /></div>
-        <div class="field"><label>Vehicle photo</label><input class="input" type="file" id="fVehicle" accept="image/*" /></div>
+      <div class="file-grid">
+        ${fileField('fPhoto', 'Photo', 'image/*')}
+        ${fileField('fLicense', 'License scan', 'image/*,application/pdf')}
+        ${fileField('fId', 'ID proof scan', 'image/*,application/pdf')}
+        ${fileField('fVehicle', 'Vehicle photo', 'image/*')}
       </div>
       <button class="btn btn-primary btn-block" data-act="register-driver">Submit for approval</button>
       ${drv && drv.status === 'PENDING' ? '<p class="pill warn" style="margin-top:10px;display:inline-block">Pending admin approval</p>' : ''}`;
@@ -633,6 +643,16 @@
     if (to) to.addEventListener('input', () => { S.target = 'drop'; searchPlaces(to.value, 'drop', '#suggestionsTo'); });
     // pressing Enter / leaving a From/To field runs the search
     [from, to].forEach((el) => { if (el) { el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doSearchOnce(); } }); el.addEventListener('change', () => doSearchOnce()); } });
+    document.querySelectorAll('[data-file-input]').forEach((inp) => {
+      inp.addEventListener('change', () => {
+        const st = document.getElementById(inp.id + 'Status'); if (!st) return;
+        const f = inp.files && inp.files[0];
+        if (!f) { st.innerHTML = '<span class="muted">No file added</span>'; return; }
+        st.innerHTML = `<span class="file-name" title="${esc(f.name)}">${esc(f.name)}</span>
+          <a class="link" data-act="view-file" data-for="${inp.id}">View</a>
+          <button class="link" data-act="pick-file" data-for="${inp.id}">Change</button>`;
+      });
+    });
     // OTP six-box auto-advance
     document.querySelectorAll('.otp-box').forEach((box) => { box.addEventListener('input', () => { box.value = box.value.replace(/\D/g,'').slice(0,1); if (box.value) { const next = box.nextElementSibling; if (next && next.classList.contains('otp-box')) next.focus(); } }); box.addEventListener('keydown', (e) => { if (e.key === 'Backspace' && !box.value) { const prev = box.previousElementSibling; if (prev && prev.classList.contains('otp-box')) prev.focus(); } }); });
     document.querySelectorAll('[data-login-mode]').forEach((b) => b.addEventListener('click', () => { document.querySelectorAll('[data-login-mode]').forEach((x) => x.classList.toggle('on', x === b)); const inp = $('#loginNumber'); if (inp) inp.placeholder = b.dataset.loginMode === 'phone' ? 'Enter Phone Number' : 'Enter Email Address'; const lab = $('#loginLabel'); if (lab) lab.textContent = b.dataset.loginMode === 'phone' ? 'Phone Number' : 'Email Address'; }));
@@ -1013,6 +1033,8 @@
         // validate (safe reads; never throw on missing field)
         const g = (id) => { const el = $(id); return (el && el.value) ? String(el.value).trim() : ''; };
         const pick = (id) => { const el = $(id); return el && el.files && el.files[0] ? el.files[0] : null; };
+        const btn = b;
+        const restoreBtn = () => { if (btn) { btn.disabled = false; btn.textContent = 'Submit for approval'; } };
         if (!g('#drvName')) { toast('Name is required'); return; }
         if (!g('#drvVehicleNo')) { toast('Vehicle number is required'); return; }
         if (!g('#drvLicense')) { toast('License number is required'); return; }
@@ -1037,6 +1059,12 @@
           }, docs));
           toast('Submitted for admin approval'); pushNotification('KYC submitted', 'Admin will review your documents.'); restoreBtn(); go();
         } catch (e) { finishProgress(); restoreBtn(); toast('Could not submit: ' + e.message); }
+      }
+      else if (act === 'pick-file') { const inp = document.getElementById(b.dataset.for); if (inp) inp.click(); }
+      else if (act === 'view-file') {
+        const inp = document.getElementById(b.dataset.for); const f = inp && inp.files && inp.files[0];
+        if (!f) { toast('No file added'); return; }
+        window.open(URL.createObjectURL(f), '_blank');
       }
       else if (act === 'admin-decision') { await API.adminApprove(id, b.dataset.yes === '1'); toast('Decision saved'); go(); }
       else if (act === 'admin-notify') { const msg = ($('#adminNotifyMsg') && $('#adminNotifyMsg').value.trim()) || ''; if (!msg) { toast('Message required'); return; } await API.adminNotify({ title: 'MetrePi', body: msg, target: b.dataset.target || 'all' }); toast('Notification sent'); }
