@@ -315,9 +315,34 @@ function adminApprove(payload, params) {
   var d = findRow('Drivers', 'id', payload.id);
   if (!d) throw new Error('Driver not found');
   var status = payload.approve ? 'APPROVED' : 'REJECTED';
-  upsert('Drivers', 'id', payload.id, { status: status, approvedBy: sessionOf(params).phone, approvedAt: now(), note: payload.note || '' });
+  var upd = { status: status, approvedBy: sessionOf(params).email || sessionOf(params).phone, approvedAt: now(), note: payload.note || '' };
+  if (payload.approve) {
+    // Approved documents become public view links for passengers.
+    ['photoFileId', 'licenseFileId', 'idFileId', 'vehicleFileId'].forEach(function (k) {
+      var fid = d[k];
+      if (!fid) return;
+      try {
+        var f = DriveApp.getFileById(String(fid));
+        f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+        upd[k.replace('FileId', 'Url')] = f.getUrl();
+      } catch (e) {}
+    });
+  }
+  upsert('Drivers', 'id', payload.id, upd);
   upsert('Users', 'phone', d.phone, { status: status, updatedAt: now() });
-  return { id: payload.id, status: status };
+  return { id: payload.id, status: status, documents: upd };
+}
+
+// Public driver profile: approved drivers only, no phone/email/ID numbers.
+function getPublicDriver(params) {
+  var d = findRow('Drivers', 'id', params.driverId || '');
+  if (!d || d.status !== 'APPROVED') throw new Error('Driver not approved');
+  return {
+    id: d.id, name: d.name, vehicleNo: d.vehicleNo, vehicleModel: d.vehicleModel, vehicleType: d.vehicleType,
+    licenseNo: d.licenseNo, route: d.route, preferredRate: d.preferredRate, mileage: d.mileage,
+    status: d.status, approved: true, photoUrl: d.photoUrl, licenseUrl: d.licenseUrl,
+    idUrl: d.idUrl, vehicleUrl: d.vehicleUrl
+  };
 }
 
 function adminNotify(payload, params) {
@@ -533,6 +558,7 @@ function route(action, p, params) {
     case 'adminListDrivers': return adminListDrivers(params);
     case 'listDrivers': return readTab('Drivers').filter(function(d){ return d.status==='APPROVED'; });
     case 'adminApprove': return adminApprove(p, params);
+    case 'getPublicDriver': return getPublicDriver(params);
     case 'adminStats': return adminStats(params);
     case 'adminNotify': return adminNotify(p, params);
 

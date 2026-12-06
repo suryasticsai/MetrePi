@@ -139,6 +139,10 @@
   }
   function deadlineHTML(ts) { return `<span class="timer" data-deadline="${Number(ts) || 0}">${U.fmtTime(((Number(ts) || 0) - Date.now()) / 1000)}</span>`; }
 
+  function driveThumb(url) {
+    const m = String(url || '').match(/[-\w]{25,}/);
+    return m ? `https://drive.google.com/thumbnail?id=${m[0]}&sz=w400` : url;
+  }
   function detailHTML(p, opts) {
     const o = opts || {};
     const revealed = !!o.revealed;
@@ -156,12 +160,14 @@
           <div class="muted" style="font-size:13px">${revealed ? esc(U.maskPhone(driver.phone)) + ' · ' + esc(U.maskVehicle(driver.vehicleNo)) : 'Details hidden until approved'}</div>
         </div><span class="pill ${revealed ? '' : 'warn'}">${revealed ? 'Approved' : 'Pending approval'}</span></div>
         ${revealed ? `<div class="kyc" style="margin-top:10px">
-          <div class="row"><div class="ico">🚘</div><div><div class="t">Vehicle</div><div class="s">${esc(driver.vehicleModel)} · ${esc(driver.vehicleType)} · ${esc(driver.vehicleNo)}</div></div></div>
+          <div class="row"><div class="ico">🚘</div><div><div class="t">Vehicle · ${esc(driver.vehicleType || 'Auto')}</div><div class="s">${esc(driver.vehicleModel || '')} · ${esc(driver.vehicleNo || '')}</div></div></div>
+          ${driver.mileage ? `<div class="row"><div class="ico">⛽</div><div><div class="t">Mileage</div><div class="s">${esc(driver.mileage)} km/l</div></div></div>` : ''}
+          ${driver.vehicleUrl ? `<div class="doc-thumb"><a href="${esc(driver.vehicleUrl)}" target="_blank" rel="noopener"><img src="${driveThumb(driver.vehicleUrl)}" alt="Vehicle photo" loading="lazy" /><span>Vehicle photo</span></a></div>` : ''}
           <div class="row"><div class="ico">🪪</div><div><div class="t">License</div><div class="s">${esc(driver.licenseNo)}</div></div></div>
           <div class="row"><div class="ico">🪪</div><div><div class="t">ID proof</div><div class="s">${esc(driver.idProofType)} · ${esc(driver.idProofNo)}</div></div></div>
           <div class="row"><div class="ico">🔁</div><div><div class="t">Regular route</div><div class="s">${esc(driver.route || 'Not shared')}</div></div></div>
-          ${driver.licenseUrl ? `<a class="row link" href="${esc(driver.licenseUrl)}" target="_blank" rel="noopener"><div class="ico">📄</div><div class="t">View license document</div><div class="end">↗</div></a>` : ''}
-          ${driver.idUrl ? `<a class="row link" href="${esc(driver.idUrl)}" target="_blank" rel="noopener"><div class="ico">📄</div><div class="t">View ID document</div><div class="end">↗</div></a>` : ''}
+          ${driver.licenseUrl ? `<div class="doc-thumb"><a href="${esc(driver.licenseUrl)}" target="_blank" rel="noopener"><img src="${driveThumb(driver.licenseUrl)}" alt="Driving licence" loading="lazy" /><span>Driving licence</span></a></div>` : ''}
+          ${driver.idUrl ? `<div class="doc-thumb"><a href="${esc(driver.idUrl)}" target="_blank" rel="noopener"><img src="${driveThumb(driver.idUrl)}" alt="ID proof" loading="lazy" /><span>ID proof</span></a></div>` : ''}
         </div>` : ''}` : ''}`;
   }
 
@@ -335,6 +341,7 @@
     let p = U.unb64url(q.get('d') || '') || {};
     S.qrPayload = p;
     if (p.rideId || p.id) { try { const live = await API.getRide(p.rideId || p.id); p = Object.assign({}, p, live.ride, { driver: live.driver }); } catch (e) {} }
+    if (p.driverId && API.configured()) { try { p = Object.assign({}, p, await API.getPublicDriver(p.driverId)); } catch (e) {} }
     p.driver = Object.assign({}, p.driver || {}, {
       name: p.name || (p.driver && p.driver.name), phone: p.phone || (p.driver && p.driver.phone),
       vehicleNo: p.vehicleNo || (p.driver && p.driver.vehicleNo), vehicleModel: p.vehicleModel || (p.driver && p.driver.vehicleModel),
@@ -553,7 +560,11 @@
         ${drivers.length ? drivers.map((d) => `<div class="row"><div class="ico">🧔</div><div style="flex:1">
           <div class="t">${esc(d.name)} · ${esc(d.vehicleNo || 'no vehicle')}</div>
           <div class="s">${esc(d.phone)} · ${esc(d.licenseNo)} · ${esc(d.status)}</div>
-          <div class="s">Docs: ${d.licenseUrl ? `<a href="${esc(d.licenseUrl)}" target="_blank" rel="noopener">License</a>` : '—'} · ${d.idUrl ? `<a href="${esc(d.idUrl)}" target="_blank" rel="noopener">ID</a>` : '—'} · ${d.vehicleUrl ? `<a href="${esc(d.vehicleUrl)}" target="_blank" rel="noopener">Vehicle</a>` : '—'}</div>
+          <div class="admin-docs">
+            ${[['License', d.licenseUrl], ['ID proof', d.idUrl], ['Vehicle', d.vehicleUrl], ['Photo', d.photoUrl]].map(([label, url]) => url
+              ? `<a class="doc-thumb sm" href="${esc(url)}" target="_blank" rel="noopener"><img src="${driveThumb(url)}" alt="${label}" loading="lazy" /><span>${label}</span></a>`
+              : `<span class="doc-thumb sm empty"><span class="muted">No ${label.toLowerCase()}</span></span>`).join('')}
+          </div>
         </div><div class="grid" style="gap:6px"><button class="btn btn-primary btn-sm" data-act="admin-decision" data-id="${esc(d.id)}" data-yes="1">Approve</button><button class="btn btn-ghost btn-sm" data-act="admin-decision" data-id="${esc(d.id)}" data-yes="0">Reject</button></div></div>`).join('') : '<p class="muted">No driver applications yet.</p>'}
       </div></section>`;
   }
@@ -576,7 +587,9 @@
           <div class="muted">${esc(u ? U.maskPhone(u.phone) : 'No phone')}</div><div class="verified">${u ? '✔ ' + esc(u.role) + ' · ' + esc(u.status) : 'Share QR without registration'}</div></div></div>
         ${u ? `<div class="fare-line" style="margin-top:14px"><span>Preferred rate</span><b>${U.rate(u.preferredRate || 12)}/km</b></div><div class="fare-line"><span>UPI</span><b>${esc(u.upiId || '—')}</b></div>` : ''}
       </section><section class="card"><h3 style="margin-bottom:10px">Driver KYC</h3>
-        ${drv ? `<div class="fare-line"><span>Status</span><b>${esc(drv.status)}</b></div><div class="fare-line"><span>Vehicle</span><b>${esc(drv.vehicleNo)}</b></div><div class="fare-line"><span>License</span><b>${esc(drv.licenseNo)}</b></div>` : '<p class="muted">Not registered as a driver.</p>'}
+        ${drv ? `<div class="fare-line"><span>Status</span><b>${esc(drv.status)}</b></div><div class="fare-line"><span>Vehicle</span><b>${esc(drv.vehicleNo)}</b></div><div class="fare-line"><span>License</span><b>${esc(drv.licenseNo)}</b></div>
+          <div class="admin-docs">${[['License', drv.licenseUrl], ['ID proof', drv.idUrl], ['Vehicle', drv.vehicleUrl], ['Photo', drv.photoUrl]].map(([label, url]) => url
+            ? `<a class="doc-thumb sm" href="${esc(url)}" target="_blank" rel="noopener"><img src="${driveThumb(url)}" alt="${label}" loading="lazy" /><span>${label}</span></a>` : '').join('')}</div>` : '<p class="muted">Not registered as a driver.</p>'}
         <a class="btn btn-ghost btn-block" href="#/auth" style="margin-top:12px">Manage driver account</a>
       </section></div>
       ${driverQr ? `<section class="card" style="margin-top:14px"><h3 style="margin-bottom:8px">Your driver QR</h3><p class="muted" style="font-size:13px">Passengers scan this to see your approved details and preferred rate.</p>

@@ -53,6 +53,7 @@
     registerDriver: (p) => call('registerDriver', p),
     adminListDrivers: () => call('adminListDrivers'),
     listDrivers: () => call('listDrivers'),
+    getPublicDriver: (driverId) => call('getPublicDriver', null, { driverId }),
     adminApprove: (id, approve, note) => call('adminApprove', { id, approve, note }),
     adminNotify: (p) => call('adminNotify', p),
     adminStats: () => call('adminStats'),

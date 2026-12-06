@@ -657,3 +657,12 @@ body { overflow-y: auto !important; }
 .btn-loading .spinner { width: 16px; height: 16px; border-radius: 50%; border: 2px solid rgba(255,255,255,.45); border-top-color: #fff; animation: spin .7s linear infinite; display: inline-block; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .btn-loading:disabled { opacity: 1; }
+
+/* document previews */
+.doc-thumb { display: inline-block; }
+.doc-thumb a { display: inline-block; text-align: center; color: var(--brand); font-size: 12px; font-weight: 700; text-decoration: none; }
+.doc-thumb img { width: 120px; height: 84px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); display: block; margin: 0 auto 4px; }
+.doc-thumb.sm img { width: 84px; height: 60px; }
+.doc-thumb.sm span { font-size: 11px; }
+.doc-thumb.empty { opacity: .6; }
+.admin-docs { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
