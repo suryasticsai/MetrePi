@@ -205,7 +205,7 @@ function registerWithOtp(payload) {
   var pin = String(payload.pin || '').trim();
   var pinConfirm = String(payload.pinConfirm || payload.pin2 || payload.confirmPin || '').trim();
   if (!name) throw new Error('Name is required');
-  if (phone.length !== 10) throw new Error('Enter a valid 10-digit phone number');
+  if (phone && phone.length !== 10) throw new Error('Enter a valid 10-digit phone number');
   if (!isEmail(email)) throw new Error('Enter a valid email');
   if (!/^\d{4}$/.test(pin)) throw new Error('PIN must be 4 digits');
   if (pin !== pinConfirm) throw new Error('PINs do not match');

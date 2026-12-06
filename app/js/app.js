@@ -75,7 +75,7 @@
     const path = ((i < 0 ? raw : raw.slice(0, i)).replace(/^\/+/, '') || 'home');
     return { path, q: new URLSearchParams(i < 0 ? '' : raw.slice(i + 1)) };
   }
-  const pages = { home: renderHome, map: renderMap, scan: renderScan, requests: renderRequests, ride: renderRide, auth: renderAuth, admin: renderAdmin, profile: renderProfile, settings: renderSettings, invite: renderInvite, driver: renderDriver, about: renderAbout, register: renderRegister };
+  const pages = { home: renderHome, map: renderMap, scan: renderScan, requests: renderRequests, ride: renderRide, auth: renderAuth, admin: renderAdmin, profile: renderProfile, settings: renderSettings, invite: renderInvite, driver: renderDriver, about: renderAbout, register: renderRegister, verify: renderVerify, welcome: renderWelcome };
   async function go() {
     startProgress();
     applyTheme();
@@ -374,7 +374,7 @@
 
   async function renderAuth() {
     const u = S.user;
-    const LOGO = '<img class="logo-circle" src="metrepi-logo.png" alt="MetrePi logo" />';
+    const LOGO = '<img class="auth-logo" src="metrepi-logo.png" alt="MetrePi logo" />';
     if (u) {
       let drv = null;
       if (API.configured()) { try { drv = (await API.me()).driver; } catch (e) {} }
@@ -392,14 +392,19 @@
         </div></div>`;
     }
     return `${setupBanner()}
-      <section class="card glass auth-card">${LOGO}<h1>Welcome back</h1><p class="muted">Login with email or phone. OTP is emailed. No SMS.</p>
-        <div class="field"><label>Number</label><input class="input" id="loginNumber" inputmode="numeric" placeholder="10-digit mobile" /></div>
-        <div class="field"><label>PIN</label><input class="input" id="loginPin" type="password" inputmode="numeric" maxlength="4" placeholder="4-digit PIN" /></div>
-        <button class="btn btn-primary btn-block" data-act="login-pin">Login</button>
-        <button class="btn btn-ghost btn-block" data-act="login-otp-start" style="margin-top:8px">Login with OTP</button>
-        <div class="field" style="margin-top:12px"><label>OTP sent to your mail</label><input class="input" id="loginOtpCode" inputmode="numeric" maxlength="6" placeholder="6-digit OTP" /></div>
-        <button class="btn btn-ghost btn-block" data-act="login-otp-verify">Verify OTP & login</button>
-        <div class="auth-switch"><span>New to MetrePi?</span> <a class="link" href="#/register">Signup</a></div>
+      <section class="card glass auth-card auth-simple">
+        ${LOGO}
+        <div class="auth-title-row"><h1>Login Account</h1><i data-lucide="circle-user"></i></div>
+        <p class="muted">Hello, welcome back to our account!</p>
+        <div class="seg auth-tabs" id="loginTabs"><button class="on" data-login-mode="email">Email</button><button data-login-mode="phone">Phone Number</button></div>
+        <div class="field"><label id="loginLabel">Email Address</label><input class="input" id="loginNumber" placeholder="Enter Email Address" /></div>
+        <div class="field"><label>PIN</label><input class="input" id="loginPin" type="password" inputmode="numeric" maxlength="4" placeholder="Enter PIN" /></div>
+        <a class="forgot" href="#/verify">Forgot PIN?</a>
+        <button class="btn btn-primary btn-block auth-btn" data-act="login-pin">LOGIN</button>
+        <div class="divider">Or login with</div>
+        <button class="btn btn-ghost btn-block" data-act="nav" data-to="#/verify"><i data-lucide="mail"></i> Login with OTP</button>
+        <div class="divider thin"></div>
+        <div class="auth-switch center"><span>Not registered yet?</span><a class="link" href="#/register">Create Account</a></div>
       </section>`;
   }
 
@@ -431,23 +436,67 @@
   }
 
   async function renderRegister() {
-    const u = S.user;
-    const LOGO = '<img class="logo-circle" src="metrepi-logo.png" alt="MetrePi logo" />';
+    const LOGO = '<img class="auth-logo" src="metrepi-logo.png" alt="MetrePi logo" />';
     return `${setupBanner()}
-      <section class="card glass auth-card">${LOGO}<h1>Create account</h1><p class="muted">Name, phone, email, 4-digit PIN + OTP to mail.</p>
-        <div class="field"><label>Name</label><input class="input" id="regName" placeholder="Your name" /></div>
-        <div class="field"><label>Phone number</label><input class="input" id="regPhone" inputmode="numeric" placeholder="10-digit mobile" /></div>
-        <div class="field"><label>Email</label><input class="input" id="regEmail" type="email" placeholder="you@example.com" /></div>
+      <section class="card glass auth-card auth-simple">
+        ${LOGO}
+        <h1>Create Account</h1><p class="muted">Join the MetrePi family today!</p>
+        <div class="field"><label>Full Name</label><input class="input" id="regName" placeholder="Enter Full Name" /></div>
+        <div class="field"><label>Email Address</label><input class="input" id="regEmail" type="email" placeholder="Enter Email Address" /></div>
+        <div class="field"><label>Phone number <span class="muted">(optional)</span></label><div class="phone-wrap"><select class="country"><option>🇮🇳 +91</option><option>+1</option><option>+44</option></select><input class="input" id="regPhone" inputmode="numeric" placeholder="Phone number" /></div></div>
         <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
-          <div class="field"><label>Set 4-digit PIN</label><input class="input" id="regPin" type="password" inputmode="numeric" maxlength="4" placeholder="••••" /></div>
-          <div class="field"><label>Confirm 4-digit PIN</label><input class="input" id="regPin2" type="password" inputmode="numeric" maxlength="4" placeholder="••••" /></div>
+          <div class="field"><label>Create PIN</label><input class="input" id="regPin" type="password" inputmode="numeric" maxlength="4" placeholder="Create PIN" /></div>
+          <div class="field"><label>Confirm PIN</label><input class="input" id="regPin2" type="password" inputmode="numeric" maxlength="4" placeholder="Confirm PIN" /></div>
         </div>
-        <button class="btn btn-ghost btn-block" data-act="send-signup-otp">Send OTP to mail</button>
-        <div class="field" style="margin-top:12px"><label>OTP sent to your mail</label><input class="input" id="regOtp" inputmode="numeric" maxlength="6" placeholder="6-digit OTP" /></div>
-        <button class="btn btn-primary btn-block" data-act="signup">Signup</button>
-        <p class="muted" style="font-size:12px;margin-top:8px">OTP is emailed, not sent by SMS.</p>
-        <div class="auth-switch"><span>Already have an account?</span> <a class="link" href="#/auth">Login</a></div>
+        <button class="btn btn-ghost btn-block" data-act="send-signup-otp">SEND OTP</button>
+        <label style="margin-top:14px;font-size:12px;color:var(--muted);text-transform:uppercase">Enter Email Verification OTP</label>
+        ${otpBoxes('regOtp')}
+        <div class="otp-resend">Resend OTP in <span id="regOtpResend" data-deadline="${Date.now() + 119000}">01:59</span></div>
+        <button class="btn btn-primary btn-block auth-btn" data-act="signup">REGISTER</button>
+        <div class="auth-switch center"><span>Already registered?</span><a class="link" href="#/auth">Login</a></div>
       </section>`;
+  }
+
+  function combineOtp(prefix) {
+    let out = '';
+    for (let i = 0; i < 6; i++) { const el = document.getElementById(prefix + i); if (el) out += el.value; }
+    const hidden = document.getElementById(prefix); if (hidden) hidden.value = out;
+    return out;
+  }
+  function otpBoxes(prefix) {
+    return `<div class="otp-grid">${[0,1,2,3,4,5].map((i) => `<input class="otp-box" id="${prefix}${i}" inputmode="numeric" maxlength="1" aria-label="OTP digit ${i + 1}" />`).join('')}</div><input type="hidden" id="${prefix}" />`;
+  }
+
+  async function renderVerify() {
+    const LOGO = '<img class="auth-logo" src="metrepi-logo.png" alt="MetrePi logo" />';
+    return `${setupBanner()}
+      <section class="card glass auth-card auth-simple">
+        ${LOGO}
+        <h1>Verify Your Account</h1><p class="muted">We'll send you a secure OTP.</p>
+        <div class="seg auth-tabs" id="verifyTabs"><button class="on" data-verify-mode="email">Email</button><button data-verify-mode="phone">Phone Number</button></div>
+        <div class="field"><label>Registered Email / Number</label><div class="phone-wrap"><select class="country"><option>🇮🇳 +91</option><option>+1</option><option>+44</option></select><input class="input" id="verifyTarget" placeholder="Enter Registered Email / Number" /></div></div>
+        <button class="btn btn-ghost btn-block" data-act="send-verify-otp">SEND OTP</button>
+        <label style="margin-top:14px;font-size:12px;color:var(--muted);text-transform:uppercase">Enter Verification OTP</label>
+        ${otpBoxes('verifyOtp')}
+        <div class="otp-resend">Resend OTP in <span id="verifyOtpResend" data-deadline="${Date.now() + 119000}">01:59</span></div>
+        <button class="btn btn-primary btn-block auth-btn" data-act="verify-login">VERIFY & LOGIN</button>
+        <div class="auth-switch center"><a class="link" href="#/auth">Back to Login</a></div>
+      </section>`;
+  }
+
+  async function renderWelcome() {
+    const name = (S.user && S.user.name) || 'Friend';
+    return `<section class="card glass auth-card welcome-card">
+      <img class="welcome-logo" src="metrepi-logo.png" alt="MetrePi" />
+      <h1>WELCOME ABOARD!</h1><h2>Hello, ${esc(name)}!</h2>
+      <p>Welcome to the MetrePi Family!</p>
+      <p class="muted">Your account is successfully registered. We're happy to have you as part of our journey, let's transform city commission-less.</p>
+      <p>Let's make every ride fair, transparent and trustworthy.</p>
+      <div class="divider thin"></div>
+      <h3>Happy & Safe Journeys!</h3><p>Warm Wishes, Team MetrePi</p>
+      <blockquote>One commitment for your ride. Let's put on meter for every ride.</blockquote>
+      <a class="btn btn-primary btn-block" href="#/home"><img class="footer-logo" src="metrepi-logo.png" alt="" /> MetrePi</a>
+    </section>`;
   }
 
   async function renderAdmin() {
@@ -574,6 +623,10 @@
     if (to) to.addEventListener('input', () => { S.target = 'drop'; searchPlaces(to.value, 'drop', '#suggestionsTo'); });
     // pressing Enter / leaving a From/To field runs the search
     [from, to].forEach((el) => { if (el) { el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doSearchOnce(); } }); el.addEventListener('change', () => doSearchOnce()); } });
+    // OTP six-box auto-advance
+    document.querySelectorAll('.otp-box').forEach((box) => { box.addEventListener('input', () => { box.value = box.value.replace(/\D/g,'').slice(0,1); if (box.value) { const next = box.nextElementSibling; if (next && next.classList.contains('otp-box')) next.focus(); } }); box.addEventListener('keydown', (e) => { if (e.key === 'Backspace' && !box.value) { const prev = box.previousElementSibling; if (prev && prev.classList.contains('otp-box')) prev.focus(); } }); });
+    document.querySelectorAll('[data-login-mode]').forEach((b) => b.addEventListener('click', () => { document.querySelectorAll('[data-login-mode]').forEach((x) => x.classList.toggle('on', x === b)); const inp = $('#loginNumber'); if (inp) inp.placeholder = b.dataset.loginMode === 'phone' ? 'Enter Phone Number' : 'Enter Email Address'; const lab = $('#loginLabel'); if (lab) lab.textContent = b.dataset.loginMode === 'phone' ? 'Phone Number' : 'Email Address'; }));
+    document.querySelectorAll('[data-verify-mode]').forEach((b) => b.addEventListener('click', () => { document.querySelectorAll('[data-verify-mode]').forEach((x) => x.classList.toggle('on', x === b)); }));
   }
   let stateAutoScan = false;
 
@@ -895,18 +948,29 @@
         else { r = await API.verifyOtp('', code, { phone: login }); }
         API.setToken(r.token); API.setUser(r.user); S.user = r.user; localStorage.setItem('mp2.login', login); toast('Logged in'); go();
       }
+      else if (act === 'send-verify-otp') {
+        const target = $('#verifyTarget').value.trim();
+        if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(target)) await API.sendOtpEmail(target, 'login'); else await API.sendOtpLogin(target);
+        toast('OTP sent'); const el = $('#verifyOtpResend'); if (el) el.dataset.deadline = String(Date.now() + 119000);
+      }
+      else if (act === 'verify-login') {
+        const target = $('#verifyTarget').value.trim(), code = combineOtp('verifyOtp');
+        let r; if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(target)) r = await API.verifyOtp(target, code); else r = await API.verifyOtp('', code, { phone: target });
+        API.setToken(r.token); API.setUser(r.user); S.user = r.user; toast('Logged in'); nav('home');
+      }
       else if (act === 'send-signup-otp') {
-        const name = $('#regName').value.trim(), phone = $('#regPhone').value.trim(), email = $('#regEmail').value.trim();
+        const name = $('#regName').value.trim(), phone = ($('#regPhone') ? $('#regPhone').value.trim() : '').replace(/\D/g,'').slice(-10), email = $('#regEmail').value.trim();
         const pin = $('#regPin').value.trim(), pin2 = $('#regPin2').value.trim();
         if (pin !== pin2) { toast('PINs do not match'); return; }
         if (!/^\d{4}$/.test(pin)) { toast('PIN must be 4 digits'); return; }
         const r = await API.sendOtpSignup({ name, phone, email }); localStorage.setItem('mp2.email', email); toast('OTP sent to your mail');
       }
       else if (act === 'signup') {
-        const name = $('#regName').value.trim(), phone = $('#regPhone').value.trim(), email = $('#regEmail').value.trim();
-        const pin = $('#regPin').value.trim(), pinConfirm = $('#regPin2').value.trim(), code = $('#regOtp').value.trim();
+        const name = $('#regName').value.trim(), phoneRaw = $('#regPhone') ? $('#regPhone').value.trim() : '', email = $('#regEmail').value.trim();
+        const phone = phoneRaw.replace(/\D/g,'').slice(-10);
+        const pin = $('#regPin').value.trim(), pinConfirm = $('#regPin2').value.trim(), code = combineOtp('regOtp');
         const r = await API.registerWithOtp({ name, phone, email, pin, pinConfirm, code });
-        API.setToken(r.token); API.setUser(r.user); S.user = r.user; localStorage.setItem('mp2.email', email); localStorage.setItem('mp2.phone', phone); toast('Account created · verified'); go();
+        API.setToken(r.token); API.setUser(r.user); S.user = r.user; localStorage.setItem('mp2.email', email); localStorage.setItem('mp2.phone', phone); toast('Account created · verified'); nav('welcome');
       }
       else if (act === 'logout') { API.logout(); S.user = null; toast('Signed out'); go(); }
       else if (act === 'save-user') { const u = await API.registerUser({ name: $('#userName').value.trim(), upiId: $('#userUpi').value.trim() }); API.setUser(u); S.user = u; toast('Profile saved'); go(); }

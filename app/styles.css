@@ -582,3 +582,23 @@ body { overflow-y: auto !important; }
 [data-theme="dark"] option { background: var(--card); color: var(--ink); }
 [data-theme="dark"] .menu-btn { color: var(--ink); }
 [data-theme="dark"] .pill { background: var(--brand-soft); color: var(--brand); }
+
+/* remade auth screens */
+.auth-simple { max-width:430px; margin-left:auto; margin-right:auto; text-align:center; }
+.auth-logo { width:96px; height:96px; border-radius:50%; object-fit:cover; margin-bottom:14px; }
+.auth-title-row { display:flex; align-items:center; justify-content:center; gap:10px; }
+.auth-tabs { width:100%; margin:14px 0; }
+.forgot { display:block; text-align:right; font-size:13px; color:var(--brand); margin:-4px 0 14px; }
+.divider { display:flex; align-items:center; gap:10px; color:var(--muted); font-size:13px; margin:16px 0; }
+.divider::before, .divider::after { content:""; flex:1; height:1px; background:var(--line); }
+.divider.thin { margin:18px 0; }
+.auth-btn { margin-top:8px; }
+.phone-wrap { display:grid; grid-template-columns:auto 1fr; gap:8px; }
+.country { border-radius:13px; border:1px solid var(--line); background:var(--card); color:var(--ink); padding:0 10px; }
+.center { justify-content:center; text-align:center; }
+.otp-grid { display:grid; grid-template-columns:repeat(6,1fr); gap:8px; margin-top:10px; }
+.otp-box { width:100%; height:52px; text-align:center; font-size:22px; font-weight:800; border-radius:12px; border:1px solid var(--line); background:var(--bg); color:var(--ink); }
+.otp-resend { text-align:center; font-size:13px; color:var(--muted); margin:10px 0; }
+.welcome-card h1 { color:var(--brand); }
+.welcome-card blockquote { border-left:3px solid var(--brand); padding-left:12px; color:var(--muted); }
+.welcome-logo { width:110px; height:110px; border-radius:50%; object-fit:cover; }
