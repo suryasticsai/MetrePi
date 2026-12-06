@@ -51,7 +51,6 @@
       <div class="menu-row"><span>Spent</span><b>—</b></div>
       <div class="menu-row"><span>Income</span><b>—</b></div>
       <label class="menu-row"><span>Dark / light</span><label class="switch"><input type="checkbox" data-act="toggle-dark" ${dark ? 'checked' : ''}><span></span></label></label>
-      <a class="menu-btn" href="#/profile">Preferences & settings</a>
       <button class="menu-btn" data-act="signout">Sign out</button>`;
   }
   function updateConnChip() {
@@ -113,9 +112,11 @@
   const nav = (p) => { location.hash = '#/' + p; if (parseRoute().path === p) go(); };
   function tickCountdowns() {
     $$('[data-deadline]').forEach((el) => {
-      const left = Math.ceil((Number(el.dataset.deadline) - Date.now()) / 1000);
-      el.textContent = U.fmtTime(left);
-      if (left <= 0) el.textContent = '00:00';
+      const deadline = Number(el.dataset.deadline) || 0;
+      if (!deadline) return;
+      const left = Math.ceil((deadline - Date.now()) / 1000);
+      el.textContent = left > 0 ? U.fmtTime(left) : '';
+      if (left <= 0) { const row = el.closest('.otp-resend'); if (row) row.innerHTML = '<a class="link" href="#" data-act="restart-countdown">Resend OTP</a>'; }
     });
   }
 
@@ -454,12 +455,18 @@
         <button class="btn btn-ghost btn-block" data-act="send-signup-otp">SEND OTP</button>
         <label style="margin-top:14px;font-size:12px;color:var(--muted);text-transform:uppercase">Enter Email Verification OTP</label>
         ${otpBoxes('regOtp')}
-        <div class="otp-resend">Resend OTP in <span id="regOtpResend" data-deadline="${Date.now() + 119000}">01:59</span></div>
+        <div class="otp-resend" id="regOtpResendRow" hidden>Resend OTP in <span id="regOtpResend" data-deadline="">01:59</span></div>
         <button class="btn btn-primary btn-block auth-btn" data-act="signup">REGISTER</button>
         <div class="auth-switch center"><span>Already registered?</span><a class="link" href="#/auth">Login</a></div>
       </section>`;
   }
 
+  function startOtpCountdown(id) {
+    const el = document.getElementById(id);
+    if (el) el.dataset.deadline = String(Date.now() + 119000);
+    const row = id === 'regOtpResend' ? document.getElementById('regOtpResendRow') : document.getElementById('verifyOtpResendRow');
+    if (row) row.hidden = false;
+  }
   function combineOtp(prefix) {
     let out = '';
     for (let i = 0; i < 6; i++) { const el = document.getElementById(prefix + i); if (el) out += el.value; }
@@ -481,7 +488,7 @@
         <button class="btn btn-ghost btn-block" data-act="send-verify-otp">SEND OTP</button>
         <label style="margin-top:14px;font-size:12px;color:var(--muted);text-transform:uppercase">Enter Verification OTP</label>
         ${otpBoxes('verifyOtp')}
-        <div class="otp-resend">Resend OTP in <span id="verifyOtpResend" data-deadline="${Date.now() + 119000}">01:59</span></div>
+        <div class="otp-resend" id="verifyOtpResendRow" hidden>Resend OTP in <span id="verifyOtpResend" data-deadline="">01:59</span></div>
         <button class="btn btn-primary btn-block auth-btn" data-act="verify-login">VERIFY & LOGIN</button>
         <div class="auth-switch center"><a class="link" href="#/auth">Back to Login</a></div>
       </section>`;
@@ -979,7 +986,7 @@
       else if (act === 'send-verify-otp') {
         const target = $('#verifyTarget').value.trim();
         if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(target)) await API.sendOtpEmail(target, 'login'); else await API.sendOtpLogin(target);
-        toast('OTP sent'); const el = $('#verifyOtpResend'); if (el) el.dataset.deadline = String(Date.now() + 119000);
+        toast('OTP sent'); startOtpCountdown('verifyOtpResend');
       }
       else if (act === 'verify-login') {
         const target = $('#verifyTarget').value.trim(), code = combineOtp('verifyOtp');
@@ -991,7 +998,7 @@
         const pin = $('#regPin').value.trim(), pin2 = $('#regPin2').value.trim();
         if (pin !== pin2) { toast('PINs do not match'); return; }
         if (!/^\d{4}$/.test(pin)) { toast('PIN must be 4 digits'); return; }
-        const r = await API.sendOtpSignup({ name, phone, email }); localStorage.setItem('mp2.email', email); toast('OTP sent to your mail'); pushNotification('OTP sent', 'Check your registered email for the code.');
+        const r = await API.sendOtpSignup({ name, phone, email }); localStorage.setItem('mp2.email', email); toast('OTP sent to your mail'); pushNotification('OTP sent', 'Check your registered email for the code.'); startOtpCountdown('regOtpResend');
       }
       else if (act === 'signup') {
         const name = $('#regName').value.trim(), phoneRaw = $('#regPhone') ? $('#regPhone').value.trim() : '', email = $('#regEmail').value.trim();
