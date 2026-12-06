@@ -232,7 +232,6 @@
             <input class="input" id="fromSearch" placeholder="From…" value="${d.pick ? esc(d.pick.name) : ''}" aria-label="From" />
             <input class="input" id="toSearch" placeholder="To…" value="${d.drop ? esc(d.drop.name) : ''}" aria-label="To" />
           </div>
-          <div class="map-overlay"><span class="chip" id="pickChip">📍 ${d.pick ? esc(d.pick.name).slice(0, 24) : 'pickup not set'}</span><span class="chip" id="dropChip">🏁 ${d.drop ? esc(d.drop.name).slice(0, 24) : 'drop not set'}</span><span class="chip" id="nearbyChip">🛺 checking drivers…</span></div>
         </div>
         <div class="grid" style="grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px">
           <button class="btn btn-ghost" data-act="recenter">Recenter</button>
@@ -706,7 +705,7 @@
       if (j && j.display_name) name = j.display_name.split(',').slice(0, 3).join(',').trim();
     } catch (e) {}
     const pt = { lat, lng, name };
-    S[kind] = pt; savePlace(pt);
+    S[kind] = pt; S.roadKm = null; savePlace(pt);
     U.setDraft(kind === 'pick' ? { pick: pt } : { drop: pt });
     if (S.map) {
       if (S.markers[kind]) S.map.removeLayer(S.markers[kind]);
@@ -718,6 +717,7 @@
     if (chip) chip.textContent = (kind === 'pick' ? '📍 Pickup: ' : '🏁 Drop: ') + name.slice(0, 24);
     if (label) label.textContent = name;
     updateMeter();
+    if (S.pick && S.drop) { S.roadKm = await roadKmAsync(S.pick, S.drop); updateMeter(); }
   }
   function routeKm(a, b) {
     if (!a || !b) return 0;
@@ -736,18 +736,28 @@
     updateMeter();
   }
   function calculateFair() {
-    const km = routeKm(S.pick, S.drop);
+    const km = (S.roadKm != null && S.pick && S.drop) ? S.roadKm : routeKm(S.pick, S.drop);
     if (S.pick && S.drop) { U.setDraft({ km }); S.draft = U.draft; }
     const dist = $('#distLabel'); if (dist) dist.textContent = (km || S.draft.km || 0).toFixed(1) + ' km';
     updateMeter();
     toast('Fair price calculated: ' + U.rate(S.draft.rate) + '/km · ' + U.money((km || S.draft.km || 0) * S.draft.rate));
+  }
+  async function roadKmAsync(a, b) {
+    if (!a || !b) return 0;
+    try {
+      const url = `https://router.project-osrm.org/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=false`;
+      const r = await fetch(url);
+      const j = await r.json();
+      if (j && j.routes && j.routes[0]) return +(j.routes[0].distance / 1000).toFixed(1);
+    } catch (e) {}
+    return routeKm(a, b);
   }
   function updateMeter() {
     if (!S.pick || !S.drop) return;
     const d = S.draft;
     const typed = Number(($('#rateInput') && $('#rateInput').value) || d.rate || 12);
     if (isFinite(typed) && typed > 0) { d.rate = Math.min(25, Math.max(8, +typed.toFixed(1))); }
-    const km = routeKm(S.pick, S.drop);
+    const km = (S.roadKm != null && S.pick && S.drop) ? S.roadKm : routeKm(S.pick, S.drop);
     U.setDraft({ km }); S.draft = U.draft;
     const slot = $('#meterSlot'); if (slot) slot.innerHTML = meterHTML(km, S.draft.rate);
     const dist = $('#distLabel'); if (dist) dist.textContent = km.toFixed(1) + ' km';
@@ -780,6 +790,7 @@
     if (!fromQ && !toQ) { toast('Enter From and/or To'); return; }
     if (fromQ) await searchOne(fromQ, 'pick');
     if (toQ) await searchOne(toQ, 'drop');
+    if (S.pick && S.drop) { S.roadKm = await roadKmAsync(S.pick, S.drop); updateMeter(); }
     if (S.map && S.pick && S.drop) S.map.fitBounds([[S.pick.lat,S.pick.lng],[S.drop.lat,S.drop.lng]], { padding: [60,60] });
     toast('Map updated');
   }
@@ -874,7 +885,7 @@
         setRateUI(r);
       }
       else if (act === 'calculate-fare') {
-        // recalc distance via Turf, then set a fair price if rate looks default
+        if (S.pick && S.drop) S.roadKm = await roadKmAsync(S.pick, S.drop);
         updateMeter(); calculateFair();
       }
       else if (act === 'mode') { U.setDraft({ mode: b.dataset.mode }); $$('[data-act="mode"]').forEach((x) => x.classList.toggle('on', x === b)); }
