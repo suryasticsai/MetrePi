@@ -127,6 +127,76 @@ function setupAll() {
   return { ok: true, tabs: Object.keys(TABS), folderId: getSetting('driveFolderId') };
 }
 
+
+/* ------------------------- Email (HTML) ------------------------- */
+var EMAIL_LOGO = 'https://suryasticsai.github.io/MetrePi/metrepi-logo.png';
+var EMAIL_BRAND = '#0f6b5c';
+
+function emailLayout_(heading, inner) {
+  return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>' +
+    '<body style="margin:0;padding:0;background:#f3f7f6;font-family:Segoe UI,Arial,Helvetica,sans-serif;color:#0f1a17">' +
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f7f6;padding:24px 12px"><tr><td align="center">' +
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:18px;overflow:hidden;box-shadow:0 8px 30px rgba(15,60,52,.08)">' +
+    '<tr><td bgcolor="#0f6b5c" style="background:#0f6b5c;padding:26px 24px;text-align:center">' +
+      '<img src="' + EMAIL_LOGO + '" width="64" height="64" alt="MetrePi" style="border-radius:50%;display:block;margin:0 auto 10px;border:3px solid rgba(255,255,255,.35)" />' +
+      '<div style="color:#ffffff;font-size:24px;font-weight:800;letter-spacing:-.5px">Metre<span style="color:#f5a524">Pi</span></div>' +
+      '<div style="color:#cfe6e0;font-size:12px;margin-top:4px">One commitment for your ride</div>' +
+    '</td></tr>' +
+    '<tr><td style="padding:28px 24px 8px"><h1 style="margin:0 0 14px;font-size:22px;color:#0f1a17;letter-spacing:-.4px">' + heading + '</h1>' + inner + '</td></tr>' +
+    '<tr><td style="padding:4px 24px 26px"><div style="border-top:1px solid #e2ebe8;padding-top:16px;text-align:center;color:#5f716c;font-size:12px;line-height:1.6">' +
+      '<b style="color:#0f6b5c">MetrePi</b> · Agree a per-km fare · Zero commission<br/>' +
+      '<a href="https://suryasticsai.github.io/MetrePi/app/" style="color:#148a76;text-decoration:none">Open MetrePi</a> · ' +
+      '<a href="https://github.com/suryasticsai/MetrePi" style="color:#148a76;text-decoration:none">GitHub</a> · Guntur, India' +
+    '</div></td></tr></table>' +
+    '<div style="max-width:560px;margin:14px auto 0;text-align:center;color:#8fa8a0;font-size:11px;line-height:1.6">' +
+      'You received this email because of activity on a MetrePi account linked to this address.<br/>' +
+      'MetrePi never holds your money. Pay drivers directly by cash or UPI.' +
+    '</div></td></tr></table></body></html>';
+}
+
+function sendMail_(to, subject, text, html) {
+  try {
+    MailApp.sendEmail({ to: to, subject: subject, body: text, htmlBody: html, name: 'MetrePi' });
+    return true;
+  } catch (e) {
+    try { GmailApp.sendEmail(to, subject, text, { htmlBody: html, name: 'MetrePi' }); return true; } catch (e2) { return false; }
+  }
+}
+
+function emailOtp_(email, code) {
+  var inner = '<p style="margin:0 0 14px;font-size:14px;color:#3d4d49">Use this one-time code to verify your account. It expires in <b>5 minutes</b>.</p>' +
+    '<div style="text-align:center;padding:18px 10px;background:#e6f4f1;border-radius:14px;font-size:38px;font-weight:900;letter-spacing:10px;color:#0f6b5c">' + code + '</div>' +
+    '<p style="margin:14px 0 0;font-size:13px;color:#5f716c">Did not request this? You can safely ignore this email: no change happens without the code.</p>';
+  sendMail_(email, 'MetrePi OTP · ' + code, 'Your MetrePi OTP is ' + code + '. It expires in 5 minutes.', emailLayout_('Verify your email', inner));
+}
+
+function emailWelcome_(email, name) {
+  var inner = '<p style="margin:0 0 12px;font-size:14px;color:#3d4d49">Hi <b>' + (name || 'there') + '</b>, welcome to the MetrePi family!</p>' +
+    '<p style="margin:0 0 12px;font-size:14px;color:#3d4d49">Your account is registered. You can now request a ride, agree a per-km fare and share a QR with a driver.</p>' +
+    '<div style="background:#fff4df;border-radius:12px;padding:12px 14px;font-size:13px;color:#7a5200">Tip: passengers can share a QR without registering. Drivers need registration and admin approval.</div>' +
+    '<p style="margin:14px 0 0;font-size:14px;color:#3d4d49">Happy & safe journeys,<br/><b>Team MetrePi</b></p>';
+  sendMail_(email, 'Welcome to MetrePi 🛺', 'Welcome to MetrePi! Your account is registered.', emailLayout_('Welcome aboard', inner));
+}
+
+function emailKycAdmin_(driver) {
+  var admins = (ADMIN_EMAILS || []).filter(function (a) { return a && isEmail(a); });
+  if (!admins.length) return;
+  var inner = '<p style="margin:0 0 12px;font-size:14px;color:#3d4d49">A driver submitted KYC documents and needs your approval.</p>' +
+    '<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;font-size:14px">' +
+    '<tr><td style="padding:8px 0;color:#5f716c">Name</td><td style="padding:8px 0;text-align:right"><b>' + (driver.name || '') + '</b></td></tr>' +
+    '<tr><td style="padding:8px 0;color:#5f716c">Vehicle</td><td style="padding:8px 0;text-align:right"><b>' + (driver.vehicleNo || '') + ' · ' + (driver.vehicleType || '') + '</b></td></tr>' +
+    '<tr><td style="padding:8px 0;color:#5f716c">Licence</td><td style="padding:8px 0;text-align:right"><b>' + (driver.licenseNo || '') + '</b></td></tr>' +
+    '</table>' +
+    '<p style="margin:14px 0 0;font-size:13px;color:#5f716c">Open the admin panel to review the uploaded documents and approve or reject.</p>';
+  admins.forEach(function (a) { sendMail_(a, 'MetrePi · driver KYC awaiting approval', 'Driver ' + driver.name + ' submitted KYC.', emailLayout_('New driver KYC', inner)); });
+}
+
+function emailAdminNotice_(to, title, body) {
+  var inner = '<p style="margin:0;font-size:14px;line-height:1.6;color:#3d4d49">' + body + '</p>' +
+    '<p style="margin:14px 0 0;font-size:12px;color:#8fa8a0">Sent by the MetrePi admin team.</p>';
+  sendMail_(to, title || 'MetrePi notice', body, emailLayout_(title || 'MetrePi notice', inner));
+}
+
 /* ------------------------- Drive ------------------------- */
 function getSetting(k) {
   var r = findRow('Settings', 'key', k);
@@ -188,11 +258,7 @@ function sendOtp(payload) {
   appendObj('EmailOTP', { email: email, phone: phone, purpose: purpose, code: code, expiresAt: now() + 5 * 60 * 1000, used: false, createdAt: now() });
   var subject = 'MetrePi OTP';
   var body = 'Your MetrePi one-time code is ' + code + '. It expires in 5 minutes.';
-  try {
-    MailApp.sendEmail(email, subject, body);
-  } catch (e) {
-    try { GmailApp.sendEmail(email, subject, body); } catch (e2) { /* OTP still stored; see devCode if exposed */ }
-  }
+  emailOtp_(email, code);
   var out = { email: email, sentViaEmail: true, note: 'OTP sent to your registered email.' };
   if (OTP_EXPOSE_CODE) { out.devCode = code; out.note = 'Demo: code returned here and emailed. Set OTP_EXPOSE_CODE=false in production.'; }
   return out;
@@ -216,6 +282,7 @@ function registerWithOtp(payload) {
     preferredRate: v.user.preferredRate || 12, upiId: v.user.upiId || '',
     pinHash: hashPin(pin, phone), updatedAt: now()
   });
+  try { emailWelcome_(email, name); } catch (e) {}
   return { token: v.token, user: user, driver: findRow('Drivers', 'userId', user.id) };
 }
 
@@ -298,11 +365,8 @@ function registerDriver(payload, params) {
   } else { appendObj('Drivers', d); }
   upsert('Users', 'email', (s.email || s.user.email || ''), { id: s.user.id, email: (s.email || s.user.email || ''), phone: payload.phone || s.user.phone || '', name: d.name, role: 'driver', status: 'PENDING', updatedAt: now() });
   appendObj('Events', { at: now(), kind: 'driver_kyc_submitted', phone: s.phone || '', rideId: '', data: JSON.stringify({ id: d.id, name: d.name }) });
-  // notify admin by email
-  try {
-    var admins = (ADMIN_EMAILS || []).concat(ADMIN_PHONES || []);
-    admins.forEach(function(a){ if (a && isEmail(a)) { try { MailApp.sendEmail(a, 'MetrePi driver KYC submitted', 'Driver ' + d.name + ' submitted KYC. Vehicle ' + d.vehicleNo + '. License ' + d.licenseNo + '. Approve in admin panel.'); } catch(e){} } });
-  } catch (e) {}
+  // notify admin by email (branded template)
+  try { emailKycAdmin_(d); } catch (e) {}
   return d;
 }
 
@@ -355,7 +419,7 @@ function adminNotify(payload, params) {
   if (target === 'all' || target === 'drivers') recipients = recipients.concat(readTab('Drivers').map(function(d){ return { email: d.email || '', name: d.name }; }));
   appendObj('Notifications', { id: uid('notif'), at: now(), target: target, title: title, body: body, from: sessionOf(params).email || 'admin', read: false });
   // email recipients with a real address
-  recipients.forEach(function(r){ if (r.email && isEmail(r.email)) { try { MailApp.sendEmail(r.email, title, body); } catch(e){} } });
+  recipients.forEach(function(r){ if (r.email && isEmail(r.email)) { try { emailAdminNotice_(r.email, title, body); } catch(e){} } });
   appendObj('Events', { at: now(), kind: 'admin_notification', phone: sessionOf(params).phone || '', rideId: '', data: JSON.stringify({ title: title, target: target }) });
   return { sent: recipients.length };
 }

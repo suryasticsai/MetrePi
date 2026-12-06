@@ -580,21 +580,63 @@
       rate: Number(drv.preferredRate || 12), approved: true
     }) : '';
     S.driverQrLink = driverQr;
+    const initials = esc(((u && u.name) || 'MP').split(' ').map((x) => x[0]).slice(0, 2).join('').toUpperCase());
+    const stats = StoreStats();
+    const badge = drv ? (drv.status === 'APPROVED' ? 'Verified driver' : drv.status === 'PENDING' ? 'Driver pending' : 'Driver ' + drv.status) : (u ? 'Passenger' : 'Guest');
     return `${setupBanner()}
-      <div class="page-head"><div><h1>Profile</h1><p>${u ? 'Your account and driver status.' : 'Guest — QR sharing works without an account.'}</p></div><a class="btn btn-ghost" href="#/auth">Account</a></div>
-      <div class="two"><section class="card">
-        <div class="profile-head"><div class="big-av">${esc((u && u.name || 'MP').slice(0, 2).toUpperCase())}</div><div><h2 style="font-size:20px">${esc(u ? u.name : 'Guest user')}</h2>
-          <div class="muted">${esc(u ? U.maskPhone(u.phone) : 'No phone')}</div><div class="verified">${u ? '✔ ' + esc(u.role) + ' · ' + esc(u.status) : 'Share QR without registration'}</div></div></div>
-        ${u ? `<div class="fare-line" style="margin-top:14px"><span>Preferred rate</span><b>${U.rate(u.preferredRate || 12)}/km</b></div><div class="fare-line"><span>UPI</span><b>${esc(u.upiId || '—')}</b></div>` : ''}
-      </section><section class="card"><h3 style="margin-bottom:10px">Driver KYC</h3>
-        ${drv ? `<div class="fare-line"><span>Status</span><b>${esc(drv.status)}</b></div><div class="fare-line"><span>Vehicle</span><b>${esc(drv.vehicleNo)}</b></div><div class="fare-line"><span>License</span><b>${esc(drv.licenseNo)}</b></div>
-          <div class="admin-docs">${[['License', drv.licenseUrl], ['ID proof', drv.idUrl], ['Vehicle', drv.vehicleUrl], ['Photo', drv.photoUrl]].map(([label, url]) => url
-            ? `<a class="doc-thumb sm" href="${esc(url)}" target="_blank" rel="noopener"><img src="${driveThumb(url)}" alt="${label}" loading="lazy" /><span>${label}</span></a>` : '').join('')}</div>` : '<p class="muted">Not registered as a driver.</p>'}
-        <a class="btn btn-ghost btn-block" href="#/auth" style="margin-top:12px">Manage driver account</a>
-      </section></div>
+      <div class="profile-top"><span class="back-btn" data-act="nav" data-to="#/home">←</span><h1>Profile</h1></div>
+      <section class="card profile-card">
+        <div class="profile-avatar">${initials}</div>
+        <div class="profile-id">
+          <h2>${esc(u ? u.name : 'Guest user')}</h2>
+          <div class="muted">${esc(u ? (u.email || U.maskPhone(u.phone)) : 'No account')}</div>
+          <span class="pill ${drv && drv.status === 'APPROVED' ? '' : 'warn'}">${esc(badge)}</span>
+        </div>
+        <a class="icon-btn" href="#/auth" aria-label="Account"><i data-lucide="settings"></i></a>
+      </section>
+
+      ${drv ? `
+      <section class="card vehicle-card">
+        <div class="vehicle-img">${drv.vehicleUrl ? `<a href="${esc(drv.vehicleUrl)}" target="_blank" rel="noopener"><img src="${driveThumb(drv.vehicleUrl)}" alt="Vehicle photo" loading="lazy" /></a>` : '<div class="vehicle-placeholder">🛺</div>'}</div>
+        <div class="plate-chip">${esc(drv.vehicleNo || 'NO PLATE')}</div>
+        <div class="vehicle-meta">
+          <div><b>${esc(drv.vehicleType || 'Auto')}</b><span>Type</span></div>
+          <div><b>${esc(drv.vehicleModel || '—')}</b><span>Model</span></div>
+          <div><b>${esc(drv.mileage || '—')}</b><span>km/l</span></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="section-line"><h3>License</h3><span class="pill">${esc(drv.status)}</span></div>
+        <div class="fare-line"><span>Number</span><b>${esc(drv.licenseNo || '—')}</b></div>
+        ${drv.licenseUrl ? `<div class="doc-thumb wide"><a href="${esc(drv.licenseUrl)}" target="_blank" rel="noopener"><img src="${driveThumb(drv.licenseUrl)}" alt="Driving licence" loading="lazy" /><span>View licence</span></a></div>` : ''}
+        <div class="admin-docs">${[['ID proof', drv.idUrl], ['Photo', drv.photoUrl]].map(([label, url]) => url
+          ? `<a class="doc-thumb sm" href="${esc(url)}" target="_blank" rel="noopener"><img src="${driveThumb(url)}" alt="${label}" loading="lazy" /><span>${label}</span></a>` : '').join('')}</div>
+      </section>` : ''}
+
+      <section class="card">
+        <h3 style="margin-bottom:10px">Account</h3>
+        <div class="fare-line"><span>Preferred rate</span><b>${U.rate((u && u.preferredRate) || 12)}/km</b></div>
+        <div class="fare-line"><span>UPI</span><b>${esc((u && u.upiId) || '—')}</b></div>
+        <div class="fare-line"><span>Trips</span><b>${stats.count}</b></div>
+        <div class="fare-line"><span>Spent</span><b>${U.money(stats.totalSpent)}</b></div>
+        <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px;margin-top:12px">
+          <a class="btn btn-ghost" href="#/auth">Manage account</a>
+          <a class="btn btn-ghost" href="#/settings">Settings</a>
+        </div>
+      </section>
+
       ${driverQr ? `<section class="card" style="margin-top:14px"><h3 style="margin-bottom:8px">Your driver QR</h3><p class="muted" style="font-size:13px">Passengers scan this to see your approved details and preferred rate.</p>
         <div id="driverQr" class="qr-real" style="width:180px;height:180px;margin:12px auto"></div>
         ${shareHTML(driverQr)}</section>` : ''}`;
+  }
+
+  function StoreStats() {
+    try {
+      const rides = JSON.parse(localStorage.getItem('mp2.rides') || '[]');
+      const totalSpent = rides.reduce((a, r) => a + Number(r.fare || 0), 0);
+      return { count: rides.length, totalSpent };
+    } catch (e) { return { count: 0, totalSpent: 0 }; }
   }
 
   async function renderAbout() {
