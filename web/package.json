@@ -1,0 +1,35 @@
+{
+  "name": "metrepi",
+  "version": "0.1.0",
+  "description": "Per-kilometre fare negotiation app for auto-rickshaw commuters. Commission-free. Runs fully on GitHub Pages.",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.22.0",
+  "homepage": "https://suryasticsai.github.io/MetrePi/metrepi/",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "jsqr": "^1.4.0",
+    "leaflet": "^1.9.4",
+    "peerjs": "^1.5.4",
+    "qrcode": "^1.5.4",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@types/leaflet": "^1.9.14",
+    "@types/qrcode": "^1.5.5",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^5.1.0",
+    "typescript": "^5.9.3",
+    "vite": "^8.0.0",
+    "vitest": "latest"
+  }
+}

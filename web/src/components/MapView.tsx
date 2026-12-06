@@ -1,0 +1,134 @@
+import { useEffect, useRef } from 'react';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
+import { OSM_ATTRIBUTION, OSM_TILE_URL } from '../lib/constants';
+import type { LatLng } from '../lib/types';
+
+export interface MapMarker extends LatLng {
+  label?: string;
+  kind?: 'pickup' | 'drop' | 'driver' | 'track';
+}
+
+interface Props {
+  center: LatLng;
+  zoom?: number;
+  markers?: MapMarker[];
+  /** GeoJSON LineString coordinates [lng,lat][]. */
+  route?: number[][];
+  /** Live GPS trace to draw. */
+  track?: LatLng[];
+  /** Called when user clicks the map. */
+  onPick?: (p: LatLng) => void;
+  height?: number;
+  /** Follow (re-center on) first marker of kind 'driver'. */
+  followDriver?: boolean;
+  className?: string;
+}
+
+const KIND_COLOR: Record<string, string> = {
+  pickup: '#1a7f37',
+  drop: '#cf222e',
+  driver: '#0969da',
+  track: '#8250df',
+};
+
+export function MapView({
+  center,
+  zoom = 14,
+  markers = [],
+  route,
+  track,
+  onPick,
+  height = 260,
+  followDriver = false,
+  className,
+}: Props) {
+  const elRef = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<L.Map | null>(null);
+  const layersRef = useRef<L.LayerGroup | null>(null);
+
+  // init once
+  useEffect(() => {
+    if (!elRef.current || mapRef.current) return;
+    const map = L.map(elRef.current, { zoomControl: true, attributionControl: true }).setView(
+      [center.lat, center.lng],
+      zoom,
+    );
+    L.tileLayer(OSM_TILE_URL, { attribution: OSM_ATTRIBUTION, maxZoom: 19 }).addTo(map);
+    const group = L.layerGroup().addTo(map);
+    mapRef.current = map;
+    layersRef.current = group;
+    return () => {
+      map.remove();
+      mapRef.current = null;
+      layersRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // click handler
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !onPick) return;
+    const handler = (e: L.LeafletMouseEvent) => onPick({ lat: e.latlng.lat, lng: e.latlng.lng });
+    map.on('click', handler);
+    return () => {
+      map.off('click', handler);
+    };
+  }, [onPick]);
+
+  // re-center when center changes
+  useEffect(() => {
+    mapRef.current?.setView([center.lat, center.lng], mapRef.current.getZoom());
+  }, [center.lat, center.lng]);
+
+  // redraw layers
+  useEffect(() => {
+    const map = mapRef.current;
+    const group = layersRef.current;
+    if (!map || !group) return;
+    group.clearLayers();
+
+    for (const m of markers) {
+      const color = KIND_COLOR[m.kind ?? 'pickup'] ?? '#0969da';
+      const icon = L.divIcon({
+        className: 'map-marker',
+        html: `<span style="background:${color}"></span>`,
+        iconSize: [16, 16],
+        iconAnchor: [8, 8],
+      });
+      L.marker([m.lat, m.lng], { icon }).bindPopup(m.label ?? m.kind ?? '').addTo(group);
+    }
+
+    if (route && route.length > 1) {
+      const latlngs = route.map((c) => [c[1] ?? 0, c[0] ?? 0] as [number, number]);
+      L.polyline(latlngs, { color: '#0969da', weight: 4, opacity: 0.7 }).addTo(group);
+    }
+
+    if (track && track.length > 1) {
+      L.polyline(track.map((p) => [p.lat, p.lng] as [number, number]), {
+        color: '#8250df',
+        weight: 3,
+        opacity: 0.8,
+        dashArray: '4 4',
+      }).addTo(group);
+    }
+
+    // fit bounds to everything we have
+    const pts: [number, number][] = [];
+    for (const m of markers) pts.push([m.lat, m.lng]);
+    if (route) for (const c of route) pts.push([c[1] ?? 0, c[0] ?? 0]);
+    if (track) for (const p of track) pts.push([p.lat, p.lng]);
+
+    const driver = markers.find((m) => m.kind === 'driver');
+    if (followDriver && driver) {
+      map.setView([driver.lat, driver.lng], Math.max(map.getZoom(), 15));
+    } else if (pts.length > 1) {
+      map.fitBounds(L.latLngBounds(pts).pad(0.2));
+    } else if (pts.length === 1 && pts[0]) {
+      map.setView(pts[0], map.getZoom());
+    }
+  }, [markers, route, track, followDriver]);
+
+  return <div ref={elRef} className={`map ${className ?? ''}`} style={{ height }} />;
+}

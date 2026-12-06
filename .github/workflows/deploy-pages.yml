@@ -42,6 +42,30 @@ jobs:
             printf 'window.MP_BACKEND_URL = "";\n' > _site/app/config.js
           fi
 
+      # --- MetrePi serverless web app (added; does not affect original site) ---
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: '12'
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: Build MetrePi web app -> /metrepi
+        run: |
+          cd web
+          pnpm install --frozen-lockfile
+          pnpm test
+          pnpm build
+          cd ..
+          mkdir -p _site/metrepi
+          cp -a web/dist/. _site/metrepi/
+      # --- end MetrePi web app ---
+
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:

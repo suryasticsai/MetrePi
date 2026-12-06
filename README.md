@@ -15,6 +15,18 @@
 
 ---
 
+## 🚀 Live apps (GitHub Pages)
+
+- **Original app** → <https://suryasticsai.github.io/MetrePi/> and <https://suryasticsai.github.io/MetrePi/app/>
+  (no-build, optional Google Apps Script backend; see [`BACKEND_SETUP.md`](BACKEND_SETUP.md) / [`app/BACKEND_SETUP.md`](app/BACKEND_SETUP.md)).
+- **MetrePi web (new, fully serverless Vite/React app)** → <https://suryasticsai.github.io/MetrePi/metrepi/>
+  — source in [`web/`](web/). No backend, no keys; road distance via public OSRM + OpenStreetMap, realtime negotiation/tracking
+  via **PeerJS P2P**, exact README **state machine + fare formula**, single-use QR, UPI, SOS. Installable PWA.
+  See [`web/README.md`](web/README.md) for architecture + honest limits of static hosting.
+
+Both are produced by the single [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml)
+workflow on push to `main`. Original apps are untouched; the new app is **added** under `/metrepi`.
+
 ## Table of Contents
 
 - [Overview](#overview)
