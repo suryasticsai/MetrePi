@@ -129,7 +129,7 @@ function setupAll() {
 
 
 /* ------------------------- Email (HTML) ------------------------- */
-var EMAIL_LOGO = 'https://suryasticsai.github.io/MetrePi/metrepi-logo.png';
+var EMAIL_LOGO = 'https://raw.githubusercontent.com/suryasticsai/MetrePi/main/metrepi-logo.png';
 var EMAIL_BRAND = '#0f6b5c';
 
 function emailLayout_(heading, inner) {

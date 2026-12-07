@@ -717,3 +717,23 @@ body { overflow-y: auto !important; }
 .chat-input .input { flex: 1; }
 .bubble .when { font-size: 10px; opacity: .65; margin-top: 3px; }
 .bubble b { display: block; font-size: 11px; opacity: .8; }
+
+/* matte, minimal theme */
+:root { --shadow: 0 1px 2px rgba(15,60,52,.05); --shadow-lg: 0 6px 18px rgba(15,60,52,.08); }
+.card { box-shadow: none; border: 1px solid var(--line); border-radius: 16px; }
+.card:hover { transform: none; box-shadow: none; border-color: var(--line); }
+.btn { border-radius: 12px; box-shadow: none !important; }
+.btn-primary { background: var(--brand); animation: none; }
+.btn-primary:hover { filter: brightness(.96); }
+.btn-danger { background: var(--danger); }
+.hero { background: #0f4a41; box-shadow: none; }
+.hero::after { display: none; }
+.topbar, .tabbar { backdrop-filter: none; background: var(--card); }
+.pill, .chip { box-shadow: none; }
+.adj-btn { box-shadow: none; }
+.plate-chip { transform: none; box-shadow: none; }
+.share-av, .avatar, .profile-avatar { background: #f2e7cf; color: #6b4c00; }
+.meter { background: #eef3f1; }
+.meter-total { background: var(--brand); }
+.glass { background: var(--card); backdrop-filter: none; }
+.glass::before { display: none; }

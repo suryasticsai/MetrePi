@@ -480,6 +480,34 @@
       </section>`;
   }
 
+
+  const SUBMIT_LABELS = {
+    'login-pin': 'Signing in…', 'login-otp-start': 'Sending OTP…', 'login-otp-verify': 'Verifying…',
+    'send-signup-otp': 'Sending OTP…', 'signup': 'Creating account…', 'save-user': 'Saving…',
+    'admin-decision': 'Saving…', 'admin-notify': 'Sending notice…', 'create-ride': 'Creating request…',
+    'test-backend': 'Testing…', 'send-verify-otp': 'Sending OTP…', 'verify-login': 'Verifying…',
+    'send-chat': 'Sending…', 'save-appurl': 'Saving…', 'approve': 'Approving…', 'reject': 'Rejecting…',
+    'send-offer': 'Sending counter…'
+  };
+  let busyTimer = null;
+  function beginBusy(btn, label) {
+    if (!btn || btn.dataset.busy) return;
+    btn.dataset.busy = '1';
+    if (!btn.dataset.original) btn.dataset.original = btn.textContent.trim();
+    let pct = 12;
+    setBtnProgress(btn, label || 'Working…', pct);
+    clearInterval(busyTimer);
+    busyTimer = setInterval(() => { pct = Math.min(88, pct + 9); setBtnProgress(btn, label || 'Working…', pct); }, 380);
+  }
+  function endBusy(btn) {
+    if (!btn) return;
+    clearInterval(busyTimer); busyTimer = null;
+    btn.dataset.busy = '';
+    btn.disabled = false;
+    btn.classList.remove('btn-loading');
+    btn.style.removeProperty('--p');
+    if (btn.dataset.original) btn.textContent = btn.dataset.original;
+  }
   function setBtnProgress(btn, label, pct) {
     if (!btn) return;
     btn.disabled = true;
@@ -867,7 +895,11 @@
     if (!S.map) return;
     if (S.routeLine) { S.map.removeLayer(S.routeLine); S.routeLine = null; }
     if (S.pick && S.drop) {
-      S.routeLine = L.polyline([[S.pick.lat, S.pick.lng], [S.drop.lat, S.drop.lng]], { color: '#0f6b5c', weight: 5, dashArray: '2 10' }).addTo(S.map);
+      const road = S.roadGeo && S.roadGeo.length > 1;
+      S.routeLine = L.polyline(road ? S.roadGeo : [[S.pick.lat, S.pick.lng], [S.drop.lat, S.drop.lng]], {
+        color: '#0f6b5c', weight: 6, opacity: .9, lineCap: 'round',
+        dashArray: road ? null : '2 10'
+      }).addTo(S.map);
       S.map.fitBounds([[S.pick.lat, S.pick.lng], [S.drop.lat, S.drop.lng]], { padding: [60, 60] });
     }
   }
@@ -879,7 +911,7 @@
       if (j && j.display_name) name = j.display_name.split(',').slice(0, 3).join(',').trim();
     } catch (e) {}
     const pt = { lat, lng, name };
-    S[kind] = pt; S.roadKm = null; savePlace(pt);
+    S[kind] = pt; S.roadKm = null; S.roadGeo = null; savePlace(pt);
     U.setDraft(kind === 'pick' ? { pick: pt } : { drop: pt });
     if (S.map) {
       if (S.markers[kind]) S.map.removeLayer(S.markers[kind]);
@@ -891,7 +923,7 @@
     if (chip) chip.textContent = (kind === 'pick' ? '📍 Pickup: ' : '🏁 Drop: ') + name.slice(0, 24);
     if (label) label.textContent = name;
     updateMeter();
-    if (S.pick && S.drop) { S.roadKm = await roadKmAsync(S.pick, S.drop); updateMeter(); }
+    if (S.pick && S.drop) { S.roadKm = await roadKmAsync(S.pick, S.drop); updateMeter(); drawRoute(); }
   }
   function routeKm(a, b) {
     if (!a || !b) return 0;
@@ -929,11 +961,16 @@
   async function roadKmAsync(a, b) {
     if (!a || !b) return 0;
     try {
-      const url = `https://router.project-osrm.org/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=false`;
+      const url = `https://router.project-osrm.org/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=full&geometries=geojson`;
       const r = await fetch(url);
       const j = await r.json();
-      if (j && j.routes && j.routes[0]) return +(j.routes[0].distance / 1000).toFixed(1);
+      if (j && j.routes && j.routes[0]) {
+        const rt = j.routes[0];
+        if (rt.geometry && rt.geometry.coordinates) S.roadGeo = rt.geometry.coordinates.map(([lng, lat]) => [lat, lng]);
+        return +(rt.distance / 1000).toFixed(1);
+      }
     } catch (e) {}
+    S.roadGeo = null;
     return routeKm(a, b);
   }
   function updateMeter() {
@@ -974,7 +1011,7 @@
     if (!fromQ && !toQ) { toast('Enter From and/or To'); return; }
     if (fromQ) await searchOne(fromQ, 'pick');
     if (toQ) await searchOne(toQ, 'drop');
-    if (S.pick && S.drop) { S.roadKm = await roadKmAsync(S.pick, S.drop); updateMeter(); }
+    if (S.pick && S.drop) { S.roadKm = await roadKmAsync(S.pick, S.drop); updateMeter(); drawRoute(); }
     if (S.map && S.pick && S.drop) S.map.fitBounds([[S.pick.lat,S.pick.lng],[S.drop.lat,S.drop.lng]], { padding: [60,60] });
     toast('Map updated');
   }
@@ -1065,6 +1102,8 @@
     const b = e.target.closest('[data-act]');
     if (!b) return;
     const act = b.dataset.act, id = b.dataset.id || '';
+    const busyLabel = SUBMIT_LABELS[act];
+    if (busyLabel) beginBusy(b, busyLabel);
     try {
       if (act === 'target') { S.target = b.dataset.target; toast('Now tap the map to set ' + S.target); }
       else if (act === 'clear-points') { S.pick = S.drop = null; U.setDraft({ pick: null, drop: null, km: 0 }); go(); }
@@ -1230,7 +1269,7 @@
       else if (act === 'save-appurl') { API.setAppUrl($('#appUrl').value.trim()); toast('App URL saved'); go(); }
       else if (act === 'test-backend') { await checkBackend(); go(); toast(S.conn ? 'Backend connected ✅' : 'Backend not reachable'); }
       else if (act === 'toggle-dark') { localStorage.setItem('mp2.theme', b.checked ? 'dark' : 'light'); applyTheme(); }
-    } catch (err) { toast(err.message); }
+    } catch (err) { toast(err.message); } finally { if (busyLabel) endBusy(b); }
   });
 
   async function decide(id, kind) {
