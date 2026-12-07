@@ -20,9 +20,49 @@
   function setDraft(patch) { const d = Object.assign(draft(), patch); localStorage.setItem(KEY, JSON.stringify(d)); return d; }
 
   /* QR / share links carry all details in the URL so scanning works without a backend. */
+  const KEYMAP = {
+    kind: 'k', rideId: 'r', qrToken: 'q', from: 'f', to: 't', km: 'd', rate: 'p', etaMin: 'e',
+    fare: 'x', mode: 'm', passengerName: 'u', passengerPhone: 'ph', driverId: 'di', driverName: 'dn',
+    expiresAt: 'ex', createdAt: 'c', fromLat: 'fla', fromLng: 'flo', toLat: 'tla', toLng: 'tlo',
+    name: 'n', phone: 'pn', vehicleNo: 'vn', vehicleModel: 'vm', vehicleType: 'vt', licenseNo: 'ln',
+    idProofType: 'idt', idProofNo: 'idn', route: 'rt', mileage: 'ml', approved: 'ap', preferredRate: 'pr',
+    status: 'st', photoUrl: 'pu', licenseUrl: 'lu', idUrl: 'iu', vehicleUrl: 'vu'
+  };
+  const REV = Object.keys(KEYMAP).reduce((a, k) => { a[KEYMAP[k]] = k; return a; }, {});
+
+  function pack(data) {
+    const out = { v: 1 };
+    Object.keys(data || {}).forEach((k) => {
+      const v = data[k];
+      if (v === undefined || v === null || v === '') return;
+      out[KEYMAP[k] || k] = v;
+    });
+    return out;
+  }
+  function unpack(data) {
+    if (!data || typeof data !== 'object') return {};
+    const out = {};
+    Object.keys(data).forEach((k) => {
+      if (k === 'v') return;
+      out[REV[k] || k] = data[k];
+    });
+    return out;
+  }
+
   function makeLink(type, payload) {
     const base = window.MetrePiApi.getAppUrl();
-    return `${base}#/${type}?d=${b64url(payload)}`;
+    return `${base}#/${type}?d=${b64url(pack(payload))}`;
+  }
+
+  /* Accepts a full URL, a #/route?d=code fragment, a bare code, or raw JSON. */
+  function parseCode(text) {
+    const raw = String(text || '').trim();
+    if (!raw) return null;
+    let m = raw.match(/[#?]d=([^&\s]+)/);
+    if (m) return unpack(unb64url(m[1]));
+    const direct = unb64url(raw);
+    if (direct) return unpack(direct);
+    try { return JSON.parse(raw); } catch (e) { return null; }
   }
   function parseScanned(text) {
     let s = String(text || '').trim();
@@ -36,10 +76,14 @@
       const m = s.match(/[#?]d=([^&\s]+)/); if (m) d = m[1];
       const t = s.match(/[#/](\w+)\?/); if (t) type = t[1];
     }
-    const data = d ? unb64url(d) : null;
-    if (data) return { type, data };
-    try { return { type: 'raw', data: JSON.parse(s) }; } catch (e) { return { type: 'unknown', data: null, raw: s }; }
+    const decoded = d ? unb64url(d) : null;
+    if (decoded) return { type, data: unpack(decoded), code: d };
+    try { return { type: 'raw', data: JSON.parse(s) }; } catch (e) {
+      const bare = parseCode(s);
+      if (bare) return { type: 'invite', data: bare, code: s };
+      return { type: 'unknown', data: null, raw: s };
+    }
   }
 
-  window.MetrePiUtil = { b64url, unb64url, money, rate, fmtTime, eta, when, maskPhone, maskVehicle, draft, setDraft, makeLink, parseScanned };
+  window.MetrePiUtil = { b64url, unb64url, pack, unpack, parseCode, money, rate, fmtTime, eta, when, maskPhone, maskVehicle, draft, setDraft, makeLink, parseScanned };
 })();

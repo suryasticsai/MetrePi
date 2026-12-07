@@ -143,32 +143,63 @@
     const m = String(url || '').match(/[-\w]{25,}/);
     return m ? `https://drive.google.com/thumbnail?id=${m[0]}&sz=w400` : url;
   }
-  function detailHTML(p, opts) {
-    const o = opts || {};
-    const revealed = !!o.revealed;
-    const driver = p.driver || {};
-    return `
-      <div class="fare-line"><span>From</span><b>${esc(p.from)}</b></div>
-      <div class="fare-line"><span>To</span><b>${esc(p.to)}</b></div>
-      <div class="fare-line"><span>Distance</span><b>${Number(p.km || 0).toFixed(1)} km</b></div>
-      <div class="fare-line"><span>Time estimate</span><b>${U.eta(p.km)} min</b></div>
-      <div class="fare-line"><span>${o.driverView ? 'Your offer' : 'Preferred price'}</span><b>${U.rate(p.rate)}/km</b></div>
-      ${meterHTML(p.km, p.rate)}
-      ${o.driverCard ? `
-        <div class="driver" style="margin-top:12px"><div class="pic">🧔</div><div style="flex:1">
-          <div style="font-weight:800">${esc(driver.name || 'Driver')}</div>
-          <div class="muted" style="font-size:13px">${revealed ? esc(U.maskPhone(driver.phone)) + ' · ' + esc(U.maskVehicle(driver.vehicleNo)) : 'Details hidden until approved'}</div>
-        </div><span class="pill ${revealed ? '' : 'warn'}">${revealed ? 'Approved' : 'Pending approval'}</span></div>
-        ${revealed ? `<div class="kyc" style="margin-top:10px">
-          <div class="row"><div class="ico">🚘</div><div><div class="t">Vehicle · ${esc(driver.vehicleType || 'Auto')}</div><div class="s">${esc(driver.vehicleModel || '')} · ${esc(driver.vehicleNo || '')}</div></div></div>
-          ${driver.mileage ? `<div class="row"><div class="ico">⛽</div><div><div class="t">Mileage</div><div class="s">${esc(driver.mileage)} km/l</div></div></div>` : ''}
-          ${driver.vehicleUrl ? `<div class="doc-thumb"><a href="${esc(driver.vehicleUrl)}" target="_blank" rel="noopener"><img src="${driveThumb(driver.vehicleUrl)}" alt="Vehicle photo" loading="lazy" /><span>Vehicle photo</span></a></div>` : ''}
-          <div class="row"><div class="ico">🪪</div><div><div class="t">License</div><div class="s">${esc(driver.licenseNo)}</div></div></div>
-          <div class="row"><div class="ico">🪪</div><div><div class="t">ID proof</div><div class="s">${esc(driver.idProofType)} · ${esc(driver.idProofNo)}</div></div></div>
-          <div class="row"><div class="ico">🔁</div><div><div class="t">Regular route</div><div class="s">${esc(driver.route || 'Not shared')}</div></div></div>
-          ${driver.licenseUrl ? `<div class="doc-thumb"><a href="${esc(driver.licenseUrl)}" target="_blank" rel="noopener"><img src="${driveThumb(driver.licenseUrl)}" alt="Driving licence" loading="lazy" /><span>Driving licence</span></a></div>` : ''}
-          ${driver.idUrl ? `<div class="doc-thumb"><a href="${esc(driver.idUrl)}" target="_blank" rel="noopener"><img src="${driveThumb(driver.idUrl)}" alt="ID proof" loading="lazy" /><span>ID proof</span></a></div>` : ''}
-        </div>` : ''}` : ''}`;
+  const has = (v) => v !== undefined && v !== null && v !== '';
+  function mergeDefined(base, extra) {
+    const out = Object.assign({}, base || {});
+    Object.keys(extra || {}).forEach((k) => { const v = extra[k]; if (has(v)) out[k] = v; });
+    return out;
+  }
+  function initials(name) { return String(name || 'MP').trim().split(/\s+/).map((x) => x[0] || '').slice(0, 2).join('').toUpperCase(); }
+
+  function shareHeaderHTML(p, kind) {
+    const who = kind === 'driver' ? (p.name || (p.driver && p.driver.name) || 'Driver') : (p.passengerName || 'Passenger');
+    const sub = kind === 'driver'
+      ? [p.vehicleType, p.route].filter(has).join(' · ')
+      : [p.mode || 'Auto', has(p.km) ? Number(p.km).toFixed(1) + ' km' : ''].filter(has).join(' · ');
+    const rateV = kind === 'driver' ? (has(p.preferredRate) ? p.preferredRate : p.rate) : p.rate;
+    return `<div class="share-head">
+      <div class="share-av">${esc(initials(who))}</div>
+      <div style="flex:1;min-width:0"><h2>${esc(who)}</h2><div class="muted">${esc(sub || (kind === 'driver' ? 'Driver profile' : 'Ride request'))}</div></div>
+      ${has(rateV) ? `<span class="pill">${U.rate(rateV)}/km</span>` : ''}
+    </div>`;
+  }
+
+  function routeCardHTML(p) {
+    if (!has(p.from) && !has(p.to)) return '';
+    return `<div class="route-card">
+      <div class="route-row"><i class="dot start"></i><div><div class="route-k">Pickup</div><div class="route-v">${esc(p.from || 'Not set')}</div></div></div>
+      <div class="route-line"></div>
+      <div class="route-row"><i class="dot end"></i><div><div class="route-k">Drop</div><div class="route-v">${esc(p.to || 'Not set')}</div></div></div>
+    </div>`;
+  }
+
+  function statsChipsHTML(p) {
+    const km = has(p.km) ? Number(p.km) : null;
+    const rateV = has(p.rate) ? Number(p.rate) : (has(p.preferredRate) ? Number(p.preferredRate) : null);
+    const total = km != null && rateV != null ? km * rateV : null;
+    const items = [];
+    if (km != null) { items.push(['Distance', km.toFixed(1) + ' km']); items.push(['Time', U.eta(km) + ' min']); }
+    if (rateV != null) items.push(['Per km', U.rate(rateV)]);
+    if (total != null) items.push(['Total', U.money(total)]);
+    if (!items.length) return '';
+    return `<div class="stat-chips">${items.map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join('')}</div>`;
+  }
+
+  function driverDetailsHTML(p, revealed) {
+    if (!revealed) return '<p class="muted" style="font-size:13px;margin-top:10px">Driver details unlock after approval.</p>';
+    const rows = [];
+    if (has(p.phone)) rows.push(['Phone', U.maskPhone(p.phone)]);
+    if (has(p.vehicleNo)) rows.push(['Vehicle no.', p.vehicleNo]);
+    if (has(p.vehicleType)) rows.push(['Vehicle type', p.vehicleType]);
+    if (has(p.vehicleModel)) rows.push(['Model', p.vehicleModel]);
+    if (has(p.mileage)) rows.push(['Mileage', p.mileage + ' km/l']);
+    if (has(p.licenseNo)) rows.push(['Licence', p.licenseNo]);
+    if (has(p.idProofType) || has(p.idProofNo)) rows.push(['ID proof', [p.idProofType, p.idProofNo].filter(has).join(' · ')]);
+    if (has(p.route)) rows.push(['Regular route', p.route]);
+    if (!rows.length) return '';
+    return `<div style="margin-top:10px">${rows.map(([k, v]) => `<div class="fare-line"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('')}</div>
+      <div class="admin-docs">${[['Licence', p.licenseUrl], ['ID proof', p.idUrl], ['Vehicle', p.vehicleUrl], ['Photo', p.photoUrl]].map(([l, u]) => u
+        ? `<a class="doc-thumb sm" href="${esc(u)}" target="_blank" rel="noopener"><img src="${driveThumb(u)}" alt="${l}" loading="lazy" /><span>${l}</span></a>` : '').join('')}</div>`;
   }
 
   function tripDetailsHTML(r) {
@@ -320,43 +351,49 @@
   }
 
   async function renderInvite(q) {
-    let p = U.unb64url(q.get('d') || '') || {};
+    let p = U.unpack(U.unb64url(q.get('d') || '')) || {};
+    if (p.rideId || p.id) {
+      try {
+        const live = await API.getRide(p.rideId || p.id);
+        p = mergeDefined(p, live.ride || {});
+        if (live.driver) p.driver = live.driver;
+      } catch (e) {}
+    }
     S.qrPayload = p;
-    if (p.rideId || p.id) { try { const live = await API.getRide(p.rideId || p.id); p = Object.assign({}, p, live.ride, { driver: live.driver }); } catch (e) {} }
-    S.qrPayload = p;
+    const mine = !!(S.user && p.passengerPhone && String(p.passengerPhone) === String(S.user.phone));
+    const canDecide = isDriver() && !mine;
+    const status = p.status || 'PENDING';
     return `${setupBanner()}
-      <div class="page-head"><div><h1>Ride request</h1><p>${isDriver() ? 'Driver view' : 'Login as an approved driver to respond.'}</p></div>
-        <span class="pill ${isDriver() ? '' : 'warn'}">${isDriver() ? 'Driver approved' : 'View only'}</span></div>
-      <section class="card">
-        <div class="hero" style="padding:14px;margin-bottom:12px"><div style="font-size:13px;opacity:.85">Request expires in</div><div class="big-timer">${deadlineHTML(p.expiresAt || Date.now() + 600000)}</div></div>
-        <h3 style="margin-bottom:8px">${esc(p.passengerName || 'Passenger')} · ${esc(p.mode || 'Auto')}</h3>
-        ${detailHTML(p, { driverView: true })}
-        <p class="muted" style="font-size:13px;margin-top:10px">Passenger: ${esc(p.passengerName || 'Guest')} · ${esc(U.maskPhone(p.passengerPhone))}</p>
-        ${isDriver() ? decisionHTML(p.id || p.rideId) : `<a class="btn btn-primary btn-block" href="#/auth" style="margin-top:14px">Login as driver to approve or negotiate</a>`}
+      <div class="page-head"><div><h1>Ride request</h1><p>${mine ? 'Your request' : canDecide ? 'Driver view · respond to this request' : 'Shared ride request'}</p></div>
+        <span class="pill ${status === 'PENDING' ? 'warn' : ''}">${esc(status)}</span></div>
+      <section class="card share-card">
+        ${shareHeaderHTML(p, 'request')}
+        ${routeCardHTML(p)}
+        ${statsChipsHTML(p)}
+        ${p.expiresAt ? `<div class="countdown">Expires in ${deadlineHTML(p.expiresAt)}</div>` : ''}
+        <div class="fare-line"><span>Passenger</span><b>${esc(p.passengerName || 'Guest')}${has(p.passengerPhone) ? ' · ' + esc(U.maskPhone(p.passengerPhone)) : ''}</b></div>
+        ${p.driverName || p.driver ? `<div class="fare-line"><span>Driver</span><b>${esc(p.driverName || (p.driver && p.driver.name) || 'Assigned')}</b></div>` : ''}
+        ${canDecide ? decisionHTML(p.id || p.rideId) : mine
+          ? `<p class="muted" style="font-size:13px;margin-top:12px">Waiting for a driver to scan your QR and respond.</p><a class="btn btn-ghost btn-block" href="#/map" style="margin-top:10px">Back to map</a>`
+          : `<a class="btn btn-primary btn-block" href="#/auth" style="margin-top:14px">Login as driver to approve or negotiate</a>`}
         ${S.negotiateRide === (p.id || p.rideId) ? negotiateFormHTML(p.id || p.rideId, p.rate) : ''}
       </section>`;
   }
 
   async function renderDriver(q) {
-    let p = U.unb64url(q.get('d') || '') || {};
+    let p = U.unpack(U.unb64url(q.get('d') || '')) || {};
+    if (p.driverId && API.configured()) { try { p = mergeDefined(p, await API.getPublicDriver(p.driverId)); } catch (e) {} }
     S.qrPayload = p;
-    if (p.rideId || p.id) { try { const live = await API.getRide(p.rideId || p.id); p = Object.assign({}, p, live.ride, { driver: live.driver }); } catch (e) {} }
-    if (p.driverId && API.configured()) { try { p = Object.assign({}, p, await API.getPublicDriver(p.driverId)); } catch (e) {} }
-    p.driver = Object.assign({}, p.driver || {}, {
-      name: p.name || (p.driver && p.driver.name), phone: p.phone || (p.driver && p.driver.phone),
-      vehicleNo: p.vehicleNo || (p.driver && p.driver.vehicleNo), vehicleModel: p.vehicleModel || (p.driver && p.driver.vehicleModel),
-      vehicleType: p.vehicleType || (p.driver && p.driver.vehicleType), licenseNo: p.licenseNo || (p.driver && p.driver.licenseNo),
-      idProofType: p.idProofType || (p.driver && p.driver.idProofType), idProofNo: p.idProofNo || (p.driver && p.driver.idProofNo),
-      route: p.route || (p.driver && p.driver.route), licenseUrl: p.licenseUrl || (p.driver && p.driver.licenseUrl),
-      idUrl: p.idUrl || (p.driver && p.driver.idUrl)
-    });
-    S.qrPayload = p;
-    const revealed = !!p.approved || p.status === 'AGREED' || p.status === 'IN_PROGRESS' || p.status === 'COMPLETED';
+    const revealed = !!p.approved || p.status === 'APPROVED';
     return `${setupBanner()}
-      <div class="page-head"><div><h1>Driver profile</h1><p>Shared by QR. Details unlock after approval.</p></div><span class="pill ${revealed ? '' : 'warn'}">${revealed ? 'Approved' : 'Not approved yet'}</span></div>
-      <section class="card">
-        ${detailHTML(p, { driverCard: true, revealed })}
-        <p class="muted" style="font-size:13px;margin-top:10px">Driver prefers ${U.rate(p.rate || p.preferredRate)}/km. Fare is distance × agreed rate. Pay directly: cash or UPI.</p>
+      <div class="page-head"><div><h1>Driver profile</h1><p>Shared by QR. Details unlock after approval.</p></div>
+        <span class="pill ${revealed ? '' : 'warn'}">${revealed ? 'Approved' : 'Not approved yet'}</span></div>
+      <section class="card share-card">
+        ${shareHeaderHTML(p, 'driver')}
+        <div class="plate-chip" style="display:block;text-align:center">${esc(p.vehicleNo || 'NO PLATE')}</div>
+        ${driverDetailsHTML(p, revealed)}
+        ${statsChipsHTML(p)}
+        <p class="muted" style="font-size:13px;margin-top:10px">Fare is distance × agreed rate. Pay directly: cash or UPI.</p>
         ${decisionHTML(p.id || p.rideId || p.driverId)}
         ${S.negotiateRide === (p.id || p.rideId) ? negotiateFormHTML(p.id || p.rideId, p.rate) : ''}
       </section>`;
@@ -574,10 +611,11 @@
     let drv = null;
     if (u && API.configured()) { try { drv = (await API.me()).driver; } catch (e) {} }
     const driverQr = drv && drv.status === 'APPROVED' ? U.makeLink('driver', {
-      driverId: drv.id, name: drv.name, phone: drv.phone, vehicleNo: drv.vehicleNo,
+      kind: 'driver', driverId: drv.id, name: drv.name, phone: drv.phone, vehicleNo: drv.vehicleNo,
       vehicleModel: drv.vehicleModel, vehicleType: drv.vehicleType, licenseNo: drv.licenseNo,
-      idProofType: drv.idProofType, idProofNo: drv.idProofNo, route: drv.route,
-      rate: Number(drv.preferredRate || 12), approved: true
+      idProofType: drv.idProofType, idProofNo: drv.idProofNo, route: drv.route, mileage: drv.mileage,
+      preferredRate: Number(drv.preferredRate || 12), approved: true,
+      photoUrl: drv.photoUrl, licenseUrl: drv.licenseUrl, idUrl: drv.idUrl, vehicleUrl: drv.vehicleUrl
     }) : '';
     S.driverQrLink = driverQr;
     const initials = esc(((u && u.name) || 'MP').split(' ').map((x) => x[0]).slice(0, 2).join('').toUpperCase());
@@ -739,7 +777,8 @@
         const parsed = U.parseScanned(text);
         stopScan();
         if (!parsed.data) { toast('Not a MetrePi QR'); return; }
-        location.hash = '#/' + parsed.type + '?d=' + U.b64url(parsed.data);
+        const code = parsed.code || U.b64url(U.pack(parsed.data));
+        location.hash = '#/' + parsed.type + '?d=' + code;
         if (parseRoute().path === parsed.type) go();
       }, () => {});
     } catch (e) { toast('Camera unavailable — paste the link instead'); }
@@ -911,7 +950,7 @@
     try {
       const r = await API.createRide(payload);
       const link = U.makeLink('invite', Object.assign({}, payload, {
-        id: r.id, rideId: r.id, expiresAt: r.expiresAt, passengerName: payload.passengerName,
+        kind: 'request', id: r.id, rideId: r.id, expiresAt: r.expiresAt, createdAt: Date.now(), passengerName: payload.passengerName,
         passengerPhone: payload.passengerPhone, mode: d.mode, qrToken: r.qrToken
       }));
       localStorage.setItem('mp2.lastRide', r.id);
@@ -1008,7 +1047,7 @@
       else if (act === 'share-wa') { window.open('https://wa.me/?text=' + encodeURIComponent(b.dataset.link || ''), '_blank'); }
       else if (act === 'share-native') { if (navigator.share) { try { await navigator.share({ title: 'MetrePi ride', url: b.dataset.link }); } catch (e) {} } else { await navigator.clipboard.writeText(b.dataset.link || ''); toast('Link copied'); } }
       else if (act === 'start-scan' || act === 'stop-scan') { stateAutoScan = act === 'start-scan'; if (act === 'stop-scan') stopScan(); else await startScan(); }
-      else if (act === 'open-link') { const v = $('#linkInput').value.trim(); const p = U.parseScanned(v); if (!p.data) { toast('Invalid link'); return; } location.hash = '#/' + p.type + '?d=' + U.b64url(p.data); if (parseRoute().path === p.type) go(); }
+      else if (act === 'open-link') { const v = $('#linkInput').value.trim(); const p = U.parseScanned(v); if (!p.data) { toast('Invalid link'); return; } const code = p.code || U.b64url(U.pack(p.data)); location.hash = '#/' + p.type + '?d=' + code; if (parseRoute().path === p.type) go(); }
       else if (act === 'view-request') { location.hash = '#/invite?d=' + U.b64url({ id, rideId: id }); if (parseRoute().path === 'invite') go(); }
       else if (act === 'negotiate') { S.negotiateRide = id; go(); }
       else if (act === 'approve') await decide(id, 'approve');
