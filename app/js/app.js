@@ -156,6 +156,12 @@
     if (/^[+]?[\d\s()-]{7,15}$/.test(t)) return '';
     return t;
   }
+  function placeLabel(name, lat, lng) {
+    const n = placeName(name);
+    if (n) return n;
+    if (has(lat) && has(lng)) return `${Number(lat).toFixed(4)}, ${Number(lng).toFixed(4)}`;
+    return '';
+  }
   function initials(name) { return String(name || 'MP').trim().split(/\s+/).map((x) => x[0] || '').slice(0, 2).join('').toUpperCase(); }
 
   function shareHeaderHTML(p, kind) {
@@ -172,11 +178,11 @@
   }
 
   function routeCardHTML(p) {
-    if (!placeName(p.from) && !placeName(p.to)) return '';
+    if (!placeLabel(p.from, p.fromLat, p.fromLng) && !placeLabel(p.to, p.toLat, p.toLng)) return '';
     return `<div class="route-card">
-      <div class="route-row"><i class="dot start"></i><div><div class="route-k">Pickup</div><div class="route-v">${esc(placeName(p.from) || 'Pickup not shared')}</div></div></div>
+      <div class="route-row"><i class="dot start"></i><div><div class="route-k">Pickup</div><div class="route-v">${esc(placeLabel(p.from, p.fromLat, p.fromLng) || 'Pickup not shared')}</div></div></div>
       <div class="route-line"></div>
-      <div class="route-row"><i class="dot end"></i><div><div class="route-k">Drop</div><div class="route-v">${esc(placeName(p.to) || 'Drop not shared')}</div></div></div>
+      <div class="route-row"><i class="dot end"></i><div><div class="route-k">Drop</div><div class="route-v">${esc(placeLabel(p.to, p.toLat, p.toLng) || 'Drop not shared')}</div></div></div>
     </div>`;
   }
 
@@ -220,17 +226,17 @@
       <div class="fare-line"><span>Total</span><span class="fare-total">${U.money(km * rateV)}</span></div>`;
   }
 
-  function decisionHTML(id) {
+  function decisionHTML(id, token) {
     return `<div class="grid" style="grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px">
-      <button class="btn btn-primary" data-act="approve" data-id="${esc(id)}">Approve</button>
+      <button class="btn btn-primary" data-act="approve" data-id="${esc(id)}" data-token="${esc(token || '')}">Approve</button>
       <button class="btn btn-ghost" data-act="negotiate" data-id="${esc(id)}">Negotiate</button>
-      <button class="btn btn-ghost" data-act="reject" data-id="${esc(id)}" style="color:var(--danger)">Reject</button>
+      <button class="btn btn-ghost" data-act="reject" data-id="${esc(id)}" data-token="${esc(token || '')}" style="color:var(--danger)">Reject</button>
     </div>`;
   }
-  function negotiateFormHTML(id, rate) {
+  function negotiateFormHTML(id, rate, token) {
     return `<div class="card" style="margin-top:12px"><div class="field"><label>Your counter price per km (₹)</label>
       <input class="input" id="offerRate" type="number" min="8" max="25" step="0.5" value="${Number(rate || 12).toFixed(1)}" /></div>
-      <button class="btn btn-primary btn-block" data-act="send-offer" data-id="${esc(id)}">Send counter offer · 60 s timer</button>
+      <button class="btn btn-primary btn-block" data-act="send-offer" data-id="${esc(id)}" data-token="${esc(token || '')}">Send counter offer · 60 s timer</button>
       <p class="muted" style="font-size:12px;margin-top:8px">Unlimited rounds. Each offer expires in 60 seconds.</p></div>`;
   }
   function offersHTML(offers) {
@@ -384,8 +390,8 @@
         ${p.expiresAt ? `<div class="countdown">Expires in ${deadlineHTML(p.expiresAt)}</div>` : ''}
         <div class="fare-line"><span>Passenger</span><b>${esc(p.passengerName || 'Guest')}${has(p.passengerPhone) ? ' · ' + esc(U.maskPhone(p.passengerPhone)) : ''}</b></div>
         ${has(p.driverName) || p.driver ? `<div class="fare-line"><span>Driver</span><b>${esc(p.driverName || (p.driver && p.driver.name) || 'Assigned')}</b></div>` : ''}
-        ${rideId ? `${mine ? '' : ''}${decisionHTML(rideId)}` : `<a class="btn btn-primary btn-block" href="#/auth" style="margin-top:14px">Login to respond</a>`}
-        ${S.negotiateRide === rideId ? negotiateFormHTML(rideId, p.rate) : ''}
+        ${rideId && (S.user || p.qrToken) ? decisionHTML(rideId, p.qrToken) : `<a class="btn btn-primary btn-block" href="#/auth" style="margin-top:14px">Login to respond</a>`}
+        ${S.negotiateRide === rideId ? negotiateFormHTML(rideId, p.rate, p.qrToken) : ''}
         ${rideId ? `<div id="liveThread" class="live-thread">${offersHTML(offers)}</div>
           <div class="chat-panel">
             <h3 class="group-title" style="margin:14px 0 8px">Chat</h3>
@@ -413,7 +419,7 @@
         ${statsChipsHTML(p)}
         <p class="muted" style="font-size:13px;margin-top:10px">Fare is distance × agreed rate. Pay directly: cash or UPI.</p>
         ${decisionHTML(p.id || p.rideId || p.driverId)}
-        ${S.negotiateRide === (p.id || p.rideId) ? negotiateFormHTML(p.id || p.rideId, p.rate) : ''}
+        ${S.negotiateRide === (p.id || p.rideId) ? negotiateFormHTML(p.id || p.rideId, p.rate, p.qrToken) : ''}
       </section>`;
   }
 
@@ -758,7 +764,7 @@
     try {
       const msgs = await API.listMessages(rideId);
       const log = document.getElementById('chatLog');
-      if (log) log.innerHTML = messagesHTML(msgs);
+      if (log) { log.innerHTML = messagesHTML(msgs); log.scrollTop = log.scrollHeight; }
     } catch (e) {}
   }
 
@@ -788,6 +794,7 @@
           <button class="link" data-act="pick-file" data-for="${inp.id}">Change</button>`;
       });
     });
+    const chatMsg = $('#chatMsg'); if (chatMsg) chatMsg.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); const btn = document.querySelector('[data-act="send-chat"]'); if (btn) btn.click(); } });
     // OTP six-box auto-advance
     document.querySelectorAll('.otp-box').forEach((box) => { box.addEventListener('input', () => { box.value = box.value.replace(/\D/g,'').slice(0,1); if (box.value) { const next = box.nextElementSibling; if (next && next.classList.contains('otp-box')) next.focus(); } }); box.addEventListener('keydown', (e) => { if (e.key === 'Backspace' && !box.value) { const prev = box.previousElementSibling; if (prev && prev.classList.contains('otp-box')) prev.focus(); } }); });
     document.querySelectorAll('[data-login-mode]').forEach((b) => b.addEventListener('click', () => { document.querySelectorAll('[data-login-mode]').forEach((x) => x.classList.toggle('on', x === b)); const inp = $('#loginNumber'); if (inp) inp.placeholder = b.dataset.loginMode === 'phone' ? 'Enter Phone Number' : 'Enter Email Address'; const lab = $('#loginLabel'); if (lab) lab.textContent = b.dataset.loginMode === 'phone' ? 'Phone Number' : 'Email Address'; }));
@@ -991,11 +998,13 @@
       localStorage.setItem('mp2.lastRide', r.id);
       const slot = $('#createdSlot');
       if (slot) slot.innerHTML = `<div class="card" style="margin-top:14px;text-align:center"><div class="muted" style="font-size:12px">Show this QR to your driver · expires in ${deadlineHTML(r.expiresAt)}</div>
-        <div id="rideQr" class="qr-real" style="width:180px;height:180px;margin:10px auto"></div>
+        <div id="rideQr" class="qr-real" style="width:220px;height:220px;margin:10px auto"></div>
+        <p class="muted" id="rideLinkText" style="font-size:10px;word-break:break-all;max-width:260px;margin:0 auto"></p>
         <p class="muted" style="font-size:12px">Scan with any phone camera to open this request</p>
         ${shareHTML(link)}</div>`;
       const qr = $('#rideQr');
-      if (qr && typeof QRCode !== 'undefined') new QRCode(qr, { text: link, width: 180, height: 180, colorDark: '#0f1b19', colorLight: '#ffffff' });
+      if (qr && typeof QRCode !== 'undefined') new QRCode(qr, { text: link, width: 220, height: 220, colorDark: '#0f1b19', colorLight: '#ffffff', correctLevel: QRCode.CorrectLevel.L });
+      const raw = $('#rideLinkText'); if (raw) raw.textContent = link;
       toast('Request created · QR ready'); pushNotification('Ride request created', 'Share the QR with a driver.');
     } catch (e) { toast(e.message); }
   }
@@ -1090,7 +1099,7 @@
       else if (act === 'reject') await decide(id, 'reject');
       else if (act === 'send-offer') {
         const rateV = Number($('#offerRate').value);
-        const r = await API.sendOffer(id, rateV, 'counter'); S.negotiateRide = null; toast('Counter sent'); go();
+        const r = await API.sendOffer(id, rateV, 'counter', b.dataset.token || (S.qrPayload && S.qrPayload.qrToken) || ''); S.negotiateRide = null; toast('Counter sent'); go();
       }
       else if (act === 'accept-offer') { await API.acceptOffer(id, b.dataset.offer); toast('Offer accepted'); go(); }
       else if (act === 'start-trip') {
@@ -1239,7 +1248,8 @@
       })).id;
     }
     const rateV = $('#offerRate') ? Number($('#offerRate').value) : 0;
-    await API.sendOffer(rideId, rateV, kind);
+    const qrToken = (S.qrPayload && S.qrPayload.qrToken) || '';
+    await API.sendOffer(rideId, rateV, kind, qrToken);
     toast(kind === 'approve' ? 'Request approved · rate locked' : 'Request rejected');
     go();
   }

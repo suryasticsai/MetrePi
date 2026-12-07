@@ -504,14 +504,18 @@ function listRides(params) {
 }
 
 function sendOffer(payload, params) {
-  var s = requireAuth(params, ['driver', 'user', 'admin']);
+  var s = sessionOf(params);
   var r = findRow('Rides', 'id', payload.rideId);
   if (!r) throw new Error('Ride not found');
+  // Guests may negotiate if they hold the ride's QR token (passengers don't need to register).
+  if (!s && String(payload.qrToken || '') !== String(r.qrToken || '')) throw new Error('Login or rescan the QR');
+  var actor = s ? s.phone : (r.passengerPhone || 'guest');
+  var role = s ? s.user.role : 'passenger';
   var kind = payload.kind || 'counter';
   if (kind === 'reject') {
     upsert('Rides', 'id', r.id, { status: 'REJECTED' });
-    appendObj('Offers', { id: uid('of'), rideId: r.id, actor: s.phone, role: s.user.role, rate: payload.rate || r.rate, status: 'REJECTED', createdAt: now(), expiresAt: now() });
-    appendObj('Events', { at: now(), kind: 'ride_rejected', phone: s.phone, rideId: r.id, data: '' });
+    appendObj('Offers', { id: uid('of'), rideId: r.id, actor: actor, role: role, rate: payload.rate || r.rate, status: 'REJECTED', createdAt: now(), expiresAt: now() });
+    appendObj('Events', { at: now(), kind: 'ride_rejected', phone: actor, rideId: r.id, data: '' });
     return { ride: findRow('Rides', 'id', r.id) };
   }
   if (kind === 'approve') {
@@ -519,29 +523,31 @@ function sendOffer(payload, params) {
     upsert('Rides', 'id', r.id, { status: 'AGREED', agreedRate: agreed, agreedAt: now(), rate: agreed, fare: +(r.km * agreed).toFixed(2) });
     var all = readTab('Offers').filter(function (o) { return String(o.rideId) === String(r.id); });
     all.forEach(function (o) { upsert('Offers', 'id', o.id, { status: o.status === 'OPEN' ? 'CLOSED' : o.status }); });
-    appendObj('Offers', { id: uid('of'), rideId: r.id, actor: s.phone, role: s.user.role, rate: agreed, status: 'ACCEPTED', createdAt: now(), expiresAt: now() });
-    appendObj('Events', { at: now(), kind: 'ride_agreed', phone: s.phone, rideId: r.id, data: JSON.stringify({ rate: agreed }) });
+    appendObj('Offers', { id: uid('of'), rideId: r.id, actor: actor, role: role, rate: agreed, status: 'ACCEPTED', createdAt: now(), expiresAt: now() });
+    appendObj('Events', { at: now(), kind: 'ride_agreed', phone: actor, rideId: r.id, data: JSON.stringify({ rate: agreed }) });
     return { ride: findRow('Rides', 'id', r.id) };
   }
   // counter: unlimited rounds, 60s TTL
   var offer = {
-    id: uid('of'), rideId: r.id, actor: s.phone, role: s.user.role,
+    id: uid('of'), rideId: r.id, actor: actor, role: role,
     rate: Number(payload.rate) || r.rate, status: 'OPEN', createdAt: now(), expiresAt: now() + OFFER_TTL_MS
   };
   appendObj('Offers', offer);
-  appendObj('Events', { at: now(), kind: 'offer_sent', phone: s.phone, rideId: r.id, data: JSON.stringify({ rate: offer.rate }) });
+  appendObj('Events', { at: now(), kind: 'offer_sent', phone: actor, rideId: r.id, data: JSON.stringify({ rate: offer.rate }) });
   return { ride: r, offer: offer };
 }
 
 function acceptOffer(payload, params) {
-  var s = requireAuth(params, ['driver', 'user', 'admin']);
+  var s = sessionOf(params);
   var o = findRow('Offers', 'id', payload.offerId);
   if (!o) throw new Error('Offer not found');
   var r = findRow('Rides', 'id', o.rideId);
   if (!r) throw new Error('Ride not found');
+  if (!s && String(payload.qrToken || '') !== String(r.qrToken || '')) throw new Error('Login or rescan the QR');
+  var actor = s ? s.phone : (r.passengerPhone || 'guest');
   upsert('Offers', 'id', o.id, { status: 'ACCEPTED' });
   upsert('Rides', 'id', r.id, { status: 'AGREED', agreedRate: o.rate, agreedAt: now(), rate: o.rate, fare: +(r.km * o.rate).toFixed(2) });
-  appendObj('Events', { at: now(), kind: 'offer_accepted', phone: s.phone, rideId: r.id, data: JSON.stringify({ rate: o.rate }) });
+  appendObj('Events', { at: now(), kind: 'offer_accepted', phone: actor, rideId: r.id, data: JSON.stringify({ rate: o.rate }) });
   return { ride: findRow('Rides', 'id', r.id) };
 }
 
