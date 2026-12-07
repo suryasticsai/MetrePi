@@ -737,3 +737,9 @@ body { overflow-y: auto !important; }
 .meter-total { background: var(--brand); }
 .glass { background: var(--card); backdrop-filter: none; }
 .glass::before { display: none; }
+
+/* crisp QR + agreed banner */
+.qr-real img, .qr-real canvas { image-rendering: pixelated; image-rendering: crisp-edges; border-radius: 0 !important; max-width: 100%; height: auto !important; }
+.agreed-banner { margin-top: 12px; text-align: center; padding: 10px 12px; border-radius: 12px; background: var(--brand-soft); color: var(--brand); font-size: 13px; font-weight: 600; }
+.agreed-banner[hidden] { display: none; }
+.active-card .share-av { font-size: 22px; }

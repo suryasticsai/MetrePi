@@ -149,6 +149,11 @@
     Object.keys(extra || {}).forEach((k) => { const v = extra[k]; if (has(v)) out[k] = v; });
     return out;
   }
+  function safeKm(v) {
+    const n = Number(v);
+    if (!isFinite(n) || n <= 0 || n > 500) return null; // a city ride is never a phone number or huge
+    return n;
+  }
   function placeName(v) {
     const t = String(v || '').trim();
     if (!t || /^(null|undefined|nan)$/i.test(t)) return '';
@@ -187,7 +192,7 @@
   }
 
   function statsChipsHTML(p) {
-    const km = has(p.km) ? Number(p.km) : null;
+    const km = safeKm(p.km);
     const rateV = has(p.rate) ? Number(p.rate) : (has(p.preferredRate) ? Number(p.preferredRate) : null);
     const total = km != null && rateV != null ? km * rateV : null;
     const items = [];
@@ -216,7 +221,7 @@
   }
 
   function tripDetailsHTML(r) {
-    const km = Number(r.km || r.actualKm || 0); const rateV = Number(r.agreedRate || r.rate || 0);
+    const km = safeKm(r.km) || safeKm(r.actualKm) || 0; const rateV = Number(r.agreedRate || r.rate || 0);
     return `<div class="fare-line"><span>From</span><b>${esc(r.from || '—')}</b></div>
       <div class="fare-line"><span>To</span><b>${esc(r.to || '—')}</b></div>
       <div class="fare-line"><span>Distance</span><b>${km.toFixed(1)} km</b></div>
@@ -253,6 +258,24 @@
   }
 
   /* ---------------- Views ---------------- */
+  async function activeRequestHTML() {
+    const link = localStorage.getItem('mp2.lastRideLink');
+    if (!link) return '';
+    const lastId = localStorage.getItem('mp2.lastRide');
+    let st = 'PENDING', rateV = S.draft.rate, kmV = S.draft.km;
+    if (API.configured() && lastId) {
+      try { const r = (await API.getRide(lastId)).ride || {}; st = r.status || st; rateV = r.agreedRate || r.rate || rateV; kmV = safeKm(r.km) || kmV; } catch (e) {}
+    }
+    return `<section class="card active-card" style="margin-top:14px">
+      <div class="share-head"><div class="share-av">🛺</div><div style="flex:1;min-width:0"><h2 style="font-size:17px">Your active request</h2>
+        <div class="muted">${esc(st)} · ${U.rate(rateV)}/km${kmV ? ' · ' + Number(kmV).toFixed(1) + ' km' : ''}</div></div>
+        <span class="pill ${st === 'PENDING' ? 'warn' : ''}">${esc(st)}</span></div>
+      <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">
+        <a class="btn btn-primary" href="${esc(link)}">Open & chat</a>
+        <button class="btn btn-ghost" data-act="copy-link" data-link="${esc(link)}">Copy link</button>
+      </div></section>`;
+  }
+
   async function renderHome() {
     let rides = [];
     if (API.configured()) { try { rides = await API.listRides(); } catch (e) { rides = []; } }
@@ -275,6 +298,7 @@
         <div class="card stat"><div class="k">Distance</div><div class="v">${km.toFixed(1)}<small style="font-size:13px"> km</small></div><div class="d">travelled</div></div>
         <div class="card stat"><div class="k">Status</div><div class="v" style="font-size:18px">${S.user ? esc(S.user.role) : 'Guest'}</div><div class="d">${S.user ? esc(S.user.status) : 'QR works without login'}</div></div>
       </div>
+      ${await activeRequestHTML()}
 `;
   }
 
@@ -350,7 +374,7 @@
         const mine = !!(S.user && (r.passengerPhone === S.user.phone || r.driverId));
         const open = r.status === 'PENDING' || r.status === 'AGREED' || r.status === 'IN_PROGRESS';
         return `<div class="row"><div class="ico">🛺</div><div><div class="t">${esc(r.from)} → ${esc(r.to)}</div>
-          <div class="s">${U.when(r.createdAt)} · ${Number(r.km || 0).toFixed(1)} km · ${U.rate(r.agreedRate || r.rate)}/km · ${esc(r.status)}</div></div>
+          <div class="s">${U.when(r.createdAt)} · ${(safeKm(r.km) || 0).toFixed(1)} km · ${U.rate(r.agreedRate || r.rate)}/km · ${esc(r.status)}</div></div>
           <div class="end">${U.money(r.finalFare || r.fare)}${r.status === 'PENDING' ? `<div class="s">${deadlineHTML(r.expiresAt)}</div>` : ''}</div></div>
           ${open ? `<div class="grid" style="grid-template-columns:repeat(3,1fr);gap:8px;padding:0 12px 12px">
             <button class="btn btn-primary btn-sm" data-act="view-request" data-id="${esc(r.id)}">Open</button>
@@ -382,12 +406,13 @@
     const status = p.status || 'PENDING';
     return `${setupBanner()}
       <div class="page-head"><div><h1>Ride request</h1><p>${mine ? 'Your request' : 'Shared request · negotiate the fare'}</p></div>
-        <span class="pill ${status === 'PENDING' ? 'warn' : ''}">${esc(status)}</span></div>
+        <span class="pill ${status === 'PENDING' ? 'warn' : ''}" id="rideStatusPill">${esc(status)}</span></div>
       <section class="card share-card">
         ${shareHeaderHTML(p, 'request')}
         ${routeCardHTML(p)}
         ${statsChipsHTML(p)}
         ${p.expiresAt ? `<div class="countdown">Expires in ${deadlineHTML(p.expiresAt)}</div>` : ''}
+        <div id="agreedBanner" class="agreed-banner" ${['AGREED','IN_PROGRESS','COMPLETED'].includes(status) ? '' : 'hidden'}>${['AGREED','IN_PROGRESS','COMPLETED'].includes(status) ? `Rate agreed: <b>${U.rate(p.agreedRate || p.rate)}/km</b> · ${esc(status)}` : ''}</div>
         <div class="fare-line"><span>Passenger</span><b>${esc(p.passengerName || 'Guest')}${has(p.passengerPhone) ? ' · ' + esc(U.maskPhone(p.passengerPhone)) : ''}</b></div>
         ${has(p.driverName) || p.driver ? `<div class="fare-line"><span>Driver</span><b>${esc(p.driverName || (p.driver && p.driver.name) || 'Assigned')}</b></div>` : ''}
         ${rideId && (S.user || p.qrToken) ? decisionHTML(rideId, p.qrToken) : `<a class="btn btn-primary btn-block" href="#/auth" style="margin-top:14px">Login to respond</a>`}
@@ -784,6 +809,22 @@
   async function refreshThread(rideId) {
     if (!rideId || !API.configured()) return;
     try {
+      const info = await API.getRide(rideId);
+      const r = info.ride || {};
+      const pill = document.getElementById('rideStatusPill');
+      if (pill && r.status) { pill.textContent = r.status; pill.className = 'pill' + (r.status === 'PENDING' ? ' warn' : ''); }
+      const banner = document.getElementById('agreedBanner');
+      if (banner) {
+        const locked = ['AGREED', 'IN_PROGRESS', 'COMPLETED'].includes(r.status);
+        banner.hidden = !locked;
+        if (locked) banner.innerHTML = `Rate agreed: <b>${U.rate(r.agreedRate || r.rate)}/km</b> · ${esc(r.status)}`;
+      }
+      if (r.status && r.status !== 'PENDING') {
+        document.querySelectorAll('[data-act="approve"],[data-act="reject"]').forEach((b) => { b.disabled = true; });
+        document.querySelectorAll('[data-act="negotiate"]').forEach((b) => { b.disabled = true; });
+      }
+    } catch (e) {}
+    try {
       const o = await API.getRideOffers(rideId);
       const offers = Array.isArray(o) ? o : (o.offers || []);
       const box = document.getElementById('liveThread');
@@ -834,7 +875,7 @@
     const box = $('#driverQr');
     if (!box || typeof QRCode === 'undefined' || !S.driverQrLink) return;
     box.innerHTML = '';
-    new QRCode(box, { text: S.driverQrLink, width: 180, height: 180, colorDark: '#0f1b19', colorLight: '#ffffff' });
+    new QRCode(box, { text: S.driverQrLink, width: 180, height: 180, colorDark: '#000000', colorLight: '#ffffff' });
   }
   async function startScan() {
     const el = $('#scanner');
@@ -1033,15 +1074,15 @@
         passengerPhone: payload.passengerPhone, mode: d.mode, qrToken: r.qrToken
       }));
       localStorage.setItem('mp2.lastRide', r.id);
+      localStorage.setItem('mp2.lastRideLink', link);
       const slot = $('#createdSlot');
       if (slot) slot.innerHTML = `<div class="card" style="margin-top:14px;text-align:center"><div class="muted" style="font-size:12px">Show this QR to your driver · expires in ${deadlineHTML(r.expiresAt)}</div>
         <div id="rideQr" class="qr-real" style="width:220px;height:220px;margin:10px auto"></div>
-        <p class="muted" id="rideLinkText" style="font-size:10px;word-break:break-all;max-width:260px;margin:0 auto"></p>
         <p class="muted" style="font-size:12px">Scan with any phone camera to open this request</p>
-        ${shareHTML(link)}</div>`;
+        ${shareHTML(link)}
+        <a class="btn btn-ghost btn-block" href="${esc(link)}" style="margin-top:8px">Open request & negotiate</a></div>`;
       const qr = $('#rideQr');
-      if (qr && typeof QRCode !== 'undefined') new QRCode(qr, { text: link, width: 220, height: 220, colorDark: '#0f1b19', colorLight: '#ffffff', correctLevel: QRCode.CorrectLevel.L });
-      const raw = $('#rideLinkText'); if (raw) raw.textContent = link;
+      if (qr && typeof QRCode !== 'undefined') new QRCode(qr, { text: link, width: 220, height: 220, colorDark: '#000000', colorLight: '#ffffff', correctLevel: QRCode.CorrectLevel.L });
       toast('Request created · QR ready'); pushNotification('Ride request created', 'Share the QR with a driver.');
     } catch (e) { toast(e.message); }
   }
