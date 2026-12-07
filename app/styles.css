@@ -709,3 +709,11 @@ body { overflow-y: auto !important; }
 .stat-chips b { display: block; font-size: 15px; }
 .stat-chips span { font-size: 10px; color: var(--muted); text-transform: uppercase; font-weight: 700; }
 .countdown { margin-top: 12px; text-align: center; font-size: 13px; font-weight: 700; color: var(--muted); }
+
+/* live negotiation + chat */
+.live-thread .group-title { margin-top: 14px; }
+.chat-panel { margin-top: 6px; }
+.chat-input { display: flex; gap: 8px; margin-top: 8px; }
+.chat-input .input { flex: 1; }
+.bubble .when { font-size: 10px; opacity: .65; margin-top: 3px; }
+.bubble b { display: block; font-size: 11px; opacity: .8; }

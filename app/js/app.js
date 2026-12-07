@@ -149,6 +149,13 @@
     Object.keys(extra || {}).forEach((k) => { const v = extra[k]; if (has(v)) out[k] = v; });
     return out;
   }
+  function placeName(v) {
+    const t = String(v || '').trim();
+    if (!t || /^(null|undefined|nan)$/i.test(t)) return '';
+    // never show a phone number as a place
+    if (/^[+]?[\d\s()-]{7,15}$/.test(t)) return '';
+    return t;
+  }
   function initials(name) { return String(name || 'MP').trim().split(/\s+/).map((x) => x[0] || '').slice(0, 2).join('').toUpperCase(); }
 
   function shareHeaderHTML(p, kind) {
@@ -165,11 +172,11 @@
   }
 
   function routeCardHTML(p) {
-    if (!has(p.from) && !has(p.to)) return '';
+    if (!placeName(p.from) && !placeName(p.to)) return '';
     return `<div class="route-card">
-      <div class="route-row"><i class="dot start"></i><div><div class="route-k">Pickup</div><div class="route-v">${esc(p.from || 'Not set')}</div></div></div>
+      <div class="route-row"><i class="dot start"></i><div><div class="route-k">Pickup</div><div class="route-v">${esc(placeName(p.from) || 'Pickup not shared')}</div></div></div>
       <div class="route-line"></div>
-      <div class="route-row"><i class="dot end"></i><div><div class="route-k">Drop</div><div class="route-v">${esc(p.to || 'Not set')}</div></div></div>
+      <div class="route-row"><i class="dot end"></i><div><div class="route-k">Drop</div><div class="route-v">${esc(placeName(p.to) || 'Drop not shared')}</div></div></div>
     </div>`;
   }
 
@@ -232,6 +239,11 @@
       <div class="row"><div class="ico">💬</div><div><div class="t">${U.rate(o.rate)}/km by ${esc(o.role || o.actor)}</div>
       <div class="s">${U.when(o.createdAt)} · ${esc(o.status)}</div></div>
       <div class="end">${o.status === 'OPEN' ? deadlineHTML(o.expiresAt) : ''}</div></div>`).join('')}</div>`;
+  }
+
+  function messagesHTML(msgs) {
+    if (!msgs || !msgs.length) return '<p class="muted" style="font-size:13px">No messages yet. Say hello.</p>';
+    return msgs.map((m) => `<div class="bubble ${m.by === 'driver' ? 'me' : 'them'}"><b>${esc(m.name || m.by || 'User')}</b> ${esc(m.text)}<div class="when">${U.when(m.at)}</div></div>`).join('');
   }
 
   /* ---------------- Views ---------------- */
@@ -352,19 +364,18 @@
 
   async function renderInvite(q) {
     let p = U.unpack(U.unb64url(q.get('d') || '')) || {};
-    if (p.rideId || p.id) {
-      try {
-        const live = await API.getRide(p.rideId || p.id);
-        p = mergeDefined(p, live.ride || {});
-        if (live.driver) p.driver = live.driver;
-      } catch (e) {}
+    const rideId = p.rideId || p.id || '';
+    let offers = [], msgs = [];
+    if (rideId && API.configured()) {
+      try { const live = await API.getRide(rideId); p = mergeDefined(p, live.ride || {}); if (live.driver) p.driver = live.driver; } catch (e) {}
+      try { const o = await API.getRideOffers(rideId); offers = Array.isArray(o) ? o : (o.offers || []); } catch (e) {}
+      try { msgs = await API.listMessages(rideId); } catch (e) {}
     }
-    S.qrPayload = p;
+    S.qrPayload = p; S.shareRideId = rideId;
     const mine = !!(S.user && p.passengerPhone && String(p.passengerPhone) === String(S.user.phone));
-    const canDecide = isDriver() && !mine;
     const status = p.status || 'PENDING';
     return `${setupBanner()}
-      <div class="page-head"><div><h1>Ride request</h1><p>${mine ? 'Your request' : canDecide ? 'Driver view · respond to this request' : 'Shared ride request'}</p></div>
+      <div class="page-head"><div><h1>Ride request</h1><p>${mine ? 'Your request' : 'Shared request · negotiate the fare'}</p></div>
         <span class="pill ${status === 'PENDING' ? 'warn' : ''}">${esc(status)}</span></div>
       <section class="card share-card">
         ${shareHeaderHTML(p, 'request')}
@@ -372,11 +383,18 @@
         ${statsChipsHTML(p)}
         ${p.expiresAt ? `<div class="countdown">Expires in ${deadlineHTML(p.expiresAt)}</div>` : ''}
         <div class="fare-line"><span>Passenger</span><b>${esc(p.passengerName || 'Guest')}${has(p.passengerPhone) ? ' · ' + esc(U.maskPhone(p.passengerPhone)) : ''}</b></div>
-        ${p.driverName || p.driver ? `<div class="fare-line"><span>Driver</span><b>${esc(p.driverName || (p.driver && p.driver.name) || 'Assigned')}</b></div>` : ''}
-        ${canDecide ? decisionHTML(p.id || p.rideId) : mine
-          ? `<p class="muted" style="font-size:13px;margin-top:12px">Waiting for a driver to scan your QR and respond.</p><a class="btn btn-ghost btn-block" href="#/map" style="margin-top:10px">Back to map</a>`
-          : `<a class="btn btn-primary btn-block" href="#/auth" style="margin-top:14px">Login as driver to approve or negotiate</a>`}
-        ${S.negotiateRide === (p.id || p.rideId) ? negotiateFormHTML(p.id || p.rideId, p.rate) : ''}
+        ${has(p.driverName) || p.driver ? `<div class="fare-line"><span>Driver</span><b>${esc(p.driverName || (p.driver && p.driver.name) || 'Assigned')}</b></div>` : ''}
+        ${rideId ? `${mine ? '' : ''}${decisionHTML(rideId)}` : `<a class="btn btn-primary btn-block" href="#/auth" style="margin-top:14px">Login to respond</a>`}
+        ${S.negotiateRide === rideId ? negotiateFormHTML(rideId, p.rate) : ''}
+        ${rideId ? `<div id="liveThread" class="live-thread">${offersHTML(offers)}</div>
+          <div class="chat-panel">
+            <h3 class="group-title" style="margin:14px 0 8px">Chat</h3>
+            <div class="chat" id="chatLog">${messagesHTML(msgs)}</div>
+            <div class="chat-input">
+              <input class="input" id="chatMsg" placeholder="Message the other side…" maxlength="500" aria-label="Message" />
+              <button class="btn btn-primary btn-sm" data-act="send-chat" data-id="${esc(rideId)}">Send</button>
+            </div>
+          </div>` : ''}
       </section>`;
   }
 
@@ -666,6 +684,7 @@
 
       ${driverQr ? `<section class="card" style="margin-top:14px"><h3 style="margin-bottom:8px">Your driver QR</h3><p class="muted" style="font-size:13px">Passengers scan this to see your approved details and preferred rate.</p>
         <div id="driverQr" class="qr-real" style="width:180px;height:180px;margin:12px auto"></div>
+        <p class="muted" style="font-size:12px;text-align:center">Scan with any phone camera to view your driver profile</p>
         ${shareHTML(driverQr)}</section>` : ''}`;
   }
 
@@ -728,11 +747,27 @@
   }
 
   /* ---------------- Binding ---------------- */
+  async function refreshThread(rideId) {
+    if (!rideId || !API.configured()) return;
+    try {
+      const o = await API.getRideOffers(rideId);
+      const offers = Array.isArray(o) ? o : (o.offers || []);
+      const box = document.getElementById('liveThread');
+      if (box) box.innerHTML = offersHTML(offers);
+    } catch (e) {}
+    try {
+      const msgs = await API.listMessages(rideId);
+      const log = document.getElementById('chatLog');
+      if (log) log.innerHTML = messagesHTML(msgs);
+    } catch (e) {}
+  }
+
   function bindView(path, q) {
     if (path === 'map') setTimeout(initMap, 0);
     if (path === 'profile' && S.driverQrLink) drawDriverQr();
     if (path === 'scan') { if (stateAutoScan) setTimeout(startScan, 0); }
     if (path === 'ride') { setTimeout(initLiveMap, 0); if (isDriver()) startTracking(); startPolling(); }
+    if (path === 'invite' && S.shareRideId && API.configured()) every(4000, () => refreshThread(S.shareRideId));
 
     const from = $('#fromSearch');
     if (from) from.addEventListener('input', () => { S.target = 'pick'; searchPlaces(from.value, 'pick', '#suggestions'); });
@@ -957,6 +992,7 @@
       const slot = $('#createdSlot');
       if (slot) slot.innerHTML = `<div class="card" style="margin-top:14px;text-align:center"><div class="muted" style="font-size:12px">Show this QR to your driver · expires in ${deadlineHTML(r.expiresAt)}</div>
         <div id="rideQr" class="qr-real" style="width:180px;height:180px;margin:10px auto"></div>
+        <p class="muted" style="font-size:12px">Scan with any phone camera to open this request</p>
         ${shareHTML(link)}</div>`;
       const qr = $('#rideQr');
       if (qr && typeof QRCode !== 'undefined') new QRCode(qr, { text: link, width: 180, height: 180, colorDark: '#0f1b19', colorLight: '#ffffff' });
@@ -1164,6 +1200,13 @@
           }, docs));
           toast('Submitted for admin approval'); pushNotification('KYC submitted', 'Admin will review your documents.'); restoreBtn(); go();
         } catch (e) { finishProgress(); restoreBtn(); toast('Could not submit: ' + e.message); }
+      }
+      else if (act === 'send-chat') {
+        const input = $('#chatMsg'); const text = input ? input.value.trim() : '';
+        if (!text) { toast('Type a message'); return; }
+        await API.sendMessage({ rideId: b.dataset.id, text: text, by: isDriver() ? 'driver' : 'passenger', name: (S.user && S.user.name) || (isDriver() ? 'Driver' : 'Passenger') });
+        if (input) input.value = '';
+        await refreshThread(b.dataset.id);
       }
       else if (act === 'pick-file') { const inp = document.getElementById(b.dataset.for); if (inp) inp.click(); }
       else if (act === 'view-file') {

@@ -409,6 +409,26 @@ function getPublicDriver(params) {
   };
 }
 
+
+function sendMessage(payload, params) {
+  var s = sessionOf(params);
+  var text = String(payload.text || '').slice(0, 500);
+  if (!text) throw new Error('Empty message');
+  var by = payload.by || (s && s.user ? s.user.role : 'guest');
+  var name = payload.name || (s && s.user ? s.user.name : 'Guest');
+  appendObj('Events', { at: now(), kind: 'chat', phone: s ? s.phone : (payload.phone || ''), rideId: payload.rideId || '', data: JSON.stringify({ by: by, name: name, text: text }) });
+  return { ok: true };
+}
+
+function listMessages(params) {
+  var rideId = String(params.rideId || '');
+  if (!rideId) return [];
+  return readTab('Events').filter(function (e) { return e.kind === 'chat' && String(e.rideId) === rideId; }).slice(-50).map(function (e) {
+    var d = {}; try { d = JSON.parse(e.data || '{}'); } catch (x) {}
+    return { at: e.at, phone: e.phone, by: d.by || '', name: d.name || '', text: d.text || '' };
+  });
+}
+
 function adminNotify(payload, params) {
   requireAuth(params, ['admin']);
   var title = payload.title || 'MetrePi notice';
@@ -625,6 +645,8 @@ function route(action, p, params) {
     case 'getPublicDriver': return getPublicDriver(params);
     case 'adminStats': return adminStats(params);
     case 'adminNotify': return adminNotify(p, params);
+    case 'sendMessage': return sendMessage(p, params);
+    case 'listMessages': return listMessages(params);
 
     case 'createRide': return createRide(p);
     case 'getRide': return getRide(params);

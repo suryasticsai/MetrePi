@@ -8,7 +8,12 @@
 
   function getUrl() { return ((window.MP_BACKEND_URL || '').trim() || (localStorage.getItem(URL_KEY) || '').trim()); }
   function setUrl(v) { localStorage.setItem(URL_KEY, (v || '').trim()); }
-  function getAppUrl() { return (localStorage.getItem(APP_KEY) || '').trim() || location.origin + location.pathname; }
+  function getAppUrl() {
+    const v = (localStorage.getItem(APP_KEY) || '').trim();
+    if (v) return v;
+    if (location.protocol === 'file:') return 'https://suryasticsai.github.io/MetrePi/app/';
+    return location.origin + location.pathname;
+  }
   function setAppUrl(v) { localStorage.setItem(APP_KEY, (v || '').trim()); }
   function getToken() { return localStorage.getItem(TOKEN_KEY) || ''; }
   function setToken(v) { if (v) localStorage.setItem(TOKEN_KEY, v); else localStorage.removeItem(TOKEN_KEY); }
@@ -80,6 +85,8 @@
     saveLocation: (p) => call('saveLocation', p),
     getLocations: (rideId) => call('getLocations', null, { rideId }),
     logEvent: (kind, p) => call('appendEvent', Object.assign({ kind }, p || {})),
+    sendMessage: (p) => call('sendMessage', p),
+    listMessages: (rideId) => call('listMessages', null, { rideId }),
     upiLink: (payee, amount, name) => call('upiLink', null, { payee, amount, name })
   };
   window.MetrePiApi = API;
