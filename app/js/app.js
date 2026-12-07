@@ -154,6 +154,23 @@
     if (!isFinite(n) || n <= 0 || n > 500) return null; // a city ride is never a phone number or huge
     return n;
   }
+  function safeRate(v) {
+    const n = Number(v);
+    return (isFinite(n) && n >= 1 && n <= 200) ? +n.toFixed(1) : null;
+  }
+  const STATUSES = ['PENDING', 'AGREED', 'IN_PROGRESS', 'COMPLETED', 'REJECTED', 'CANCELLED'];
+  function safeStatus(v) { return STATUSES.indexOf(String(v)) !== -1 ? String(v) : 'PENDING'; }
+  function sanitizeShare(p) {
+    const o = Object.assign({}, p || {});
+    o.km = safeKm(o.km);
+    o.rate = safeRate(o.rate);
+    o.preferredRate = safeRate(o.preferredRate);
+    o.agreedRate = safeRate(o.agreedRate);
+    o.status = safeStatus(o.status);
+    if (!placeName(o.from)) o.from = '';
+    if (!placeName(o.to)) o.to = '';
+    return o;
+  }
   function placeName(v) {
     const t = String(v || '').trim();
     if (!t || /^(null|undefined|nan)$/i.test(t)) return '';
@@ -174,11 +191,11 @@
     const sub = kind === 'driver'
       ? [p.vehicleType, p.route].filter(has).join(' · ')
       : [p.mode || 'Auto', has(p.km) ? Number(p.km).toFixed(1) + ' km' : ''].filter(has).join(' · ');
-    const rateV = kind === 'driver' ? (has(p.preferredRate) ? p.preferredRate : p.rate) : p.rate;
+    const rateV = kind === 'driver' ? (safeRate(p.preferredRate) || safeRate(p.rate)) : safeRate(p.rate);
     return `<div class="share-head">
       <div class="share-av">${esc(initials(who))}</div>
       <div style="flex:1;min-width:0"><h2>${esc(who)}</h2><div class="muted">${esc(sub || (kind === 'driver' ? 'Driver profile' : 'Ride request'))}</div></div>
-      ${has(rateV) ? `<span class="pill">${U.rate(rateV)}/km</span>` : ''}
+      ${rateV ? `<span class="pill">${U.rate(rateV)}/km</span>` : ''}
     </div>`;
   }
 
@@ -193,7 +210,7 @@
 
   function statsChipsHTML(p) {
     const km = safeKm(p.km);
-    const rateV = has(p.rate) ? Number(p.rate) : (has(p.preferredRate) ? Number(p.preferredRate) : null);
+    const rateV = safeRate(p.rate) || safeRate(p.preferredRate);
     const total = km != null && rateV != null ? km * rateV : null;
     const items = [];
     if (km != null) { items.push(['Distance', km.toFixed(1) + ' km']); items.push(['Time', U.eta(km) + ' min']); }
@@ -252,9 +269,15 @@
       <div class="end">${o.status === 'OPEN' ? deadlineHTML(o.expiresAt) : ''}</div></div>`).join('')}</div>`;
   }
 
-  function messagesHTML(msgs) {
+  function messagesHTML(msgs, myRole) {
     if (!msgs || !msgs.length) return '<p class="muted" style="font-size:13px">No messages yet. Say hello.</p>';
-    return msgs.map((m) => `<div class="bubble ${m.by === 'driver' ? 'me' : 'them'}"><b>${esc(m.name || m.by || 'User')}</b> ${esc(m.text)}<div class="when">${U.when(m.at)}</div></div>`).join('');
+    const me = myRole || 'passenger';
+    return msgs.map((m) => {
+      const mine = String(m.by) === me;
+      const who = mine ? 'You' : (m.name || (m.by === 'driver' ? 'Driver' : m.by === 'passenger' ? 'Passenger' : 'User'));
+      const role = m.by ? ` · ${esc(m.by)}` : '';
+      return `<div class="bubble ${mine ? 'me' : 'them'}"><b>${esc(who)}${role}</b>${esc(m.text)}<div class="when">${U.when(m.at)}</div></div>`;
+    }).join('');
   }
 
   /* ---------------- Views ---------------- */
@@ -401,9 +424,10 @@
       try { const o = await API.getRideOffers(rideId); offers = Array.isArray(o) ? o : (o.offers || []); } catch (e) {}
       try { msgs = await API.listMessages(rideId); } catch (e) {}
     }
+    p = sanitizeShare(p);
     S.qrPayload = p; S.shareRideId = rideId;
     const mine = !!(S.user && p.passengerPhone && String(p.passengerPhone) === String(S.user.phone));
-    const status = p.status || 'PENDING';
+    const status = safeStatus(p.status);
     return `${setupBanner()}
       <div class="page-head"><div><h1>Ride request</h1><p>${mine ? 'Your request' : 'Shared request · negotiate the fare'}</p></div>
         <span class="pill ${status === 'PENDING' ? 'warn' : ''}" id="rideStatusPill">${esc(status)}</span></div>
@@ -415,12 +439,18 @@
         <div id="agreedBanner" class="agreed-banner" ${['AGREED','IN_PROGRESS','COMPLETED'].includes(status) ? '' : 'hidden'}>${['AGREED','IN_PROGRESS','COMPLETED'].includes(status) ? `Rate agreed: <b>${U.rate(p.agreedRate || p.rate)}/km</b> · ${esc(status)}` : ''}</div>
         <div class="fare-line"><span>Passenger</span><b>${esc(p.passengerName || 'Guest')}${has(p.passengerPhone) ? ' · ' + esc(U.maskPhone(p.passengerPhone)) : ''}</b></div>
         ${has(p.driverName) || p.driver ? `<div class="fare-line"><span>Driver</span><b>${esc(p.driverName || (p.driver && p.driver.name) || 'Assigned')}</b></div>` : ''}
-        ${rideId && (S.user || p.qrToken) ? decisionHTML(rideId, p.qrToken) : `<a class="btn btn-primary btn-block" href="#/auth" style="margin-top:14px">Login to respond</a>`}
-        ${S.negotiateRide === rideId ? negotiateFormHTML(rideId, p.rate, p.qrToken) : ''}
+        ${rideId && (S.user || p.qrToken) ? `<div class="grid" style="grid-template-columns:1fr 1fr;gap:8px;margin-top:12px">
+          <button class="btn btn-primary" data-act="approve" data-id="${esc(rideId)}" data-token="${esc(p.qrToken || '')}" ${status !== 'PENDING' ? 'disabled' : ''}>Approve ₹${Number(safeRate(p.agreedRate) || safeRate(p.rate) || 0).toFixed(1)}</button>
+          <button class="btn btn-ghost" data-act="reject" data-id="${esc(rideId)}" data-token="${esc(p.qrToken || '')}" ${status !== 'PENDING' ? 'disabled' : ''} style="color:var(--danger)">Reject</button>
+        </div>
+        <div class="card" style="margin-top:12px"><div class="field" style="margin-bottom:8px"><label>Your price per km (editable)</label>
+          <input class="input" id="offerRate" type="number" min="8" max="25" step="0.5" value="${Number(safeRate(p.rate) || 12).toFixed(1)}" /></div>
+          <button class="btn btn-primary btn-block" data-act="send-offer" data-id="${esc(rideId)}" data-token="${esc(p.qrToken || '')}">Send counter offer</button>
+        </div>` : `<a class="btn btn-primary btn-block" href="#/auth" style="margin-top:14px">Login to respond</a>`}
         ${rideId ? `<div id="liveThread" class="live-thread">${offersHTML(offers)}</div>
           <div class="chat-panel">
             <h3 class="group-title" style="margin:14px 0 8px">Chat</h3>
-            <div class="chat" id="chatLog">${messagesHTML(msgs)}</div>
+            <div class="chat" id="chatLog">${messagesHTML(msgs, isDriver() ? 'driver' : 'passenger')}</div>
             <div class="chat-input">
               <input class="input" id="chatMsg" placeholder="Message the other side…" maxlength="500" aria-label="Message" />
               <button class="btn btn-primary btn-sm" data-act="send-chat" data-id="${esc(rideId)}">Send</button>
@@ -432,6 +462,7 @@
   async function renderDriver(q) {
     let p = U.unpack(U.unb64url(q.get('d') || '')) || {};
     if (p.driverId && API.configured()) { try { p = mergeDefined(p, await API.getPublicDriver(p.driverId)); } catch (e) {} }
+    p = sanitizeShare(p);
     S.qrPayload = p;
     const revealed = !!p.approved || p.status === 'APPROVED';
     return `${setupBanner()}
@@ -833,7 +864,7 @@
     try {
       const msgs = await API.listMessages(rideId);
       const log = document.getElementById('chatLog');
-      if (log) { log.innerHTML = messagesHTML(msgs); log.scrollTop = log.scrollHeight; }
+      if (log) { log.innerHTML = messagesHTML(msgs, isDriver() ? 'driver' : 'passenger'); log.scrollTop = log.scrollHeight; }
     } catch (e) {}
   }
 
@@ -945,12 +976,14 @@
     }
   }
   async function setPoint(kind, lat, lng) {
-    let name = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+    let name = '';
     try {
-      const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`);
+      const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&zoom=18&lat=${lat}&lon=${lng}`);
       const j = await r.json();
       if (j && j.display_name) name = j.display_name.split(',').slice(0, 3).join(',').trim();
+      else if (j && j.address) name = [j.address.road, j.address.suburb || j.address.neighbourhood, j.address.city || j.address.town].filter(Boolean).join(', ');
     } catch (e) {}
+    if (!name) name = `Pinned location ${lat.toFixed(4)}, ${lng.toFixed(4)}`;
     const pt = { lat, lng, name };
     S[kind] = pt; S.roadKm = null; S.roadGeo = null; savePlace(pt);
     U.setDraft(kind === 'pick' ? { pick: pt } : { drop: pt });
@@ -1175,8 +1208,8 @@
       else if (act === 'open-link') { const v = $('#linkInput').value.trim(); const p = U.parseScanned(v); if (!p.data) { toast('Invalid link'); return; } const code = p.code || U.b64url(U.pack(p.data)); location.hash = '#/' + p.type + '?d=' + code; if (parseRoute().path === p.type) go(); }
       else if (act === 'view-request') { location.hash = '#/invite?d=' + U.b64url({ id, rideId: id }); if (parseRoute().path === 'invite') go(); }
       else if (act === 'negotiate') { S.negotiateRide = id; go(); }
-      else if (act === 'approve') await decide(id, 'approve');
-      else if (act === 'reject') await decide(id, 'reject');
+      else if (act === 'approve') await decide(id, 'approve', b.dataset.token);
+      else if (act === 'reject') await decide(id, 'reject', b.dataset.token);
       else if (act === 'send-offer') {
         const rateV = Number($('#offerRate').value);
         const r = await API.sendOffer(id, rateV, 'counter', b.dataset.token || (S.qrPayload && S.qrPayload.qrToken) || ''); S.negotiateRide = null; toast('Counter sent'); go();
@@ -1313,7 +1346,7 @@
     } catch (err) { toast(err.message); } finally { if (busyLabel) endBusy(b); }
   });
 
-  async function decide(id, kind) {
+  async function decide(id, kind, token) {
     let rideId = id;
     if (!rideId) {
       const p = S.qrPayload || {};
@@ -1328,7 +1361,7 @@
       })).id;
     }
     const rateV = $('#offerRate') ? Number($('#offerRate').value) : 0;
-    const qrToken = (S.qrPayload && S.qrPayload.qrToken) || '';
+    const qrToken = token || (S.qrPayload && S.qrPayload.qrToken) || '';
     await API.sendOffer(rideId, rateV, kind, qrToken);
     toast(kind === 'approve' ? 'Request approved · rate locked' : 'Request rejected');
     go();

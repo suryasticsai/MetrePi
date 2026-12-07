@@ -87,8 +87,23 @@ function readTab(name) {
   });
 }
 
+function headersOf(name) {
+  var sh = ensureSheet(name);
+  var last = Math.max(sh.getLastColumn(), 1);
+  var hs = [];
+  try { hs = sh.getRange(1, 1, 1, last).getValues()[0].map(function (x) { return String(x); }); } catch (e) { hs = []; }
+  // add any known columns that are missing, never reorder existing ones
+  var missing = (TABS[name] || []).filter(function (h) { return hs.indexOf(h) === -1; });
+  if (missing.length) {
+    sh.getRange(1, hs.length + 1, 1, missing.length).setValues([missing]);
+    hs = hs.concat(missing);
+  }
+  return hs.filter(function (h) { return h; });
+}
+
 function rowFor(name, obj) {
-  return (TABS[name] || Object.keys(obj)).map(function (h) {
+  // always follow the Sheet's real header order so values never land in the wrong column
+  return headersOf(name).map(function (h) {
     var v = obj[h];
     if (v === null || v === undefined) return '';
     if (typeof v === 'object') return JSON.stringify(v);
@@ -105,7 +120,8 @@ function upsert(name, keyField, keyValue, obj) {
   if (idx >= 0) {
     rows[idx] = Object.assign({}, rows[idx], obj);
     var sh = ensureSheet(name);
-    sh.getRange(idx + 2, 1, 1, (TABS[name] || Object.keys(obj)).length).setValues([rowFor(name, rows[idx])]);
+    var row = rowFor(name, rows[idx]);
+    sh.getRange(idx + 2, 1, 1, row.length).setValues([row]);
     return rows[idx];
   }
   return appendObj(name, obj);
