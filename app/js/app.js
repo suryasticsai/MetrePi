@@ -308,6 +308,12 @@
     return `${setupBanner()}      <div class="page-head"><div><h1>${S.user ? 'Hi, ' + esc((S.user.name || '').split(' ')[0]) : 'Welcome to MetrePi'} 👋</h1><p>Agree a fair per-km fare. No commission.</p></div><a class="btn btn-primary" href="#/map">+ Request a ride</a></div>
       <section class="hero parallax-bg"><img class="hero-logo" src="metrepi-logo.png" alt="" /><h1>Your ride, your rate</h1><p>Share a QR with a driver, or scan theirs. Negotiate openly and pay directly.</p>
         <div class="cta"><a class="btn btn-primary" href="#/map">Request ride</a><a class="btn btn-ghost" href="#/scan">Scan QR</a></div><span class="deco">🛺</span></section>
+      <div class="quick-actions">
+        <a class="quick" href="#/map"><span class="q-ico"><i data-lucide="map-pin"></i></span><b>Request</b><small>Set drop & rate</small></a>
+        <a class="quick" href="#/scan"><span class="q-ico"><i data-lucide="scan-line"></i></span><b>Scan QR</b><small>Join or view</small></a>
+        <a class="quick" href="#/requests"><span class="q-ico"><i data-lucide="list-checks"></i></span><b>Requests</b><small>Negotiate</small></a>
+        <a class="quick" href="#/ride"><span class="q-ico"><i data-lucide="car-taxi-front"></i></span><b>Live ride</b><small>Track & pay</small></a>
+      </div>
       <section class="card rate-adjust" style="margin-top:14px"><h3>Your price per km</h3>
         <div class="adj" style="justify-content:center;margin-top:8px">
           <button class="adj-btn" data-act="home-rate-down">−</button>
@@ -338,6 +344,7 @@
           <div class="map-search" style="flex-direction:column">
             <input class="input" id="fromSearch" placeholder="From…" value="${d.pick ? esc(d.pick.name) : ''}" aria-label="From" />
             <input class="input" id="toSearch" placeholder="To…" value="${d.drop ? esc(d.drop.name) : ''}" aria-label="To" />
+            <button class="btn btn-ghost btn-sm" data-act="swap-points">⇅ Swap pickup and drop</button>
           </div>
         </div>
         <div class="grid" style="grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px">
@@ -366,7 +373,7 @@
           <b id="rateLabel" class="muted" style="font-size:12px">₹/km</b>
         </div>
         <div id="meterSlot" class="meter-slot">${meterHTML(d.km || 0, d.rate)}</div>
-        <div class="seg mode-seg" style="margin-top:12px">${['Auto', 'Shared', 'Cab', 'Truck', 'Two wheeler'].map((m) => `<button data-act="mode" data-mode="${m}" class="${m === d.mode ? 'on' : ''}">${m}</button>`).join('')}</div>
+        <div class="seg mode-seg" style="margin-top:12px">${[['Auto','car-taxi-front'],['Shared','users'],['Cab','car'],['Truck','truck'],['Two wheeler','bike']].map(([m, ic]) => `<button data-act="mode" data-mode="${m}" class="${m === d.mode ? 'on' : ''}"><i data-lucide="${ic}"></i>${m}</button>`).join('')}</div>
         <button class="btn btn-primary btn-block" data-act="create-ride" style="margin-top:14px">Create ride request & QR</button>
         <p class="muted" style="font-size:12px;margin-top:8px;text-align:center">Passengers can share a QR without registering. Drivers must register and be approved.</p>
         <div id="createdSlot"></div>
@@ -432,9 +439,11 @@
       <div class="page-head"><div><h1>Ride request</h1><p>${mine ? 'Your request' : 'Shared request · negotiate the fare'}</p></div>
         <span class="pill ${status === 'PENDING' ? 'warn' : ''}" id="rideStatusPill">${esc(status)}</span></div>
       <section class="card share-card">
+        ${(() => { const idx = status === 'COMPLETED' ? 4 : status === 'IN_PROGRESS' ? 3 : status === 'AGREED' ? 2 : (offers.length || p.driver) ? 1 : 0; return `<div class="steps">${['Request', 'Driver', 'Agreed', 'Trip', 'Done'].map((x, i) => `<span class="${i < idx ? 'done' : i === idx ? 'on' : ''}">${x}</span>`).join('')}</div>`; })()}
         ${shareHeaderHTML(p, 'request')}
         ${routeCardHTML(p)}
         ${statsChipsHTML(p)}
+        ${safeKm(p.km) && (safeRate(p.rate) || safeRate(p.agreedRate)) ? `<div class="fare-line"><span>${Number(p.km).toFixed(1)} km × ${U.rate(safeRate(p.agreedRate) || safeRate(p.rate))}/km</span><b>${U.money(Number(p.km) * Number(safeRate(p.agreedRate) || safeRate(p.rate)))}</b></div>` : ''}
         ${p.expiresAt ? `<div class="countdown">Expires in ${deadlineHTML(p.expiresAt)}</div>` : ''}
         <div id="agreedBanner" class="agreed-banner" ${['AGREED','IN_PROGRESS','COMPLETED'].includes(status) ? '' : 'hidden'}>${['AGREED','IN_PROGRESS','COMPLETED'].includes(status) ? `Rate agreed: <b>${U.rate(p.agreedRate || p.rate)}/km</b> · ${esc(status)}` : ''}</div>
         <div class="fare-line"><span>Passenger</span><b>${esc(p.passengerName || 'Guest')}${has(p.passengerPhone) ? ' · ' + esc(U.maskPhone(p.passengerPhone)) : ''}</b></div>
@@ -584,7 +593,9 @@
   function driverKycHTML(u, drv) {
     if (drv && drv.status === 'APPROVED') return `<div class="hero" style="padding:14px">Approved driver · ${esc(drv.vehicleNo)}</div>`;
     return `<p class="muted" style="font-size:13px;margin-bottom:12px">Requires name, vehicle, licence and ID proof. Photos go to Google Drive. Admin approval needed.</p>
+      <div class="group-title" style="margin-top:0">Personal</div>
       <div class="field"><label>Full name</label><input class="input" id="drvName" value="${esc(u.name)}" /></div>
+      <div class="group-title">Vehicle</div>
       <div class="field"><label>Vehicle number</label><input class="input" id="drvVehicleNo" placeholder="AP 07 AX 4821" /></div>
       <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
         <div class="field"><label>Vehicle model</label><input class="input" id="drvModel" placeholder="Bajaj RE" /></div>
@@ -598,6 +609,7 @@
       </div>
       <div class="field"><label>Regular route (optional)</label><input class="input" id="drvRoute" placeholder="Kothapet → AU College" /></div>
       <div class="field"><label>Preferred ₹/km</label><input class="input" id="drvRate" type="number" value="12" step="0.5" /></div>
+      <div class="group-title">Documents</div>
       <div class="file-grid">
         ${fileField('fPhoto', 'Photo', 'image/*')}
         ${fileField('fLicense', 'License scan', 'image/*,application/pdf')}
