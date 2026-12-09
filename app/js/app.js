@@ -21,6 +21,7 @@
     poll: null,
     activeRide: null,
     negotiateRide: null,
+    otpFor: null,
     conn: null
   };
   const GUNTUR = [16.3067, 80.4365];
@@ -238,9 +239,16 @@
     const me = myRole || 'passenger';
     return msgs.map((m) => {
       const mine = String(m.by) === me;
-      const who = mine ? 'You' : (m.name || (m.by === 'driver' ? 'Driver' : m.by === 'passenger' ? 'Passenger' : 'User'));
+      const name = m.name || (m.by === 'driver' ? 'Driver' : m.by === 'passenger' ? 'Passenger' : 'User');
+      const who = mine ? 'You' : name;
       const role = m.by ? ` · ${esc(m.by)}` : '';
-      return `<div class="bubble ${mine ? 'me' : 'them'}"><b>${esc(who)}${role}</b>${esc(m.text)}<div class="when">${U.when(m.at)}</div></div>`;
+      return `<div class="msg ${mine ? 'me' : 'them'}">
+        <div class="msg-av">${esc(initials(name))}</div>
+        <div class="msg-body">
+          <div class="msg-who">${esc(who)}${role}</div>
+          <div class="bubble ${mine ? 'me' : 'them'}">${esc(m.text)}</div>
+          <div class="when">${U.when(m.at)}</div>
+        </div></div>`;
     }).join('');
   }
 
@@ -374,7 +382,8 @@
             <button class="btn btn-primary btn-sm" data-act="view-request" data-id="${esc(r.id)}">Open</button>
             <button class="btn btn-ghost btn-sm" data-act="negotiate" data-id="${esc(r.id)}">Negotiate</button>
             <button class="btn btn-ghost btn-sm" data-act="reject" data-id="${esc(r.id)}">Reject</button></div>` : ''}
-          ${r.status === 'AGREED' ? `<div style="padding:0 12px 12px"><button class="btn btn-primary btn-block btn-sm" data-act="start-trip" data-id="${esc(r.id)}">Start trip</button></div>` : ''}
+          ${r.status === 'AGREED' ? `<div style="padding:0 12px 12px"><button class="btn btn-primary btn-block btn-sm" data-act="start-trip" data-id="${esc(r.id)}">Start trip</button>
+            ${S.otpFor === r.id ? `<div style="margin-top:8px"><input class="input" id="startOtp" inputmode="numeric" maxlength="6" placeholder="Enter 6-digit OTP from passenger" /><button class="btn btn-primary btn-block btn-sm" data-act="start-trip-confirm" data-id="${esc(r.id)}" style="margin-top:8px">Confirm & start</button></div>` : ''}</div>` : ''}
           ${r.status === 'IN_PROGRESS' ? `<div style="padding:0 12px 12px"><div class="grid" style="grid-template-columns:1fr 1fr;gap:8px"><button class="btn btn-primary btn-sm" data-act="open-trip" data-id="${esc(r.id)}">Live tracking</button><button class="btn btn-ghost btn-sm" data-act="end-trip" data-id="${esc(r.id)}">End trip</button></div></div>` : ''}
           ${r.status === 'COMPLETED' ? `<div style="padding:0 12px 12px"><div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
             <button class="btn btn-ghost btn-sm" data-act="pay-upi" data-id="${esc(r.id)}">Pay UPI</button>
@@ -401,6 +410,10 @@
     S.qrPayload = p; S.shareRideId = rideId;
     const mine = !!(S.user && p.passengerPhone && String(p.passengerPhone) === String(S.user.phone));
     const status = safeStatus(p.status);
+    let otpInfo = null;
+    if (['AGREED', 'IN_PROGRESS'].includes(status) && rideId && p.qrToken && API.configured()) {
+      try { otpInfo = await API.getStartOtp(rideId, p.qrToken); } catch (e) {}
+    }
     return `${setupBanner()}
       <div class="page-head"><div><h1>Ride request</h1><p>${mine ? 'Your request' : 'Shared request · negotiate the fare'}</p></div>
         <span class="pill ${status === 'PENDING' ? 'warn' : ''}" id="rideStatusPill">${esc(statusLabel(status))}</span></div>
@@ -423,6 +436,14 @@
           <input class="input" id="offerRate" type="number" min="8" max="25" step="0.5" value="${Number(safeRate(p.rate) || 12).toFixed(1)}" /></div>
           <button class="btn btn-primary btn-block" data-act="send-offer" data-id="${esc(rideId)}" data-token="${esc(p.qrToken || '')}">Send counter offer</button>
         </div>` : `<a class="btn btn-primary btn-block" href="#/auth" style="margin-top:14px">Login to respond</a>`}
+        ${status === 'AGREED' ? (isDriver()
+          ? `<div class="card otp-card"><h3>Enter start OTP</h3><p class="muted" style="font-size:13px">Ask the passenger for the 6-digit code on their screen.</p>
+             <input class="input otp-input" id="startOtp" inputmode="numeric" maxlength="6" placeholder="6-digit OTP" />
+             <button class="btn btn-primary btn-block" data-act="start-with-otp" data-id="${esc(rideId)}">Start ride</button></div>`
+          : `<div class="card otp-card"><div class="muted" style="font-size:13px">Show this to your driver to start the ride</div>
+             <div class="start-otp">${esc((otpInfo && otpInfo.otp) || '------')}</div>
+             <div class="muted" style="font-size:12px">Expires in ${otpInfo && otpInfo.expiresAt ? deadlineHTML(otpInfo.expiresAt) : '10:00'}</div></div>`) : ''}
+        ${status === 'IN_PROGRESS' ? '<a class="btn btn-primary btn-block" href="#/ride" style="margin-top:12px">Open live ride</a>' : ''}
         ${rideId ? `<div id="liveThread" class="live-thread">${offersHTML(offers)}</div>
           <div class="chat-panel">
             <h3 class="group-title" style="margin:14px 0 8px">Chat</h3>
@@ -835,6 +856,8 @@
         document.querySelectorAll('[data-act="approve"],[data-act="reject"]').forEach((b) => { b.disabled = true; });
         document.querySelectorAll('[data-act="negotiate"]').forEach((b) => { b.disabled = true; });
       }
+      // once agreed, re-render so the start-OTP card appears without a manual reload
+      if (['AGREED', 'IN_PROGRESS'].includes(r.status) && !document.querySelector('.otp-card') && !document.getElementById('startOtp')) { go(); return; }
     } catch (e) {}
     try {
       const o = await API.getRideOffers(rideId);
@@ -1203,7 +1226,9 @@
       else if (act === 'reject') await decide(id, 'reject', b.dataset.token);
       else if (act === 'send-offer') {
         const rateV = Number($('#offerRate').value);
-        const r = await API.sendOffer(id, rateV, 'counter', b.dataset.token || (S.qrPayload && S.qrPayload.qrToken) || ''); S.negotiateRide = null; toast('Counter sent'); go();
+        const r = await API.sendOffer(id, rateV, 'counter', b.dataset.token || (S.qrPayload && S.qrPayload.qrToken) || ''); S.negotiateRide = null;
+        try { await API.sendMessage({ rideId: id, text: 'Counter offer ' + U.rate(rateV) + '/km', by: isDriver() ? 'driver' : 'passenger', name: (S.user && S.user.name) || (isDriver() ? 'Driver' : 'Passenger') }); } catch (e) {}
+        toast('Counter sent'); go();
       }
       else if (act === 'accept-offer') { await API.acceptOffer(id, b.dataset.offer); toast('Offer accepted'); go(); }
       else if (act === 'start-trip') {
@@ -1212,7 +1237,18 @@
           try { await new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, { enableHighAccuracy: true, timeout: 8000 })); }
           catch (e) { toast('Driver must enable GPS to start the trip'); return; }
         }
+        if (isDriver()) { S.otpFor = id; go(); return; }
         const r = await API.startTrip(id); S.activeRide = id; localStorage.setItem('mp2.activeRide', id); S.liveRide = r; toast('Trip started'); nav('ride');
+      }
+      else if (act === 'start-trip-confirm') {
+        const otp = ($('#startOtp') && $('#startOtp').value.trim()) || '';
+        if (!/^\d{6}$/.test(otp)) { toast('Enter the 6-digit OTP'); return; }
+        const r = await API.startTrip(id, otp); S.otpFor = null; S.activeRide = id; localStorage.setItem('mp2.activeRide', id); S.liveRide = r; toast('Trip started'); nav('ride');
+      }
+      else if (act === 'start-with-otp') {
+        const otp = ($('#startOtp') && $('#startOtp').value.trim()) || '';
+        if (!/^\d{6}$/.test(otp)) { toast('Enter the 6-digit OTP'); return; }
+        const r = await API.startTrip(id, otp); S.activeRide = id; localStorage.setItem('mp2.activeRide', id); S.liveRide = r; toast('Ride started'); nav('ride');
       }
       else if (act === 'open-trip') { S.activeRide = id; localStorage.setItem('mp2.activeRide', id); S.liveRide = (await API.getRide(id)).ride; nav('ride'); }
       else if (act === 'end-trip') { await API.endTrip(id, 0); localStorage.removeItem('mp2.activeRide'); S.activeRide = null; stopTracking(); toast('Trip ended · fare saved'); pushNotification('Trip ended', 'Fare saved to history.'); nav('requests'); }
@@ -1351,9 +1387,12 @@
         driverId: p.driverId || '', driverName: p.name || ''
       })).id;
     }
-    const rateV = $('#offerRate') ? Number($('#offerRate').value) : 0;
+    const rateV = ($('#offerRate') && Number($('#offerRate').value)) || Number((S.qrPayload && S.qrPayload.rate) || 0);
     const qrToken = token || (S.qrPayload && S.qrPayload.qrToken) || '';
     await API.sendOffer(rideId, rateV, kind, qrToken);
+    const role = isDriver() ? 'driver' : 'passenger';
+    const who = (S.user && S.user.name) || (role === 'driver' ? 'Driver' : 'Passenger');
+    try { await API.sendMessage({ rideId: rideId, text: (kind === 'approve' ? 'Approved at ' : 'Rejected ') + U.rate(rateV) + '/km', by: role, name: who }); } catch (e) {}
     toast(kind === 'approve' ? 'Request approved · rate locked' : 'Request rejected');
     go();
   }

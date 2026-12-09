@@ -34,7 +34,7 @@ var TABS = {
   Rides: ['id', 'passengerId', 'passengerName', 'passengerPhone', 'driverId', 'driverName',
           'from', 'to', 'fromLat', 'fromLng', 'toLat', 'toLng', 'km', 'etaMin', 'rate', 'fare',
           'status', 'createdAt', 'expiresAt', 'agreedRate', 'agreedAt', 'startAt', 'endAt',
-          'actualKm', 'finalFare', 'qrToken'],
+          'actualKm', 'finalFare', 'qrToken', 'startOtp', 'startOtpAt'],
   Offers: ['id', 'rideId', 'actor', 'role', 'rate', 'status', 'createdAt', 'expiresAt'],
   Trips: ['id', 'rideId', 'driverId', 'passengerId', 'agreedRate', 'startAt', 'endAt', 'actualKm', 'finalFare', 'status'],
   Events: ['at', 'kind', 'phone', 'rideId', 'data'],
@@ -515,6 +515,7 @@ function createRide(payload) {
   appendObj('Events', { at: now(), kind: 'ride_created', phone: r.passengerPhone, rideId: id, data: JSON.stringify({ km: km, rate: r.rate }) });
   return r;
 }
+function newStartOtp_() { return String(Math.floor(100000 + Math.random() * 900000)); }
 function etaFor(km) { return Math.max(3, Math.round((Number(km) || 0) / 20 * 60)); }
 
 function getRide(params) {
@@ -557,7 +558,7 @@ function sendOffer(payload, params) {
   }
   if (kind === 'approve') {
     var agreed = Number(payload.rate || r.rate);
-    upsert('Rides', 'id', r.id, { status: 'AGREED', agreedRate: agreed, agreedAt: now(), rate: agreed, fare: +(r.km * agreed).toFixed(2) });
+    upsert('Rides', 'id', r.id, { status: 'AGREED', agreedRate: agreed, agreedAt: now(), rate: agreed, fare: +(r.km * agreed).toFixed(2), startOtp: newStartOtp_(), startOtpAt: now() });
     var all = readTab('Offers').filter(function (o) { return String(o.rideId) === String(r.id); });
     all.forEach(function (o) { upsert('Offers', 'id', o.id, { status: o.status === 'OPEN' ? 'CLOSED' : o.status }); });
     appendObj('Offers', { id: uid('of'), rideId: r.id, actor: actor, role: role, rate: agreed, status: 'ACCEPTED', createdAt: now(), expiresAt: now() });
@@ -583,7 +584,7 @@ function acceptOffer(payload, params) {
   if (!s && String(payload.qrToken || '') !== String(r.qrToken || '')) throw new Error('Login or rescan the QR');
   var actor = s ? s.phone : (r.passengerPhone || 'guest');
   upsert('Offers', 'id', o.id, { status: 'ACCEPTED' });
-  upsert('Rides', 'id', r.id, { status: 'AGREED', agreedRate: o.rate, agreedAt: now(), rate: o.rate, fare: +(r.km * o.rate).toFixed(2) });
+  upsert('Rides', 'id', r.id, { status: 'AGREED', agreedRate: o.rate, agreedAt: now(), rate: o.rate, fare: +(r.km * o.rate).toFixed(2), startOtp: newStartOtp_(), startOtpAt: now() });
   appendObj('Events', { at: now(), kind: 'offer_accepted', phone: actor, rideId: r.id, data: JSON.stringify({ rate: o.rate }) });
   return { ride: findRow('Rides', 'id', r.id) };
 }
@@ -593,9 +594,23 @@ function startTrip(payload, params) {
   var r = findRow('Rides', 'id', payload.rideId);
   if (!r) throw new Error('Ride not found');
   if (r.status !== 'AGREED') throw new Error('Agree a rate before starting the trip');
-  upsert('Rides', 'id', r.id, { status: 'IN_PROGRESS', startAt: now(), driverId: r.driverId || (findRow('Drivers', 'userId', s.user.id) || {}).id || '' });
+  var otp = String(payload.otp || '').trim();
+  var isPassenger = !!(r.passengerPhone && s.user && String(s.user.phone) === String(r.passengerPhone));
+  if (r.startOtp && !isPassenger) {
+    if (Number(r.startOtpAt) && now() - Number(r.startOtpAt) > 10 * 60 * 1000) throw new Error('OTP expired. Ask the passenger to approve again.');
+    if (otp !== String(r.startOtp)) throw new Error('Wrong OTP. Ask the passenger for the code on their screen.');
+  }
+  upsert('Rides', 'id', r.id, { status: 'IN_PROGRESS', startAt: now(), startOtp: '', driverId: r.driverId || (findRow('Drivers', 'userId', s.user.id) || {}).id || '' });
   appendObj('Events', { at: now(), kind: 'trip_start', phone: s.phone, rideId: r.id, data: '' });
   return findRow('Rides', 'id', r.id);
+}
+
+// Passenger side: show the start OTP (only with the ride's QR token).
+function getStartOtp(params) {
+  var r = findRow('Rides', 'id', params.rideId || '');
+  if (!r) throw new Error('Ride not found');
+  if (String(params.qrToken || '') !== String(r.qrToken || '')) throw new Error('Invalid request link');
+  return { otp: r.startOtp || '', expiresAt: (Number(r.startOtpAt) || 0) + 10 * 60 * 1000, status: r.status };
 }
 
 function endTrip(payload, params) {
@@ -698,6 +713,7 @@ function route(action, p, params) {
     case 'acceptOffer': return acceptOffer(p, params);
     case 'getRideOffers': return readTab('Offers').filter(function (o) { return String(o.rideId) === String(params.rideId); });
     case 'startTrip': return startTrip(p, params);
+    case 'getStartOtp': return getStartOtp(params);
     case 'endTrip': return endTrip(p, params);
     case 'saveLocation': return saveLocation(p, params);
     case 'getLocations': return getLocations(params);
