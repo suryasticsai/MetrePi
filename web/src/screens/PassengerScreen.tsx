@@ -35,6 +35,9 @@ export function PassengerScreen() {
   tripRef.current = trip;
   const [notice, setNotice] = useState<string | null>(null);
   const [chat, setChat] = useState<ChatMessage[]>([]);
+  const [startOtp, setStartOtp] = useState<string | null>(null);
+  const startOtpRef = useRef<string | null>(null);
+  startOtpRef.current = startOtp;
 
   const [bandMin, bandMax] = suggestedRateBand(config);
 
@@ -44,6 +47,11 @@ export function PassengerScreen() {
   useEffect(() => {
     if (!trip) setRate(String(bandMax));
   }, [bandMax, trip]);
+
+  // start OTP: shown to the passenger, entered by the driver
+  useEffect(() => {
+    if (trip?.negotiation.state === 'AGREED' && !startOtp) setStartOtp(String(Math.floor(1000 + Math.random() * 9000)));
+  }, [trip?.negotiation.state, startOtp]);
 
   // persist emergency contact
   useEffect(() => storage.setEmergencyContact(emergencyContact), [emergencyContact]);
@@ -99,6 +107,17 @@ export function PassengerScreen() {
         case 'sos':
           setNotice('🆘 SOS received from driver!');
           break;
+        case 'startRequest': {
+          const cur = tripRef.current;
+          if (!cur) break;
+          if (startOtpRef.current && msg.otp === startOtpRef.current) {
+            setTrip(applyEvent(cur, { type: 'START_TRIP' }, config));
+            peer.send({ type: 'start', tripId: cur.id, ts: Date.now() });
+          } else {
+            peer.send({ type: 'startError', tripId: cur.id, reason: 'Wrong OTP. Ask the passenger again.' });
+          }
+          break;
+        }
         case 'chat':
           setChat((list) => appendMessage(list, { id: `${msg.ts}_${msg.role}`, role: msg.role, name: msg.name, text: msg.text, ts: msg.ts }));
           break;
@@ -239,16 +258,10 @@ export function PassengerScreen() {
           <div className="card">
             <h3>Agreed ₹{money(trip.agreedRate ?? 0)}/km</h3>
             {trip.driver && <p className="hint">Driver: {trip.driver.name} · {trip.driver.vehicleReg}</p>}
-            <button type="button" className="btn primary" onClick={() => {
-              setTrip((cur) => {
-                if (!cur) return cur;
-                const next = applyEvent(cur, { type: 'START_TRIP' }, config);
-                peer.send({ type: 'start', tripId: cur.id, ts: Date.now() });
-                return next;
-              });
-            }}>
-              Start trip
-            </button>
+            <div className="otp-card">
+              <p className="hint">Share this OTP with the driver. The ride starts when they enter it.</p>
+              <div className="start-otp">{startOtp ?? '----'}</div>
+            </div>
             <button type="button" className="btn danger" onClick={() => onNegotiationEvent({ type: 'CANCEL' })}>Cancel before start</button>
           </div>
         )}
@@ -301,7 +314,7 @@ export function PassengerScreen() {
           center={pickup ?? drop ?? { lat: 12.9716, lng: 77.5946 }}
           markers={mapMarkers}
           route={route?.geometry}
-          height={260}
+          height={320}
           onPick={async (p) => {
             const label = await reverseGeocode(p.lat, p.lng);
             if (activeTarget === 'pickup') setPickup({ ...p, label });

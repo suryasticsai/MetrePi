@@ -1,0 +1,113 @@
+/** Client for the MetrePi Apps Script backend (same Web App as the app/ build). */
+import type { Role } from './types';
+
+export interface AccountUser {
+  id: string;
+  name: string;
+  phone: string;
+  email: string;
+  role: 'user' | 'driver' | 'admin';
+  status: string;
+  preferredRate?: number;
+  upiId?: string;
+}
+
+export interface DriverRecord {
+  id: string;
+  name: string;
+  vehicleNo: string;
+  vehicleModel?: string;
+  vehicleType?: string;
+  licenseNo: string;
+  idProofType?: string;
+  idProofNo?: string;
+  route?: string;
+  mileage?: string;
+  preferredRate?: number;
+  status: string;
+  photoUrl?: string;
+  licenseUrl?: string;
+  idUrl?: string;
+  vehicleUrl?: string;
+}
+
+interface BackendPayload { ok?: boolean; data?: unknown; error?: string }
+declare global { interface Window { MP_BACKEND_URL?: string } }
+
+const URL_KEY = 'mp2.backendUrl';
+const TOKEN_KEY = 'mp2.token';
+const USER_KEY = 'mp2.user';
+
+export function backendUrl(): string {
+  return ((window.MP_BACKEND_URL || '').trim() || (localStorage.getItem(URL_KEY) || '').trim());
+}
+export function isConfigured(): boolean { return !!backendUrl(); }
+export function getToken(): string { return localStorage.getItem(TOKEN_KEY) || ''; }
+export function setToken(t: string): void { if (t) localStorage.setItem(TOKEN_KEY, t); else localStorage.removeItem(TOKEN_KEY); }
+export function getUser(): AccountUser | null { try { return JSON.parse(localStorage.getItem(USER_KEY) || 'null') as AccountUser | null; } catch { return null; } }
+export function setUser(u: AccountUser | null): void { if (u) localStorage.setItem(USER_KEY, JSON.stringify(u)); else localStorage.removeItem(USER_KEY); }
+export function logout(): void { setToken(''); setUser(null); }
+
+export async function call<T = unknown>(action: string, payload?: unknown, params?: Record<string, string | number>): Promise<T> {
+  const base = backendUrl();
+  if (!base) throw new Error('Backend URL not configured');
+  const q = new URLSearchParams({ action });
+  Object.entries(params || {}).forEach(([k, v]) => q.set(k, String(v)));
+  const token = getToken();
+  if (token) q.set('token', token);
+  const init: RequestInit = { method: payload ? 'POST' : 'GET' };
+  if (payload) {
+    init.headers = { 'Content-Type': 'text/plain;charset=utf-8' };
+    init.body = JSON.stringify(payload);
+  }
+  let text = '';
+  try {
+    const res = await fetch(`${base}${base.includes('?') ? '&' : '?'}${q.toString()}`, init);
+    text = await res.text();
+  } catch {
+    throw new Error('Cannot reach backend. Check your connection.');
+  }
+  let json: BackendPayload;
+  try { json = JSON.parse(text) as BackendPayload; } catch { throw new Error('Backend returned an invalid response'); }
+  if (json.ok === false) throw new Error(json.error || 'Backend error');
+  return json.data as T;
+}
+
+export const api = {
+  ping: () => call<{ now: number }>('ping'),
+  sendOtp: (p: { email?: string; phone?: string; purpose?: string }) => call<{ devCode?: string }>('sendOtp', p),
+  verifyOtp: (p: { email?: string; phone?: string; code: string }) => call<{ token: string; user: AccountUser; driver?: DriverRecord }>('verifyOtp', p),
+  registerWithOtp: (p: { name: string; phone: string; email: string; pin: string; pinConfirm: string; code: string }) => call<{ token: string; user: AccountUser; driver?: DriverRecord }>('registerWithOtp', p),
+  loginWithPin: (phone: string, pin: string) => call<{ token: string; user: AccountUser; driver?: DriverRecord }>('loginWithPin', { phone, pin }),
+  me: () => call<{ user: AccountUser; driver?: DriverRecord }>('me'),
+  registerUser: (p: { name?: string; upiId?: string; preferredRate?: number }) => call<AccountUser>('registerUser', p),
+  registerDriver: (p: Record<string, unknown>) => call<DriverRecord>('registerDriver', p),
+  uploadFile: (file: File) => new Promise<{ fileId: string; url: string; name: string }>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const raw = String(reader.result || '');
+      const data = raw.includes(',') ? raw.split(',')[1] : raw;
+      call('uploadFile', { name: file.name, mime: file.type || 'application/octet-stream', data }).then((r) => resolve(r as { fileId: string; url: string; name: string })).catch(reject);
+    };
+    reader.onerror = () => reject(new Error('Could not read file'));
+    reader.readAsDataURL(file);
+  }),
+  listDrivers: () => call<DriverRecord[]>('listDrivers'),
+  getPublicDriver: (driverId: string) => call<DriverRecord>('getPublicDriver', undefined, { driverId }),
+  createRide: (p: Record<string, unknown>) => call<{ id: string; qrToken: string; expiresAt: number }>('createRide', p),
+  getRide: (id: string) => call<{ ride: Record<string, unknown>; offers: Record<string, unknown>[]; driver?: DriverRecord }>('getRide', undefined, { id }),
+  sendOffer: (rideId: string, rate: number, kind: string, qrToken?: string) => call('sendOffer', { rideId, rate, kind, qrToken }),
+  getRideOffers: (rideId: string) => call<Record<string, unknown>[]>('getRideOffers', undefined, { rideId }),
+  startTrip: (rideId: string, otp?: string) => call('startTrip', { rideId, otp }),
+  endTrip: (rideId: string, km?: number) => call('endTrip', { rideId, km }),
+  getStartOtp: (rideId: string, qrToken: string) => call<{ otp: string; expiresAt: number; status: string }>('getStartOtp', undefined, { rideId, qrToken }),
+  sendMessage: (p: { rideId: string; text: string; by: Role | string; name: string }) => call('sendMessage', p),
+  listMessages: (rideId: string) => call<Array<{ at: number; by: string; name: string; text: string }>>('listMessages', undefined, { rideId }),
+  saveLocation: (p: { rideId: string; lat: number; lng: number; ts?: number }) => call('saveLocation', p),
+  getLocations: (rideId: string) => call<Array<{ lat: number; lng: number; ts: number }>>('getLocations', undefined, { rideId }),
+  adminListDrivers: () => call<DriverRecord[]>('adminListDrivers'),
+  adminApprove: (id: string, approve: boolean) => call('adminApprove', { id, approve }),
+  adminStats: () => call<Record<string, number>>('adminStats'),
+  adminNotify: (p: { title: string; body: string; target: string }) => call('adminNotify', p),
+  upiLink: (payee: string, amount: number, name?: string) => call<{ upi: string }>('upiLink', undefined, { payee, amount, name: name || 'Driver' }),
+};

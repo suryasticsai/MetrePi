@@ -34,6 +34,8 @@ export function DriverScreen() {
   const [config] = useState(() => storage.getFareConfig(DEFAULT_FARE_CONFIG));
   const [notice, setNotice] = useState<string | null>(null);
   const [chat, setChat] = useState<ChatMessage[]>([]);
+  const [otpInput, setOtpInput] = useState('');
+  const [otpError, setOtpError] = useState('');
 
   // persist profile
   useEffect(() => {
@@ -144,6 +146,9 @@ export function DriverScreen() {
         case 'sos':
           setNotice('🆘 SOS from passenger!');
           break;
+        case 'startError':
+          setOtpError(msg.reason);
+          break;
         case 'chat':
           setChat((list) => appendMessage(list, { id: `${msg.ts}_${msg.role}`, role: msg.role, name: msg.name, text: msg.text, ts: msg.ts }));
           break;
@@ -229,8 +234,14 @@ export function DriverScreen() {
         {state === 'AGREED' && (
           <div className="card">
             <h3>Agreed ₹{money(trip.agreedRate ?? 0)}/km</h3>
-            <p className="hint">Waiting for passenger to start the trip…</p>
-            <button type="button" className="btn danger" onClick={() => onNegotiationEvent({ type: 'CANCEL' })}>Cancel</button>
+            <p className="hint">Ask the passenger for the 4-digit start OTP.</p>
+            <label className="field-label">Start OTP</label>
+            <input value={otpInput} onChange={(e) => { setOtpInput(e.target.value.replace(/\D/g, '').slice(0, 4)); setOtpError(''); }} inputMode="numeric" maxLength={4} placeholder="4-digit OTP" />
+            {otpError && <p className="hint error" role="alert">{otpError}</p>}
+            <div className="row">
+              <button type="button" className="btn primary" disabled={otpInput.length !== 4} onClick={() => peer.send({ type: 'startRequest', tripId: trip.id, otp: otpInput })}>Start ride</button>
+              <button type="button" className="btn danger" onClick={() => onNegotiationEvent({ type: 'CANCEL' })}>Cancel</button>
+            </div>
           </div>
         )}
 

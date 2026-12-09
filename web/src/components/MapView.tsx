@@ -102,7 +102,14 @@ export function MapView({
 
     if (route && route.length > 1) {
       const latlngs = route.map((c) => [c[1] ?? 0, c[0] ?? 0] as [number, number]);
-      L.polyline(latlngs, { color: '#0969da', weight: 4, opacity: 0.7 }).addTo(group);
+      L.polyline(latlngs, { color: '#0b6b3a', weight: 3, opacity: 0.85 }).addTo(group);
+    } else if (markers.length > 1) {
+      // thin dashed connector when no routed geometry yet
+      const first = markers[0];
+      const second = markers[1];
+      if (first && second) {
+        L.polyline([[first.lat, first.lng], [second.lat, second.lng]], { color: '#0b6b3a', weight: 1.5, opacity: 0.6, dashArray: '4 6' }).addTo(group);
+      }
     }
 
     if (track && track.length > 1) {
@@ -124,7 +131,7 @@ export function MapView({
     if (followDriver && driver) {
       map.setView([driver.lat, driver.lng], Math.max(map.getZoom(), 15));
     } else if (pts.length > 1) {
-      map.fitBounds(L.latLngBounds(pts).pad(0.2));
+      map.fitBounds(L.latLngBounds(pts), { padding: [40, 40], maxZoom: 16 });
     } else if (pts.length === 1 && pts[0]) {
       map.setView(pts[0], map.getZoom());
     }

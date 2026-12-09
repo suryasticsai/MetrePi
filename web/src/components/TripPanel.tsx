@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { MapView } from './MapView';
 import { FareBreakdownView } from './FareBreakdown';
 import { SosButton } from './SosButton';
+import { StarIcon } from './Icons';
 import { calculateFare, money } from '../lib/fare';
 import { haversineKm } from '../lib/geo';
 import { buildUpiLink } from '../lib/upi';
@@ -138,6 +139,16 @@ export function TripPanel({ trip, role, config, onUpdate, send, shareUrl }: Prop
       {completed && trip.finalFare && (
         <>
           <FareBreakdownView fare={trip.finalFare} />
+          <div className="rate-driver">
+            <p className="hint">Rate your driver</p>
+            <div className="stars">
+              {[1, 2, 3, 4, 5].map((n) => (
+                <button key={n} type="button" className={n <= (trip.driverRating ?? 0) ? 'on' : ''} onClick={() => onUpdate({ ...trip, driverRating: n })} aria-label={`${n} stars`}>
+                  <StarIcon size={22} filled={n <= (trip.driverRating ?? 0)} />
+                </button>
+              ))}
+            </div>
+          </div>
           <p className="hint">Tracked GPS distance: {tracked.toFixed(2)} km (fare uses routed {trip.distanceKm.toFixed(2)} km).</p>
           <div className="row">
             {upi ? <a className="btn primary" href={upi}>Pay driver ₹{money(trip.finalFare.total)} via UPI</a> : <p className="hint">Driver hasn't added a UPI ID — pay cash.</p>}

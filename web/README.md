@@ -3,6 +3,8 @@
 A **fully static, no-backend** MetrePi build (Vite + React + TypeScript, pnpm), deployed to GitHub Pages at
 **https://suryasticsai.github.io/MetrePi/metrepi/** by `../.github/workflows/deploy-pages.yml`.
 
+Accounts (email OTP + PIN), bottom navigation, home dashboard, driver KYC with admin approval, and chat are in the React app; the backend URL is injected from the `METREPI_BACKEND_URL` GitHub variable.
+
 This app is **added alongside** the original root prototype + `app/` no-build app; nothing original is removed.
 
 ## What it does

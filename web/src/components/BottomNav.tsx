@@ -1,0 +1,23 @@
+import { HomeIcon, MapIcon, ScanIcon, UserIcon } from './Icons';
+
+export type Tab = 'home' | 'ride' | 'scan' | 'account';
+
+const TABS = [
+  { id: 'home' as const, label: 'Home', Icon: HomeIcon },
+  { id: 'ride' as const, label: 'Ride', Icon: MapIcon },
+  { id: 'scan' as const, label: 'Scan', Icon: ScanIcon },
+  { id: 'account' as const, label: 'Account', Icon: UserIcon },
+];
+
+export function BottomNav({ tab, onChange }: { tab: Tab; onChange: (t: Tab) => void }) {
+  return (
+    <nav className="bottom-nav" aria-label="Main">
+      {TABS.map(({ id, label, Icon }) => (
+        <button key={id} type="button" className={tab === id ? 'on' : ''} onClick={() => onChange(id)} aria-current={tab === id ? 'page' : undefined}>
+          <Icon size={21} />
+          <span>{label}</span>
+        </button>
+      ))}
+    </nav>
+  );
+}

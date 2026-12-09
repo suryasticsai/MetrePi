@@ -45,6 +45,7 @@ export function ChatPanel({ myRole, messages, onSend, disabled }: Props) {
           })
         )}
       </div>
+      {disabled && <p className="hint">Waiting for the realtime connection. Messages send as soon as it opens.</p>}
       <form className="chat-input" onSubmit={submit}>
         <input
           value={text}

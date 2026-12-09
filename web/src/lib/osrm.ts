@@ -24,12 +24,13 @@ export async function getRoute(from: LatLng, to: LatLng, signal?: AbortSignal): 
     return { distanceKm: 0, source: 'straight-line' };
   }
   const coords = `${from.lng},${from.lat};${to.lng},${to.lat}`;
-  const url = `${OSRM_BASE_URL}/route/v1/driving/${coords}?overview=full&geometries=geojson`;
+  const url = `${OSRM_BASE_URL}/route/v1/driving/${coords}?overview=full&geometries=geojson&alternatives=true`;
   try {
     const res = await fetch(url, { signal, headers: { Accept: 'application/json' } });
     if (!res.ok) throw new Error(`OSRM ${res.status}`);
     const data = (await res.json()) as OsrmResponse;
-    const route = data.routes?.[0];
+    // prefer the shortest route by distance for a fair per-km price
+    const route = (data.routes || []).slice().sort((a, b) => a.distance - b.distance)[0];
     if (!route || typeof route.distance !== 'number') throw new Error('OSRM no route');
     return {
       distanceKm: route.distance / 1000,

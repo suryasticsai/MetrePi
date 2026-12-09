@@ -1,0 +1,61 @@
+import type { Tab } from '../components/BottomNav';
+import { CarIcon, MapIcon, ScanIcon, UserIcon } from '../components/Icons';
+import type { Trip } from '../lib/types';
+import { money } from '../lib/fare';
+
+interface Props {
+  name?: string;
+  history: Trip[];
+  onNavigate: (t: Tab) => void;
+}
+
+/** Landing dashboard: hero, quick actions and recent trips. */
+export function HomeScreen({ name, history, onNavigate }: Props) {
+  const actions: Array<{ tab: Tab; title: string; sub: string; Icon: typeof MapIcon }> = [
+    { tab: 'ride', title: 'Request a ride', sub: 'Set drop and rate', Icon: MapIcon },
+    { tab: 'scan', title: 'Scan QR', sub: 'Join or view', Icon: ScanIcon },
+    { tab: 'ride', title: 'Live ride', sub: 'Track and pay', Icon: CarIcon },
+    { tab: 'account', title: 'Account', sub: 'Profile and KYC', Icon: UserIcon },
+  ];
+
+  return (
+    <div className="screen home">
+      <section className="hero-home">
+        <img className="hero-logo-img" src="./metrepi-logo.png" alt="MetrePi" />
+        <h1>{name ? `Hi, ${name.split(' ')[0]}` : 'Your ride, your rate'}</h1>
+        <p>Agree a fair per-km fare with the driver. No commission. Cash or UPI direct.</p>
+        <div className="row">
+          <button type="button" className="btn primary" onClick={() => onNavigate('ride')}>Request a ride</button>
+          <button type="button" className="btn" onClick={() => onNavigate('scan')}>Scan QR</button>
+        </div>
+      </section>
+
+      <div className="quick-grid">
+        {actions.map(({ tab, title, sub, Icon }, i) => (
+          <button key={title + i} type="button" className="quick-card" onClick={() => onNavigate(tab)}>
+            <span className="q-ico"><Icon size={20} /></span>
+            <span className="q-title">{title}</span>
+            <span className="q-sub">{sub}</span>
+          </button>
+        ))}
+      </div>
+
+      <section className="card">
+        <h3>Recent trips</h3>
+        {history.length === 0 ? (
+          <p className="hint">No trips yet. Complete a ride to see it here.</p>
+        ) : (
+          <ul className="trip-list">
+            {history.slice(0, 6).map((t) => (
+              <li key={t.id}>
+                <span>{t.pickup.label} → {t.drop.label}</span>
+                <span className="hint">{t.distanceKm.toFixed(1)} km · ₹{money(t.agreedRate ?? t.suggestedRate)}/km</span>
+                {t.finalFare && <strong>₹{money(t.finalFare.total)}</strong>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}

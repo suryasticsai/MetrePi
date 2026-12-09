@@ -21,6 +21,7 @@ export class TripPeer {
   readonly peerId: string;
   private peer: Peer | null = null;
   private conns = new Set<DataConnection>();
+  private pending: PeerMessage[] = [];
   private onMessage: PeerMessageHandler;
   onError: (err: unknown) => void = () => {};
   onOpen: (id: string) => void = () => {};
@@ -75,6 +76,7 @@ export class TripPeer {
     conn.on('data', (data) => {
       if (isPeerMessage(data)) this.onMessage(data, conn);
     });
+    conn.on('open', () => this.flush());
     conn.on('close', () => this.conns.delete(conn));
     conn.on('error', () => this.conns.delete(conn));
     // If already open, nothing else needed; PeerJS fires 'open' on conn.
@@ -100,9 +102,19 @@ export class TripPeer {
   }
 
   send(msg: PeerMessage): void {
+    let sent = false;
     for (const conn of this.conns) {
-      if (conn.open) conn.send(msg);
+      if (conn.open) { conn.send(msg); sent = true; }
     }
+    // keep messages until a channel is open (chat survives a slow connection)
+    if (!sent) this.pending = [...this.pending, msg].slice(-50);
+  }
+
+  private flush(): void {
+    if (!this.pending.length) return;
+    const queue = this.pending;
+    this.pending = [];
+    for (const msg of queue) for (const conn of this.conns) if (conn.open) conn.send(msg);
   }
 
   sendTo(conn: DataConnection, msg: PeerMessage): void {

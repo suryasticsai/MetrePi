@@ -56,9 +56,13 @@ jobs:
           cache-dependency-path: web/pnpm-lock.yaml
 
       - name: Build MetrePi web app -> /metrepi
+        env:
+          METREPI_BACKEND_URL: ${{ vars.METREPI_BACKEND_URL }}
         run: |
           cd web
           pnpm install --frozen-lockfile
+          # inject backend URL (never shown on UI)
+          if [ -n "$METREPI_BACKEND_URL" ]; then printf 'window.MP_BACKEND_URL = "%s";\n' "$METREPI_BACKEND_URL" > public/config.js; else printf 'window.MP_BACKEND_URL = "";\n' > public/config.js; fi
           pnpm test
           pnpm build
           cd ..

@@ -141,6 +141,8 @@ export interface Trip {
   /** GPS pings recorded during trip. */
   pings: TripPing[];
   finalFare?: FareBreakdown;
+  /** Passenger rating of the driver after the trip (1-5). */
+  driverRating?: number;
   /** Family/emergency contact for trip sharing + SOS. */
   emergencyContact?: string;
 }
@@ -178,6 +180,8 @@ export type PeerMessage =
   | { type: 'accept'; perKmRate: number; tripId: string }
   | { type: 'cancel'; tripId: string; reason?: string }
   | { type: 'start'; tripId: string; ts: number }
+  | { type: 'startRequest'; tripId: string; otp: string }
+  | { type: 'startError'; tripId: string; reason: string }
   | { type: 'location'; tripId: string; lat: number; lng: number; ts: number; accuracy?: number }
   | { type: 'end'; tripId: string; ts: number }
   | { type: 'sos'; tripId: string; ts: number; lat?: number; lng?: number }
