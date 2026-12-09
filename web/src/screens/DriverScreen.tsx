@@ -3,6 +3,9 @@ import { QrScanner } from '../components/QrScanner';
 import { MapView } from '../components/MapView';
 import { NegotiationPanel } from '../components/NegotiationPanel';
 import { TripPanel } from '../components/TripPanel';
+import { ChatPanel } from '../components/ChatPanel';
+import { Stepper } from '../components/Stepper';
+import { appendMessage, makeMessage, type ChatMessage } from '../lib/chat';
 import { DEFAULT_FARE_CONFIG } from '../lib/constants';
 import { calculateFare, money } from '../lib/fare';
 import { isInviteFresh, parseInvite } from '../lib/qr';
@@ -30,6 +33,7 @@ export function DriverScreen() {
   tripRef.current = trip;
   const [config] = useState(() => storage.getFareConfig(DEFAULT_FARE_CONFIG));
   const [notice, setNotice] = useState<string | null>(null);
+  const [chat, setChat] = useState<ChatMessage[]>([]);
 
   // persist profile
   useEffect(() => {
@@ -140,6 +144,9 @@ export function DriverScreen() {
         case 'sos':
           setNotice('🆘 SOS from passenger!');
           break;
+        case 'chat':
+          setChat((list) => appendMessage(list, { id: `${msg.ts}_${msg.role}`, role: msg.role, name: msg.name, text: msg.text, ts: msg.ts }));
+          break;
         default:
           break;
       }
@@ -196,6 +203,7 @@ export function DriverScreen() {
     return (
       <div className="screen">
         {notice && <div className="banner">{notice}</div>}
+        <Stepper state={trip.negotiation.state} />
         {profileCard}
         <div className="card">
           <div className="trip-head">
@@ -232,6 +240,14 @@ export function DriverScreen() {
 
         {(state === 'CANCELLED' || state === 'EXPIRED') && (
           <button type="button" className="btn primary" onClick={() => { setTrip(null); setInvite(null); connectedRef.current = false; }}>Back</button>
+        )}
+
+        {!['CANCELLED', 'EXPIRED'].includes(state ?? '') && (
+          <ChatPanel myRole="driver" messages={chat} disabled={!peer.ready} onSend={(text) => {
+            const msg = makeMessage('driver', profile.name || 'Driver', text);
+            setChat((list) => appendMessage(list, msg));
+            peer.send({ type: 'chat', tripId: trip.id, role: 'driver', name: msg.name, text: msg.text, ts: msg.ts });
+          }} />
         )}
       </div>
     );

@@ -17,6 +17,8 @@ Per-km fare negotiation for auto-rickshaw commuters. No commission. Cash/UPI dir
 - **Payment:** UPI deep link `upi://pay`, cash; MetrePi never holds/transfers/processes money.
 - **Safety:** SOS → **112** + emergency contact + trip-share link.
 - **Driver:** profile + KYC *capture* (verification needs the production backend).
+- **Chat:** named left/right message bubbles between passenger and driver over the same PeerJS channel.
+- **Progress stepper:** Request → QR → Driver → Offer → Agreed → Trip → Done.
 - **PWA:** installable manifest + light service worker (app-shell cache; network-first; cross-origin APIs not cached). Trip history in localStorage.
 
 ## Run

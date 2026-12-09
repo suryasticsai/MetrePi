@@ -181,4 +181,5 @@ export type PeerMessage =
   | { type: 'location'; tripId: string; lat: number; lng: number; ts: number; accuracy?: number }
   | { type: 'end'; tripId: string; ts: number }
   | { type: 'sos'; tripId: string; ts: number; lat?: number; lng?: number }
-  | { type: 'ping'; tripId: string };
+  | { type: 'ping'; tripId: string }
+  | { type: 'chat'; tripId: string; role: Role; name: string; text: string; ts: number };

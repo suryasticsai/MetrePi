@@ -4,6 +4,9 @@ import { MapView } from '../components/MapView';
 import { QrPanel } from '../components/QrPanel';
 import { NegotiationPanel } from '../components/NegotiationPanel';
 import { TripPanel } from '../components/TripPanel';
+import { ChatPanel } from '../components/ChatPanel';
+import { Stepper } from '../components/Stepper';
+import { appendMessage, makeMessage, type ChatMessage } from '../lib/chat';
 import { DEFAULT_FARE_CONFIG } from '../lib/constants';
 import { clampRate, money, suggestedRateBand } from '../lib/fare';
 import { buildInvite, inviteLink } from '../lib/qr';
@@ -31,6 +34,7 @@ export function PassengerScreen() {
   const tripRef = useRef<Trip | null>(null);
   tripRef.current = trip;
   const [notice, setNotice] = useState<string | null>(null);
+  const [chat, setChat] = useState<ChatMessage[]>([]);
 
   const [bandMin, bandMax] = suggestedRateBand(config);
 
@@ -94,6 +98,9 @@ export function PassengerScreen() {
         }
         case 'sos':
           setNotice('🆘 SOS received from driver!');
+          break;
+        case 'chat':
+          setChat((list) => appendMessage(list, { id: `${msg.ts}_${msg.role}`, role: msg.role, name: msg.name, text: msg.text, ts: msg.ts }));
           break;
         default:
           break;
@@ -194,6 +201,7 @@ export function PassengerScreen() {
     return (
       <div className="screen">
         {notice && <div className="banner">{notice}</div>}
+        <Stepper state={trip.negotiation.state} />
         <div className="card">
           <div className="trip-head">
             <h2>Ride request</h2>
@@ -258,6 +266,14 @@ export function PassengerScreen() {
 
         {(state === 'CANCELLED' || state === 'EXPIRED') && (
           <button type="button" className="btn primary" onClick={() => setTrip(null)}>Start over</button>
+        )}
+
+        {!['CANCELLED', 'EXPIRED'].includes(state ?? '') && (
+          <ChatPanel myRole="passenger" messages={chat} disabled={!peer.ready} onSend={(text) => {
+            const msg = makeMessage('passenger', 'Passenger', text);
+            setChat((list) => appendMessage(list, msg));
+            peer.send({ type: 'chat', tripId: trip.id, role: 'passenger', name: msg.name, text: msg.text, ts: msg.ts });
+          }} />
         )}
 
         {state === 'COMPLETED' && <button type="button" className="btn" onClick={() => setTrip(null)}>New ride</button>}
