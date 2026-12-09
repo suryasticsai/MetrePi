@@ -33,6 +33,13 @@
   function toast(msg) { toastEl.textContent = msg; toastEl.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => toastEl.classList.remove('show'), 2800); }
   function stopTimers() { timers.forEach(clearInterval); timers = []; }
   function every(ms, fn) { const t = setInterval(fn, ms); timers.push(t); return t; }
+  function skeletonHTML() {
+    return `<div class="skeleton">
+      <div class="sk-card"><div class="sk-line w40"></div><div class="sk-line"></div><div class="sk-line w70"></div></div>
+      <div class="sk-card"><div class="sk-line w30"></div><div class="sk-line"></div><div class="sk-line w50"></div></div>
+      <div class="sk-card"><div class="sk-line w60"></div><div class="sk-line"></div></div>
+    </div>`;
+  }
   function startProgress() { /* no top loader; silent */ }
   function finishProgress() { const p = $('#progress'); if (p) p.classList.remove('active'); }
   function applyTheme() { document.documentElement.dataset.theme = localStorage.getItem('mp2.theme') || 'light'; }
@@ -97,11 +104,13 @@
       if (S.user) { topAv.hidden = false; topAv.textContent = (S.user.name || 'MP').slice(0, 2).toUpperCase(); topAv.dataset.act = 'toggle-avatar'; topAv.className = 'avatar'; topAv.title = 'Account'; }
       else { topAv.hidden = false; topAv.textContent = 'Login'; topAv.dataset.act = 'login-link'; topAv.className = 'btn btn-ghost'; topAv.title = 'Login'; }
     }
+    let rendered = false;
+    const sk = setTimeout(() => { if (!rendered) view.innerHTML = skeletonHTML(); }, 140);
     try {
       view.innerHTML = await fn(r.q);
     } catch (e) {
       view.innerHTML = `<section class="card"><h3>Could not load</h3><p class="muted">${esc(e.message)}</p><a class="btn btn-primary" href="#/settings">Check setup</a></section>`;
-    }
+    } finally { rendered = true; clearTimeout(sk); }
     view.focus({ preventScroll: true });
     window.scrollTo(0, 0);
     try { bindView(r.path, r.q); } catch (e) { /* binding issues must not hide the UI */ }
@@ -432,6 +441,8 @@
       try { msgs = await API.listMessages(rideId); } catch (e) {}
     }
     p = sanitizeShare(p);
+    const openOffer = offers.slice().reverse().filter((o) => String(o.status) === 'OPEN')[0];
+    if (openOffer && safeRate(openOffer.rate)) p.rate = safeRate(openOffer.rate);
     S.qrPayload = p; S.shareRideId = rideId;
     const mine = !!(S.user && p.passengerPhone && String(p.passengerPhone) === String(S.user.phone));
     const status = safeStatus(p.status);
@@ -446,6 +457,7 @@
         ${safeKm(p.km) && (safeRate(p.rate) || safeRate(p.agreedRate)) ? `<div class="fare-line"><span>${Number(p.km).toFixed(1)} km × ${U.rate(safeRate(p.agreedRate) || safeRate(p.rate))}/km</span><b>${U.money(Number(p.km) * Number(safeRate(p.agreedRate) || safeRate(p.rate)))}</b></div>` : ''}
         ${p.expiresAt ? `<div class="countdown">Expires in ${deadlineHTML(p.expiresAt)}</div>` : ''}
         <div id="agreedBanner" class="agreed-banner" ${['AGREED','IN_PROGRESS','COMPLETED'].includes(status) ? '' : 'hidden'}>${['AGREED','IN_PROGRESS','COMPLETED'].includes(status) ? `Rate agreed: <b>${U.rate(p.agreedRate || p.rate)}/km</b> · ${esc(status)}` : ''}</div>
+        <div id="latestOffer" class="countdown">${openOffer ? `Latest counter: <b>${U.rate(openOffer.rate)}/km</b> by ${esc(openOffer.role || openOffer.actor || 'user')}` : ''}</div>
         <div class="fare-line"><span>Passenger</span><b>${esc(p.passengerName || 'Guest')}${has(p.passengerPhone) ? ' · ' + esc(U.maskPhone(p.passengerPhone)) : ''}</b></div>
         ${has(p.driverName) || p.driver ? `<div class="fare-line"><span>Driver</span><b>${esc(p.driverName || (p.driver && p.driver.name) || 'Assigned')}</b></div>` : ''}
         ${rideId && (S.user || p.qrToken) ? `<div class="grid" style="grid-template-columns:1fr 1fr;gap:8px;margin-top:12px">
@@ -534,6 +546,7 @@
         <div class="auth-title-row"><h1>Login Account</h1><i data-lucide="circle-user"></i></div>
         <p class="muted">Hello, welcome back to our account!</p>
         <div class="seg auth-tabs" id="loginTabs"><button class="on" data-login-mode="email">Email</button><button data-login-mode="phone">Phone Number</button></div>
+        <div class="seg auth-tabs" id="loginRole"><button class="on" data-login-role="user">Login as User</button><button data-login-role="driver">Login as Driver</button></div>
         <div class="field"><label id="loginLabel">Email Address</label><input class="input" id="loginNumber" placeholder="Enter Email Address" /></div>
         <div class="field"><label>PIN</label><input class="input" id="loginPin" type="password" inputmode="numeric" maxlength="4" placeholder="Enter PIN" /></div>
         <a class="forgot" href="#/verify">Forgot PIN?</a>
@@ -626,6 +639,7 @@
       <section class="card glass auth-card auth-simple">
         ${LOGO}
         <h1>Create Account</h1><p class="muted">Join the MetrePi family today!</p>
+        <div class="seg auth-tabs" id="signupRole"><button class="on" data-signup-role="user">User</button><button data-signup-role="driver">Driver</button><button data-signup-role="both">Both</button></div>
         <div class="field"><label>Full Name</label><input class="input" id="regName" placeholder="Enter Full Name" /></div>
         <div class="field"><label>Email Address</label><input class="input" id="regEmail" type="email" placeholder="Enter Email Address" /></div>
         <div class="field"><label>Phone number <span class="muted">(optional)</span></label><div class="phone-wrap"><select class="country"><option>🇮🇳 +91</option><option>+1</option><option>+44</option></select><input class="input" id="regPhone" inputmode="numeric" placeholder="Phone number" /></div></div>
@@ -872,6 +886,15 @@
       const offers = Array.isArray(o) ? o : (o.offers || []);
       const box = document.getElementById('liveThread');
       if (box) box.innerHTML = offersHTML(offers);
+      const latest = offers.slice().reverse().filter((x) => String(x.status) === 'OPEN')[0];
+      if (latest) {
+        const inp = document.getElementById('offerRate');
+        if (inp && document.activeElement !== inp) inp.value = Number(latest.rate).toFixed(1);
+        const lo = document.getElementById('latestOffer');
+        if (lo) lo.innerHTML = `Latest counter: <b>${U.rate(latest.rate)}/km</b> by ${esc(latest.role || latest.actor || 'user')}`;
+        const ap = document.querySelector('[data-act="approve"]');
+        if (ap) ap.textContent = 'Approve ₹' + Number(latest.rate).toFixed(1);
+      }
     } catch (e) {}
     try {
       const msgs = await API.listMessages(rideId);
@@ -909,6 +932,8 @@
     const chatMsg = $('#chatMsg'); if (chatMsg) chatMsg.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); const btn = document.querySelector('[data-act="send-chat"]'); if (btn) btn.click(); } });
     // OTP six-box auto-advance
     document.querySelectorAll('.otp-box').forEach((box) => { box.addEventListener('input', () => { box.value = box.value.replace(/\D/g,'').slice(0,1); if (box.value) { const next = box.nextElementSibling; if (next && next.classList.contains('otp-box')) next.focus(); } }); box.addEventListener('keydown', (e) => { if (e.key === 'Backspace' && !box.value) { const prev = box.previousElementSibling; if (prev && prev.classList.contains('otp-box')) prev.focus(); } }); });
+    document.querySelectorAll('[data-login-role]').forEach((b) => b.addEventListener('click', () => { document.querySelectorAll('[data-login-role]').forEach((x) => x.classList.toggle('on', x === b)); S.loginRole = b.dataset.loginRole; }));
+    document.querySelectorAll('[data-signup-role]').forEach((b) => b.addEventListener('click', () => { document.querySelectorAll('[data-signup-role]').forEach((x) => x.classList.toggle('on', x === b)); S.signupRole = b.dataset.signupRole; }));
     document.querySelectorAll('[data-login-mode]').forEach((b) => b.addEventListener('click', () => { document.querySelectorAll('[data-login-mode]').forEach((x) => x.classList.toggle('on', x === b)); const inp = $('#loginNumber'); if (inp) inp.placeholder = b.dataset.loginMode === 'phone' ? 'Enter Phone Number' : 'Enter Email Address'; const lab = $('#loginLabel'); if (lab) lab.textContent = b.dataset.loginMode === 'phone' ? 'Phone Number' : 'Email Address'; }));
     document.querySelectorAll('[data-verify-mode]').forEach((b) => b.addEventListener('click', () => { document.querySelectorAll('[data-verify-mode]').forEach((x) => x.classList.toggle('on', x === b)); }));
   }
@@ -1258,7 +1283,7 @@
       else if (act === 'track') { S.activeRide = id; localStorage.setItem('mp2.activeRide', id); S.liveRide = (await API.getRide(id)).ride; nav('ride'); }
       else if (act === 'login-pin') {
         const login = $('#loginNumber').value.trim(), pin = $('#loginPin').value.trim();
-        const r = await API.loginWithPin(login, pin); API.setToken(r.token); API.setUser(r.user); S.user = r.user; if (r.user && r.user.preferredRate) U.setDraft({ rate: Number(r.user.preferredRate) }); localStorage.setItem('mp2.login', login); toast('Logged in'); go();
+        const r = await API.loginWithPin(login, pin); API.setToken(r.token); API.setUser(r.user); S.user = r.user; if (r.user && r.user.preferredRate) U.setDraft({ rate: Number(r.user.preferredRate) }); localStorage.setItem('mp2.login', login); toast('Logged in'); if (S.loginRole === 'driver') go(); else nav('home');
       }
       else if (act === 'login-otp-start') {
         const login = $('#loginNumber').value.trim();
@@ -1272,7 +1297,7 @@
         let r;
         if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(login)) { r = await API.verifyOtp(login, code); }
         else { r = await API.verifyOtp('', code, { phone: login }); }
-        API.setToken(r.token); API.setUser(r.user); S.user = r.user; if (r.user && r.user.preferredRate) U.setDraft({ rate: Number(r.user.preferredRate) }); localStorage.setItem('mp2.login', login); toast('Logged in'); go();
+        API.setToken(r.token); API.setUser(r.user); S.user = r.user; if (r.user && r.user.preferredRate) U.setDraft({ rate: Number(r.user.preferredRate) }); localStorage.setItem('mp2.login', login); toast('Logged in'); if (S.loginRole === 'driver') go(); else nav('home');
       }
       else if (act === 'send-verify-otp') {
         const target = $('#verifyTarget').value.trim();
@@ -1296,7 +1321,7 @@
         const phone = phoneRaw.replace(/\D/g,'').slice(-10);
         const pin = $('#regPin').value.trim(), pinConfirm = $('#regPin2').value.trim(), code = combineOtp('regOtp');
         const r = await API.registerWithOtp({ name, phone, email, pin, pinConfirm, code });
-        API.setToken(r.token); API.setUser(r.user); S.user = r.user; localStorage.setItem('mp2.email', email); localStorage.setItem('mp2.phone', phone); toast('Account created · verified'); nav('welcome');
+        API.setToken(r.token); API.setUser(r.user); S.user = r.user; localStorage.setItem('mp2.email', email); localStorage.setItem('mp2.phone', phone); toast('Account created · verified'); const wantsDriver = S.signupRole === 'driver' || S.signupRole === 'both'; nav(wantsDriver ? 'auth' : 'welcome');
       }
       else if (act === 'logout') { API.logout(); S.user = null; toast('Signed out'); go(); }
       else if (act === 'save-user') { const u = await API.registerUser({ name: $('#userName').value.trim(), upiId: $('#userUpi').value.trim() }); API.setUser(u); S.user = u; toast('Profile saved'); go(); }

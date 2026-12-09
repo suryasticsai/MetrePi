@@ -754,3 +754,11 @@ body { overflow-y: auto !important; }
 .quick small { font-size: 11px; color: var(--muted); }
 .mode-seg button { display: inline-flex; align-items: center; gap: 5px; justify-content: center; font-size: 12px; padding: 8px 6px; }
 .mode-seg button svg { width: 15px; height: 15px; }
+
+/* skeleton loader */
+.skeleton { display: grid; gap: 12px; }
+.sk-card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; display: grid; gap: 10px; }
+.sk-line { height: 12px; border-radius: 8px; background: linear-gradient(90deg, #e8efec 25%, #f5f9f8 37%, #e8efec 63%); background-size: 400% 100%; animation: shimmer 1.3s ease infinite; }
+.sk-line.w30 { width: 30%; } .sk-line.w40 { width: 40%; } .sk-line.w50 { width: 50%; } .sk-line.w60 { width: 60%; } .sk-line.w70 { width: 70%; }
+@keyframes shimmer { 0% { background-position: 100% 0; } 100% { background-position: 0 0; } }
+[data-theme="dark"] .sk-line { background: linear-gradient(90deg, #1a2b26 25%, #223731 37%, #1a2b26 63%); background-size: 400% 100%; }

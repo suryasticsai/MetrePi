@@ -170,12 +170,28 @@ function emailLayout_(heading, inner) {
     '</div></td></tr></table></body></html>';
 }
 
-function sendMail_(to, subject, text, html) {
+function logoBlob_() {
   try {
-    MailApp.sendEmail({ to: to, subject: subject, body: text, htmlBody: html, name: 'MetrePi' });
+    var r = UrlFetchApp.fetch(EMAIL_LOGO, { muteHttpExceptions: true });
+    if (r.getResponseCode() === 200) return r.getBlob().setName('metrepi-logo.png');
+  } catch (e) {}
+  return null;
+}
+
+function sendMail_(to, subject, text, html) {
+  // Inline the logo as a CID attachment so it shows even when remote images are blocked.
+  var logo = logoBlob_();
+  var htmlBody = logo ? String(html).split(EMAIL_LOGO).join('cid:logo') : html;
+  var opts = { to: to, subject: subject, body: text, htmlBody: htmlBody, name: 'MetrePi' };
+  if (logo) opts.inlineImages = { logo: logo };
+  try {
+    MailApp.sendEmail(opts);
     return true;
   } catch (e) {
-    try { GmailApp.sendEmail(to, subject, text, { htmlBody: html, name: 'MetrePi' }); return true; } catch (e2) { return false; }
+    try {
+      GmailApp.sendEmail(to, subject, text, { htmlBody: htmlBody, name: 'MetrePi', inlineImages: logo ? { logo: logo } : {} });
+      return true;
+    } catch (e2) { return false; }
   }
 }
 
@@ -183,7 +199,7 @@ function emailOtp_(email, code) {
   var inner = '<p style="margin:0 0 14px;font-size:14px;color:#3d4d49">Use this one-time code to verify your account. It expires in <b>5 minutes</b>.</p>' +
     '<div style="text-align:center;padding:18px 10px;background:#e6f4f1;border-radius:14px;font-size:38px;font-weight:900;letter-spacing:10px;color:#0f6b5c">' + code + '</div>' +
     '<p style="margin:14px 0 0;font-size:13px;color:#5f716c">Did not request this? You can safely ignore this email: no change happens without the code.</p>';
-  sendMail_(email, 'MetrePi OTP · ' + code, 'Your MetrePi OTP is ' + code + '. It expires in 5 minutes.', emailLayout_('Verify your email', inner));
+  sendMail_(email, 'MetrePi: your verification code', 'Your MetrePi verification code is ' + code + '. It expires in 5 minutes. If you did not request it, ignore this email.', emailLayout_('Verify your email', inner));
 }
 
 function emailWelcome_(email, name) {
@@ -272,7 +288,7 @@ function sendOtp(payload) {
   var purpose = payload.purpose || '';
   var code = String(Math.floor(100000 + Math.random() * 900000));
   appendObj('EmailOTP', { email: email, phone: phone, purpose: purpose, code: code, expiresAt: now() + 5 * 60 * 1000, used: false, createdAt: now() });
-  var subject = 'MetrePi OTP';
+  var subject = 'MetrePi: your verification code';
   var body = 'Your MetrePi one-time code is ' + code + '. It expires in 5 minutes.';
   emailOtp_(email, code);
   var out = { email: email, sentViaEmail: true, note: 'OTP sent to your registered email.' };
