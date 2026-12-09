@@ -26,9 +26,8 @@
   const GUNTUR = [16.3067, 80.4365];
   let timers = [];
 
-  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const STATUS_LABELS = { PENDING: 'Waiting', AGREED: 'Fare agreed', IN_PROGRESS: 'On trip', COMPLETED: 'Completed', REJECTED: 'Declined', CANCELLED: 'Cancelled', APPROVED: 'Verified', BASIC: 'Basic account', OPEN: 'Open offer', ACCEPTED: 'Accepted', CLOSED: 'Closed', DRIVER_JOINED: 'Driver joined', OFFERED: 'Offered' };
-  const statusLabel = (v) => STATUS_LABELS[String(v || '').toUpperCase()] || String(v || '');
+  const H = window.MPHelpers || {};
+  const { esc, statusLabel, has, driveThumb, mergeDefined, safeKm, safeRate, safeStatus, sanitizeShare, placeName, placeLabel, initials } = H;
   const myPhone = () => (S.user && S.user.phone) || localStorage.getItem('mp2.phone') || '';
   const isDriver = () => !!(S.user && (S.user.role === 'driver' || S.user.role === 'admin') && S.user.status === 'APPROVED');
   const isAdmin = () => !!(S.user && S.user.role === 'admin');
@@ -150,52 +149,6 @@
   }
   function deadlineHTML(ts) { return `<span class="timer" data-deadline="${Number(ts) || 0}">${U.fmtTime(((Number(ts) || 0) - Date.now()) / 1000)}</span>`; }
 
-  function driveThumb(url) {
-    const m = String(url || '').match(/[-\w]{25,}/);
-    return m ? `https://drive.google.com/thumbnail?id=${m[0]}&sz=w400` : url;
-  }
-  const has = (v) => v !== undefined && v !== null && v !== '';
-  function mergeDefined(base, extra) {
-    const out = Object.assign({}, base || {});
-    Object.keys(extra || {}).forEach((k) => { const v = extra[k]; if (has(v)) out[k] = v; });
-    return out;
-  }
-  function safeKm(v) {
-    const n = Number(v);
-    if (!isFinite(n) || n <= 0 || n > 500) return null; // a city ride is never a phone number or huge
-    return n;
-  }
-  function safeRate(v) {
-    const n = Number(v);
-    return (isFinite(n) && n >= 1 && n <= 200) ? +n.toFixed(1) : null;
-  }
-  const STATUSES = ['PENDING', 'AGREED', 'IN_PROGRESS', 'COMPLETED', 'REJECTED', 'CANCELLED'];
-  function safeStatus(v) { return STATUSES.indexOf(String(v)) !== -1 ? String(v) : 'PENDING'; }
-  function sanitizeShare(p) {
-    const o = Object.assign({}, p || {});
-    o.km = safeKm(o.km);
-    o.rate = safeRate(o.rate);
-    o.preferredRate = safeRate(o.preferredRate);
-    o.agreedRate = safeRate(o.agreedRate);
-    o.status = safeStatus(o.status);
-    if (!placeName(o.from)) o.from = '';
-    if (!placeName(o.to)) o.to = '';
-    return o;
-  }
-  function placeName(v) {
-    const t = String(v || '').trim();
-    if (!t || /^(null|undefined|nan)$/i.test(t)) return '';
-    // never show a phone number as a place
-    if (/^[+]?[\d\s()-]{7,15}$/.test(t)) return '';
-    return t;
-  }
-  function placeLabel(name, lat, lng) {
-    const n = placeName(name);
-    if (n) return n;
-    if (has(lat) && has(lng)) return `${Number(lat).toFixed(4)}, ${Number(lng).toFixed(4)}`;
-    return '';
-  }
-  function initials(name) { return String(name || 'MP').trim().split(/\s+/).map((x) => x[0] || '').slice(0, 2).join('').toUpperCase(); }
 
   function shareHeaderHTML(p, kind) {
     const who = kind === 'driver' ? (p.name || (p.driver && p.driver.name) || 'Driver') : (p.passengerName || 'Passenger');
