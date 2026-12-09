@@ -1,5 +1,5 @@
 /**
- * MetrePi real app — Google Apps Script Web App backend.
+ * MetrePi real app - Google Apps Script Web App backend.
  *
  * SETUP (see BACKEND_SETUP.md in this folder):
  * 1. Create a Google Sheet -> Extensions -> Apps Script -> paste this file into Code.gs.
@@ -160,9 +160,9 @@ function emailLayout_(heading, inner) {
     '</td></tr>' +
     '<tr><td style="padding:28px 24px 8px"><h1 style="margin:0 0 14px;font-size:22px;color:#0f1a17;letter-spacing:-.4px">' + heading + '</h1>' + inner + '</td></tr>' +
     '<tr><td style="padding:4px 24px 26px"><div style="border-top:1px solid #e2ebe8;padding-top:16px;text-align:center;color:#5f716c;font-size:12px;line-height:1.6">' +
-      '<b style="color:#0f6b5c">MetrePi</b> · Agree a per-km fare · Zero commission<br/>' +
-      '<a href="https://suryasticsai.github.io/MetrePi/app/" style="color:#148a76;text-decoration:none">Open MetrePi</a> · ' +
-      '<a href="https://github.com/suryasticsai/MetrePi" style="color:#148a76;text-decoration:none">GitHub</a> · Guntur, India' +
+      '<b style="color:#0f6b5c">MetrePi</b> - Agree a per-km fare - Zero commission<br/>' +
+      '<a href="https://suryasticsai.github.io/MetrePi/app/" style="color:#148a76;text-decoration:none">Open MetrePi</a> - ' +
+      '<a href="https://github.com/suryasticsai/MetrePi" style="color:#148a76;text-decoration:none">GitHub</a> - Guntur, India' +
     '</div></td></tr></table>' +
     '<div style="max-width:560px;margin:14px auto 0;text-align:center;color:#8fa8a0;font-size:11px;line-height:1.6">' +
       'You received this email because of activity on a MetrePi account linked to this address.<br/>' +
@@ -207,7 +207,7 @@ function emailWelcome_(email, name) {
     '<p style="margin:0 0 12px;font-size:14px;color:#3d4d49">Your account is registered. You can now request a ride, agree a per-km fare and share a QR with a driver.</p>' +
     '<div style="background:#fff4df;border-radius:12px;padding:12px 14px;font-size:13px;color:#7a5200">Tip: passengers can share a QR without registering. Drivers need registration and admin approval.</div>' +
     '<p style="margin:14px 0 0;font-size:14px;color:#3d4d49">Happy & safe journeys,<br/><b>Team MetrePi</b></p>';
-  sendMail_(email, 'Welcome to MetrePi 🛺', 'Welcome to MetrePi! Your account is registered.', emailLayout_('Welcome aboard', inner));
+  sendMail_(email, 'Welcome to MetrePi', 'Welcome to MetrePi! Your account is registered.', emailLayout_('Welcome aboard', inner));
 }
 
 function emailKycAdmin_(driver) {
@@ -216,11 +216,11 @@ function emailKycAdmin_(driver) {
   var inner = '<p style="margin:0 0 12px;font-size:14px;color:#3d4d49">A driver submitted KYC documents and needs your approval.</p>' +
     '<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;font-size:14px">' +
     '<tr><td style="padding:8px 0;color:#5f716c">Name</td><td style="padding:8px 0;text-align:right"><b>' + (driver.name || '') + '</b></td></tr>' +
-    '<tr><td style="padding:8px 0;color:#5f716c">Vehicle</td><td style="padding:8px 0;text-align:right"><b>' + (driver.vehicleNo || '') + ' · ' + (driver.vehicleType || '') + '</b></td></tr>' +
+    '<tr><td style="padding:8px 0;color:#5f716c">Vehicle</td><td style="padding:8px 0;text-align:right"><b>' + (driver.vehicleNo || '') + ' - ' + (driver.vehicleType || '') + '</b></td></tr>' +
     '<tr><td style="padding:8px 0;color:#5f716c">Licence</td><td style="padding:8px 0;text-align:right"><b>' + (driver.licenseNo || '') + '</b></td></tr>' +
     '</table>' +
     '<p style="margin:14px 0 0;font-size:13px;color:#5f716c">Open the admin panel to review the uploaded documents and approve or reject.</p>';
-  admins.forEach(function (a) { sendMail_(a, 'MetrePi · driver KYC awaiting approval', 'Driver ' + driver.name + ' submitted KYC.', emailLayout_('New driver KYC', inner)); });
+  admins.forEach(function (a) { sendMail_(a, 'MetrePi - driver KYC awaiting approval', 'Driver ' + driver.name + ' submitted KYC.', emailLayout_('New driver KYC', inner)); });
 }
 
 function emailAdminNotice_(to, title, body) {
@@ -285,6 +285,9 @@ function sendOtp(payload) {
   var email = normEmail(payload.email || payload.mail || payload.registeredEmail || payload.registeredMail || '');
   if (!email && phone) { var u = findRow('Users', 'phone', phone); email = normEmail(u && u.email); }
   if (!isEmail(email)) throw new Error('Enter a valid registered email address');
+  // simple rate limit: max 5 OTPs per email per 15 minutes
+  var recent = readTab('EmailOTP').filter(function (r) { return String(r.email) === email && Number(r.createdAt) > now() - 15 * 60 * 1000; });
+  if (recent.length >= 5) throw new Error('Too many OTP requests. Try again later.');
   var purpose = payload.purpose || '';
   var code = String(Math.floor(100000 + Math.random() * 900000));
   appendObj('EmailOTP', { email: email, phone: phone, purpose: purpose, code: code, expiresAt: now() + 5 * 60 * 1000, used: false, createdAt: now() });
@@ -489,17 +492,19 @@ function adminStats(params) {
 }
 
 /* ------------------------- Rides / negotiation ------------------------- */
+function coord_(v, min, max) { var n = Number(v); return (isFinite(n) && n >= min && n <= max) ? n : ''; }
+
 function createRide(payload) {
   var id = uid('ride');
-  var km = Number(payload.km) || 0;
+  var km = Math.min(500, Math.max(0, Number(payload.km) || 0));
   var r = {
     id: id,
     passengerId: payload.passengerId || '', passengerName: payload.passengerName || 'Guest',
     passengerPhone: normPhone(payload.passengerPhone),
     driverId: payload.driverId || '', driverName: payload.driverName || '',
     from: payload.from || '', to: payload.to || '',
-    fromLat: payload.fromLat || '', fromLng: payload.fromLng || '',
-    toLat: payload.toLat || '', toLng: payload.toLng || '',
+    fromLat: coord_(payload.fromLat, -90, 90), fromLng: coord_(payload.fromLng, -180, 180),
+    toLat: coord_(payload.toLat, -90, 90), toLng: coord_(payload.toLng, -180, 180),
     km: km, etaMin: payload.etaMin || etaFor(km), rate: Number(payload.rate) || 12,
     fare: +(km * (Number(payload.rate) || 12)).toFixed(2),
     status: 'PENDING', createdAt: now(), expiresAt: now() + REQUEST_TTL_MS,

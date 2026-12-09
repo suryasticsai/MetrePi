@@ -27,6 +27,8 @@
   let timers = [];
 
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const STATUS_LABELS = { PENDING: 'Waiting', AGREED: 'Fare agreed', IN_PROGRESS: 'On trip', COMPLETED: 'Completed', REJECTED: 'Declined', CANCELLED: 'Cancelled', APPROVED: 'Verified', BASIC: 'Basic account', OPEN: 'Open offer', ACCEPTED: 'Accepted', CLOSED: 'Closed', DRIVER_JOINED: 'Driver joined', OFFERED: 'Offered' };
+  const statusLabel = (v) => STATUS_LABELS[String(v || '').toUpperCase()] || String(v || '');
   const myPhone = () => (S.user && S.user.phone) || localStorage.getItem('mp2.phone') || '';
   const isDriver = () => !!(S.user && (S.user.role === 'driver' || S.user.role === 'admin') && S.user.status === 'APPROVED');
   const isAdmin = () => !!(S.user && S.user.role === 'admin');
@@ -98,7 +100,7 @@
     document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('active', a.dataset.nav === r.path));
     updateConnChip();
     $('#roleChip').hidden = !S.user;
-    $('#roleChip').textContent = S.user ? `${S.user.role} · ${S.user.status}` : '';
+    $('#roleChip').textContent = S.user ? `${S.user.role === 'driver' ? 'Driver' : S.user.role === 'admin' ? 'Admin' : 'Passenger'} · ${statusLabel(S.user.status)}` : '';
     const topAv = $('#topAvatar');
     if (topAv) {
       if (S.user) { topAv.hidden = false; topAv.textContent = (S.user.name || 'MP').slice(0, 2).toUpperCase(); topAv.dataset.act = 'toggle-avatar'; topAv.className = 'avatar'; topAv.title = 'Account'; }
@@ -274,7 +276,7 @@
     if (!offers || !offers.length) return '';
     return `<h3 class="group-title">Offer history</h3><div class="list">${offers.slice().reverse().map((o) => `
       <div class="row"><div class="ico">💬</div><div><div class="t">${U.rate(o.rate)}/km by ${esc(o.role || o.actor)}</div>
-      <div class="s">${U.when(o.createdAt)} · ${esc(o.status)}</div></div>
+      <div class="s">${U.when(o.createdAt)} · ${esc(statusLabel(o.status))}</div></div>
       <div class="end">${o.status === 'OPEN' ? deadlineHTML(o.expiresAt) : ''}</div></div>`).join('')}</div>`;
   }
 
@@ -413,7 +415,7 @@
         const mine = !!(S.user && (r.passengerPhone === S.user.phone || r.driverId));
         const open = r.status === 'PENDING' || r.status === 'AGREED' || r.status === 'IN_PROGRESS';
         return `<div class="row"><div class="ico">🛺</div><div><div class="t">${esc(r.from)} → ${esc(r.to)}</div>
-          <div class="s">${U.when(r.createdAt)} · ${(safeKm(r.km) || 0).toFixed(1)} km · ${U.rate(r.agreedRate || r.rate)}/km · ${esc(r.status)}</div></div>
+          <div class="s">${U.when(r.createdAt)} · ${(safeKm(r.km) || 0).toFixed(1)} km · ${U.rate(r.agreedRate || r.rate)}/km · ${esc(statusLabel(r.status))}</div></div>
           <div class="end">${U.money(r.finalFare || r.fare)}${r.status === 'PENDING' ? `<div class="s">${deadlineHTML(r.expiresAt)}</div>` : ''}</div></div>
           ${open ? `<div class="grid" style="grid-template-columns:repeat(3,1fr);gap:8px;padding:0 12px 12px">
             <button class="btn btn-primary btn-sm" data-act="view-request" data-id="${esc(r.id)}">Open</button>
@@ -448,7 +450,7 @@
     const status = safeStatus(p.status);
     return `${setupBanner()}
       <div class="page-head"><div><h1>Ride request</h1><p>${mine ? 'Your request' : 'Shared request · negotiate the fare'}</p></div>
-        <span class="pill ${status === 'PENDING' ? 'warn' : ''}" id="rideStatusPill">${esc(status)}</span></div>
+        <span class="pill ${status === 'PENDING' ? 'warn' : ''}" id="rideStatusPill">${esc(statusLabel(status))}</span></div>
       <section class="card share-card">
         ${(() => { const idx = status === 'COMPLETED' ? 4 : status === 'IN_PROGRESS' ? 3 : status === 'AGREED' ? 2 : (offers.length || p.driver) ? 1 : 0; return `<div class="steps">${['Request', 'Driver', 'Agreed', 'Trip', 'Done'].map((x, i) => `<span class="${i < idx ? 'done' : i === idx ? 'on' : ''}">${x}</span>`).join('')}</div>`; })()}
         ${shareHeaderHTML(p, 'request')}
@@ -456,7 +458,7 @@
         ${statsChipsHTML(p)}
         ${safeKm(p.km) && (safeRate(p.rate) || safeRate(p.agreedRate)) ? `<div class="fare-line"><span>${Number(p.km).toFixed(1)} km × ${U.rate(safeRate(p.agreedRate) || safeRate(p.rate))}/km</span><b>${U.money(Number(p.km) * Number(safeRate(p.agreedRate) || safeRate(p.rate)))}</b></div>` : ''}
         ${p.expiresAt ? `<div class="countdown">Expires in ${deadlineHTML(p.expiresAt)}</div>` : ''}
-        <div id="agreedBanner" class="agreed-banner" ${['AGREED','IN_PROGRESS','COMPLETED'].includes(status) ? '' : 'hidden'}>${['AGREED','IN_PROGRESS','COMPLETED'].includes(status) ? `Rate agreed: <b>${U.rate(p.agreedRate || p.rate)}/km</b> · ${esc(status)}` : ''}</div>
+        <div id="agreedBanner" class="agreed-banner" ${['AGREED','IN_PROGRESS','COMPLETED'].includes(status) ? '' : 'hidden'}>${['AGREED','IN_PROGRESS','COMPLETED'].includes(status) ? `Rate agreed: <b>${U.rate(p.agreedRate || p.rate)}/km</b> · ${esc(statusLabel(status))}` : ''}</div>
         <div id="latestOffer" class="countdown">${openOffer ? `Latest counter: <b>${U.rate(openOffer.rate)}/km</b> by ${esc(openOffer.role || openOffer.actor || 'user')}` : ''}</div>
         <div class="fare-line"><span>Passenger</span><b>${esc(p.passengerName || 'Guest')}${has(p.passengerPhone) ? ' · ' + esc(U.maskPhone(p.passengerPhone)) : ''}</b></div>
         ${has(p.driverName) || p.driver ? `<div class="fare-line"><span>Driver</span><b>${esc(p.driverName || (p.driver && p.driver.name) || 'Assigned')}</b></div>` : ''}
@@ -530,7 +532,7 @@
       return `${setupBanner()}
         <div class="two"><div>
           <section class="card glass auth-card">${LOGO}<h3>Signed in</h3>
-            <div class="fare-line"><span>Email</span><b>${esc(u.email || '—')}</b></div><div class="fare-line"><span>Phone</span><b>${esc(u.phone || '—')}</b></div><div class="fare-line"><span>Role</span><b>${esc(u.role)}</b></div><div class="fare-line"><span>Status</span><b>${esc(u.status)}</b></div>
+            <div class="fare-line"><span>Email</span><b>${esc(u.email || '—')}</b></div><div class="fare-line"><span>Phone</span><b>${esc(u.phone || '—')}</b></div><div class="fare-line"><span>Role</span><b>${esc(u.role === 'driver' ? 'Driver' : u.role === 'admin' ? 'Admin' : 'Passenger')}</b></div><div class="fare-line"><span>Status</span><b>${esc(statusLabel(u.status))}</b></div>
             <button class="btn btn-ghost btn-block" data-act="logout" style="margin-top:12px">Sign out</button></section>
           <section class="card glass" style="margin-top:14px"><h3>Simple user profile</h3>
             <div class="field"><label>Name</label><input class="input" id="userName" value="${esc(u.name)}" /></div>
@@ -719,7 +721,7 @@
           <button class="btn btn-ghost btn-sm" data-act="admin-notify" data-target="drivers">Drivers</button>
         </div></section>
       <section class="card" style="margin-bottom:14px"><h3 style="margin-bottom:8px">Ride requests</h3><div class="list">
-        ${rides.length ? rides.slice(0,30).map((r)=>`<div class="row"><div class="ico">🛺</div><div style="flex:1"><div class="t">${esc(r.from)} → ${esc(r.to)}</div><div class="s">${Number(r.km||0).toFixed(1)} km · ${U.rate(r.agreedRate||r.rate)}/km · ${esc(r.status)}</div></div><div class="end">${U.money(r.finalFare||r.fare)}<div style="margin-top:6px"><button class="btn btn-ghost btn-sm" data-act="view-request" data-id="${esc(r.id)}">View</button><button class="btn btn-primary btn-sm" data-act="admin-approve-ride" data-id="${esc(r.id)}">Approve</button></div></div></div>`).join('') : '<p class="muted">No ride requests.</p>'}
+        ${rides.length ? rides.slice(0,30).map((r)=>`<div class="row"><div class="ico">🛺</div><div style="flex:1"><div class="t">${esc(r.from)} → ${esc(r.to)}</div><div class="s">${Number(r.km||0).toFixed(1)} km · ${U.rate(r.agreedRate||r.rate)}/km · ${esc(statusLabel(r.status))}</div></div><div class="end">${U.money(r.finalFare||r.fare)}<div style="margin-top:6px"><button class="btn btn-ghost btn-sm" data-act="view-request" data-id="${esc(r.id)}">View</button><button class="btn btn-primary btn-sm" data-act="admin-approve-ride" data-id="${esc(r.id)}">Approve</button></div></div></div>`).join('') : '<p class="muted">No ride requests.</p>'}
       </div></section>
       <div class="stats" style="margin-bottom:14px">
         <div class="card stat"><div class="k">Drivers</div><div class="v">${stats.drivers || 0}</div></div>
@@ -730,7 +732,7 @@
       <section class="card"><h3 style="margin-bottom:10px">Driver approvals</h3><div class="list">
         ${drivers.length ? drivers.map((d) => `<div class="row"><div class="ico">🧔</div><div style="flex:1">
           <div class="t">${esc(d.name)} · ${esc(d.vehicleNo || 'no vehicle')}</div>
-          <div class="s">${esc(d.phone)} · ${esc(d.licenseNo)} · ${esc(d.status)}</div>
+          <div class="s">${esc(d.phone)} · ${esc(d.licenseNo)} · ${esc(statusLabel(d.status))}</div>
           <div class="admin-docs">
             ${[['License', d.licenseUrl], ['ID proof', d.idUrl], ['Vehicle', d.vehicleUrl], ['Photo', d.photoUrl]].map(([label, url]) => url
               ? `<a class="doc-thumb sm" href="${esc(url)}" target="_blank" rel="noopener"><img src="${driveThumb(url)}" alt="${label}" loading="lazy" /><span>${label}</span></a>`
@@ -779,7 +781,7 @@
       </section>
 
       <section class="card">
-        <div class="section-line"><h3>License</h3><span class="pill">${esc(drv.status)}</span></div>
+        <div class="section-line"><h3>License</h3><span class="pill">${esc(statusLabel(drv.status))}</span></div>
         <div class="fare-line"><span>Number</span><b>${esc(drv.licenseNo || '—')}</b></div>
         ${drv.licenseUrl ? `<div class="doc-thumb wide"><a href="${esc(drv.licenseUrl)}" target="_blank" rel="noopener"><img src="${driveThumb(drv.licenseUrl)}" alt="Driving licence" loading="lazy" /><span>View licence</span></a></div>` : ''}
         <div class="admin-docs">${[['ID proof', drv.idUrl], ['Photo', drv.photoUrl]].map(([label, url]) => url
@@ -869,12 +871,12 @@
       const info = await API.getRide(rideId);
       const r = info.ride || {};
       const pill = document.getElementById('rideStatusPill');
-      if (pill && r.status) { pill.textContent = r.status; pill.className = 'pill' + (r.status === 'PENDING' ? ' warn' : ''); }
+      if (pill && r.status) { pill.textContent = statusLabel(r.status); pill.className = 'pill' + (r.status === 'PENDING' ? ' warn' : ''); }
       const banner = document.getElementById('agreedBanner');
       if (banner) {
         const locked = ['AGREED', 'IN_PROGRESS', 'COMPLETED'].includes(r.status);
         banner.hidden = !locked;
-        if (locked) banner.innerHTML = `Rate agreed: <b>${U.rate(r.agreedRate || r.rate)}/km</b> · ${esc(r.status)}`;
+        if (locked) banner.innerHTML = `Rate agreed: <b>${U.rate(r.agreedRate || r.rate)}/km</b> · ${esc(statusLabel(r.status))}`;
       }
       if (r.status && r.status !== 'PENDING') {
         document.querySelectorAll('[data-act="approve"],[data-act="reject"]').forEach((b) => { b.disabled = true; });
@@ -990,15 +992,14 @@
     S.driverMarkers = [];
     let drivers = [];
     if (API.configured()) { try { drivers = (await API.listDrivers()) || []; } catch (e) {} }
-    if (!drivers.length) drivers = [{ id: 'demo-1', name: 'Ravi Kumar', vehicleNo: 'AP 07 AX 4821', vehicleType: 'Auto', preferredRate: 13, status: 'APPROVED' }];
     drivers.slice(0, 8).forEach((d, i) => {
       const off = [0.004 + i * 0.0015, -0.003 + (i % 3) * 0.002];
       const ll = [GUNTUR[0] + off[0], GUNTUR[1] + off[1]];
-      const m = L.marker(ll).addTo(S.map).bindPopup(`<b>${esc(d.name || 'Driver')}</b><br>${esc(d.vehicleType || 'Auto')} · ₹${Number(d.preferredRate || 12).toFixed(1)}/km<br><a href="#/driver?d=${U.b64url({ driverId: d.id, name: d.name, phone: d.phone, vehicleNo: d.vehicleNo, vehicleModel: d.vehicleModel, vehicleType: d.vehicleType, licenseNo: d.licenseNo, idProofType: d.idProofType, idProofNo: d.idProofNo, route: d.route, rate: d.preferredRate || 12, approved: true })}">Request ride</a>`);
+      const m = L.marker(ll).addTo(S.map).bindPopup(`<b>${esc(d.name || 'Driver')}</b><br>${esc(d.vehicleType || 'Auto')} · ₹${Number(d.preferredRate || 12).toFixed(1)}/km<br><a href="#/driver?d=${U.b64url({ kind: 'driver', driverId: d.id, name: d.name, phone: d.phone, vehicleNo: d.vehicleNo, vehicleModel: d.vehicleModel, vehicleType: d.vehicleType, licenseNo: d.licenseNo, idProofType: d.idProofType, idProofNo: d.idProofNo, route: d.route, rate: d.preferredRate || 12, approved: true })}">Request ride</a>`);
       m.on('click', () => { S.selectedDriver = d.id; });
       S.driverMarkers.push(m);
     });
-    const chip = $('#nearbyChip'); if (chip) chip.textContent = `🛺 ${drivers.length} driver${drivers.length === 1 ? '' : 's'} nearby`;
+    const chip = $('#nearbyChip'); if (chip) chip.textContent = drivers.length ? `🛺 ${drivers.length} driver${drivers.length === 1 ? '' : 's'} nearby` : 'No drivers nearby';
   }
   function drawRoute() {
     if (!S.map) return;

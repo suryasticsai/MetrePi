@@ -31,7 +31,7 @@ jobs:
           rm -rf _site
           mkdir -p _site/app
           # ship the untouched demo at site root + the real app under /app
-          cp -a index.html styles.css app.js _site/ 2>/dev/null || true
+          cp -a index.html styles.css app.js store.js engine.js data.js _site/ 2>/dev/null || true
           cp -a app/. _site/app/
           # remove source-only/noise from artifact
           rm -rf _site/.git _site/_site 2>/dev/null || true

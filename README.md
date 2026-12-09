@@ -3,8 +3,9 @@
 > **One commitment for your ride, let's put on meter for every ride.**
 
 **Try it now**
-- 🌐 **Static demo (untouched prototype):** https://suryasticsai.github.io/MetrePi/
-- 🚀 **Real working app:** https://suryasticsai.github.io/MetrePi/app/
+- 🌐 **Static demo:** https://suryasticsai.github.io/MetrePi/
+- 🚀 **Real working app (Google Sheets backend):** https://suryasticsai.github.io/MetrePi/app/
+- ⚛️ **Serverless web app (React + PeerJS):** https://suryasticsai.github.io/MetrePi/metrepi/
 
 [![Status](https://img.shields.io/badge/status-working%20prototype-green)]()
 [![Platform](https://img.shields.io/badge/platform-web-brightgreen)]()

@@ -97,7 +97,7 @@ p { margin: 0; }
 /* ---------- Mobile tabbar ---------- */
 .tabbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
-  height: var(--tabbar-h); display: grid; grid-template-columns: repeat(6, 1fr); align-items: end;
+  height: var(--tabbar-h); display: grid; grid-template-columns: repeat(5, 1fr); align-items: end;
   background: #fff; border-top: 1px solid var(--line);
   padding-bottom: env(safe-area-inset-bottom);
 }
