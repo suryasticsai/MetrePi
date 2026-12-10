@@ -343,3 +343,12 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .driver-av { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 12px; background: var(--bg); color: var(--primary); border: 1px solid var(--border); }
 .pill.warn { background: color-mix(in srgb, #9a6700 15%, var(--card)); color: #9a6700; }
 @media (max-width: 420px) { .stat-chips { grid-template-columns: repeat(2, 1fr); } }
+
+/* keep the logo inside its circle */
+.brand { min-width: 0; overflow: hidden; }
+.brand-logo, .brand-mark {
+  width: 38px; height: 38px; border-radius: 50%; object-fit: cover;
+  flex-shrink: 0; display: block; background: transparent;
+}
+.app-header { overflow: hidden; }
+.hero-logo-img { display: block; flex-shrink: 0; }

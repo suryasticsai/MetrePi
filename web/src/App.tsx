@@ -60,7 +60,7 @@ export function App() {
     <div className="app has-bottom-nav">
       <header className="app-header">
         <div className="brand">
-          <img className="brand-mark" src="./metrepi-logo.png" alt="MetrePi logo" />
+          <img className="brand-logo" src="./metrepi-logo.png" alt="MetrePi logo" />
           <span className="brand-name">Metre<b>Pi</b></span>
         </div>
         <div className="topbar-right">
