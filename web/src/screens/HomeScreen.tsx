@@ -1,4 +1,7 @@
+import { useEffect, useState } from 'react';
 import type { Tab } from '../components/BottomNav';
+import { MapView } from '../components/MapView';
+import type { LatLng } from '../lib/types';
 import { CarIcon, MapIcon, ScanIcon, UserIcon } from '../components/Icons';
 import type { Trip } from '../lib/types';
 import { money } from '../lib/fare';
@@ -11,6 +14,15 @@ interface Props {
 
 /** Landing dashboard: hero, quick actions and recent trips. */
 export function HomeScreen({ name, history, onNavigate }: Props) {
+  const [me, setMe] = useState<LatLng | null>(null);
+  useEffect(() => {
+    if (!navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition(
+      (p) => setMe({ lat: p.coords.latitude, lng: p.coords.longitude }),
+      () => { /* map still works on the default centre */ },
+      { timeout: 6000 },
+    );
+  }, []);
   const actions: Array<{ tab: Tab; title: string; sub: string; Icon: typeof MapIcon }> = [
     { tab: 'ride', title: 'Request a ride', sub: 'Set drop and rate', Icon: MapIcon },
     { tab: 'scan', title: 'Scan QR', sub: 'Join or view', Icon: ScanIcon },
@@ -39,6 +51,17 @@ export function HomeScreen({ name, history, onNavigate }: Props) {
           </button>
         ))}
       </div>
+
+      <section className="card">
+        <h3>Near you</h3>
+        <MapView
+          center={me ?? { lat: 16.3067, lng: 80.4365 }}
+          markers={me ? [{ ...me, kind: 'pickup' as const, label: 'You are here' }] : []}
+          height={220}
+        />
+        <p className="hint" style={{ marginTop: 8 }}>{me ? 'Your live location is shown on the map.' : 'Allow location to centre the map on you.'}</p>
+        <button type="button" className="btn primary" onClick={() => onNavigate('ride')}>Request a ride here</button>
+      </section>
 
       <section className="card">
         <h3>Recent trips</h3>

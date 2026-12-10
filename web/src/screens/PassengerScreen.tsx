@@ -332,6 +332,7 @@ export function PassengerScreen() {
         <button type="button" className="btn primary" disabled={!pickup || !drop || routing} onClick={calculateRoute}>
           {routing ? 'Calculating route…' : 'Calculate route'}
         </button>
+        {routing && <div className="progress-bar" aria-label="Calculating route"><i style={{ width: '65%' }} /></div>}
         {routeError && <p className="hint error">{routeError}</p>}
       </div>
 
@@ -344,16 +345,24 @@ export function PassengerScreen() {
             {route.source === 'straight-line' && <span className="hint"> (straight-line estimate; routing service unavailable)</span>}
           </p>
 
-          <label className="field-label">Your per-km offer (₹/km) · floor {config.rateFloor} · ceiling {config.rateCeiling}</label>
-          <input
-            type="number"
-            inputMode="decimal"
-            min={config.rateFloor}
-            max={config.rateCeiling}
-            step={0.5}
-            value={rate}
-            onChange={(e) => setRate(e.target.value)}
-          />
+          <label className="field-label">Your per-km offer · floor {config.rateFloor} · ceiling {config.rateCeiling}</label>
+          <div className="rate-adjust">
+            <button type="button" className="adj-btn" aria-label="Decrease rate" onClick={() => setRate(String(Math.max(config.rateFloor, +(Number(rate) - 0.5).toFixed(1))))}>−</button>
+            <div className="rate-mid">
+              <div className="rate-big">₹{money(Number(rate) || 0)}<small>/km</small></div>
+              <input
+                type="range"
+                min={config.rateFloor}
+                max={config.rateCeiling}
+                step={0.5}
+                value={Math.min(config.rateCeiling, Math.max(config.rateFloor, Number(rate) || config.suggestedMinRate))}
+                onChange={(e) => setRate(e.target.value)}
+                aria-label="Per-km rate"
+              />
+              <div className="rate-scale"><span>₹{money(config.rateFloor)}</span><span>₹{money(config.rateCeiling)}</span></div>
+            </div>
+            <button type="button" className="adj-btn" aria-label="Increase rate" onClick={() => setRate(String(Math.min(config.rateCeiling, +(Number(rate) + 0.5).toFixed(1))))}>+</button>
+          </div>
           <p className="hint">Suggested band: ₹{money(bandMin)}–₹{money(bandMax)}/km. Base ₹{money(config.baseFare)} + night surcharge rules apply.</p>
 
           <button type="button" className="btn primary" onClick={createRide}>Create ride + QR</button>

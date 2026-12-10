@@ -4,6 +4,7 @@ import { DriverScreen } from './screens/DriverScreen';
 import { HomeScreen } from './screens/HomeScreen';
 import { ScanScreen } from './screens/ScanScreen';
 import { BottomNav, type Tab } from './components/BottomNav';
+import { SunIcon, MoonIcon } from './components/Icons';
 import { AuthCard } from './components/AuthCard';
 import { ProfileCard } from './components/ProfileCard';
 import { getUser, logout as apiLogout, type AccountUser } from './lib/api';
@@ -21,6 +22,8 @@ export function App() {
   const [user, setUser] = useState<AccountUser | null>(getUser());
   const [history, setHistory] = useState<Trip[]>([]);
   const [invite, setInvite] = useState<TripInvite | null>(null);
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => (localStorage.getItem('mp2.theme') as 'light' | 'dark') || 'light');
+  useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem('mp2.theme', theme); }, [theme]);
 
   // record a completed trip exactly once, then refresh the history list
   useEffect(() => {
@@ -56,7 +59,10 @@ export function App() {
           <img className="brand-logo" src="./metrepi-logo.png" alt="" />
           <div><h1>MetrePi</h1><p className="tagline">one commitment for your ride</p></div>
         </div>
-        <button type="button" className="avatar-btn" onClick={() => setTab('account')} aria-label="Account">{initials(user?.name)}</button>
+        <div className="header-actions">
+          <button type="button" className="theme-btn" onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))} aria-label="Toggle theme">{theme === 'dark' ? <SunIcon size={18} /> : <MoonIcon size={18} />}</button>
+          <button type="button" className="avatar-btn" onClick={() => setTab('account')} aria-label="Account">{initials(user?.name)}</button>
+        </div>
       </header>
 
       <main>
