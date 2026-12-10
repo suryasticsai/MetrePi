@@ -1,67 +1,50 @@
-import { NOMINATIM_BASE_URL } from './constants';
 import type { Place } from './types';
 
-interface NominatimResult {
-  display_name: string;
-  lat: string;
-  lon: string;
-  name?: string;
+export async function reverseGeocode(lat: number, lng: number): Promise<string> {
+  try {
+    const res = await fetch(
+      `${import.meta.env.VITE_NOMINATIM_BASE_URL ?? 'https://nominatim.openstreetmap.org'}/reverse?format=jsonv2&lat=${lat}&lon=${lng}`,
+    );
+    const j = await res.json();
+    if (j && j.display_name) return j.display_name.split(',').slice(0, 3).join(', ').trim();
+  } catch {}
+  return `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
 }
 
-/**
- * Free-text place search via OpenStreetMap Nominatim (no key). Browsers
- * cannot set User-Agent, so we pass `email`-less requests with a clear
- * Referer from the app origin; Nominatim asks apps to be identifiable.
- * Light rate-limiting is the caller's responsibility.
- */
-export async function geocode(query: string, signal?: AbortSignal, limit = 5): Promise<Place[]> {
-  const q = query.trim();
-  if (!q) return [];
-  const url = `${NOMINATIM_BASE_URL}/search?format=jsonv2&q=${encodeURIComponent(q)}&limit=${limit}&addressdetails=1`;
+export async function searchPlaces(q: string): Promise<Array<{ lat: number; lng: number; label: string }>> {
+  if (!q || q.trim().length < 3) return [];
   try {
-    const res = await fetch(url, { signal, headers: { Accept: 'application/json' } });
-    if (!res.ok) return [];
-    const data = (await res.json()) as NominatimResult[];
-    return data
-      .map((r) => ({ label: r.display_name, lat: Number(r.lat), lng: Number(r.lon) }))
-      .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng));
-  } catch (err) {
-    if ((err as Error).name === 'AbortError') throw err;
+    const res = await fetch(
+      `${import.meta.env.VITE_NOMINATIM_BASE_URL ?? 'https://nominatim.openstreetmap.org'}/search?format=jsonv2&limit=5&q=${encodeURIComponent(q)}`,
+    );
+    const rows = await res.json();
+    return rows.map((r: any) => ({
+      lat: Number(r.lat),
+      lng: Number(r.lon),
+      label: r.display_name,
+    }));
+  } catch {
     return [];
   }
 }
 
-export async function reverseGeocode(lat: number, lng: number, signal?: AbortSignal): Promise<string> {
-  const url = `${NOMINATIM_BASE_URL}/reverse?format=jsonv2&lat=${lat}&lon=${lng}`;
-  try {
-    const res = await fetch(url, { signal, headers: { Accept: 'application/json' } });
-    if (!res.ok) return `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
-    const data = (await res.json()) as { display_name?: string };
-    return data.display_name ?? `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
-  } catch {
-    return `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
-  }
+export async function geocode(q: string, signal?: AbortSignal): Promise<Place[]> {
+  if (!q || q.trim().length < 3) return [];
+  const res = await fetch(
+    `${import.meta.env.VITE_NOMINATIM_BASE_URL ?? 'https://nominatim.openstreetmap.org'}/search?format=jsonv2&limit=5&q=${encodeURIComponent(q)}`,
+    { signal },
+  );
+  const rows = await res.json();
+  return rows.map((r: any) => ({ lat: Number(r.lat), lng: Number(r.lon), label: r.display_name }));
 }
 
-/** Current device location as a Place. Rejects if denied/unavailable. */
-export function currentLocation(signal?: AbortSignal): Promise<{ lat: number; lng: number; accuracy?: number }> {
+export function currentLocation(): Promise<{ lat: number; lng: number }> {
   return new Promise((resolve, reject) => {
-    if (!('geolocation' in navigator)) {
-      reject(new Error('Geolocation not available'));
-      return;
-    }
-    const onAbort = () => reject(new Error('Aborted'));
-    signal?.addEventListener('abort', onAbort, { once: true });
+    if (!navigator.geolocation) { reject(new Error('Geolocation unavailable')); return; }
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        signal?.removeEventListener('abort', onAbort);
-        resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy });
-      },
-      (err) => {
-        signal?.removeEventListener('abort', onAbort);
-        reject(err);
-      },
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 },
+      (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude }),
+      (e) => reject(new Error(e.message)),
+      { enableHighAccuracy: true, timeout: 10000 },
     );
   });
 }

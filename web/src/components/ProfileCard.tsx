@@ -33,7 +33,7 @@ function resizeImage(file: File, max = 256): Promise<string> {
   });
 }
 
-/** Account, editable profile, driver KYC submission and admin approvals. */
+/** Account, driver KYC submission and admin approvals. */
 export function ProfileCard({ user, onUser, onLogout }: Props) {
   const [driver, setDriver] = useState<DriverRecord | null>(null);
   const [loading, setLoading] = useState(true);
@@ -60,7 +60,6 @@ export function ProfileCard({ user, onUser, onLogout }: Props) {
       if (user.role === 'admin') { try { const d = await api.adminListDrivers(); if (alive) setAdminDrivers(d); } catch { /* ignore */ } }
     })();
     return () => { alive = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const set =
@@ -139,14 +138,16 @@ export function ProfileCard({ user, onUser, onLogout }: Props) {
   return (
     <div className="profile-page">
       <div className="card profile-head">
-        {avatarSrc ? <img className="avatar-xl" src={avatarSrc} alt="Profile" /> : <div className="avatar-xl">{initials(user.name)}</div>}
-        <div className="profile-id">
-          <h2>{user.name}</h2>
-          <p className="hint">{user.email || user.phone}</p>
-          <span className="badge">{roleLabel}</span>
-          <span className="badge" style={{ marginLeft: 6 }}>{cleanStatus(user.status)}</span>
+        <div className="profile-head">
+          <div className="big-av">{avatarSrc ? <img className="avatar-xl" src={avatarSrc} alt="Profile" /> : <div className="avatar-xl">{initials(user.name)}</div>}</div>
+          <div className="profile-id">
+            <h2>{user.name}</h2>
+            <p className="muted">{user.email || user.phone}</p>
+            <span className="badge">{roleLabel}</span>
+            <span className="badge" style={{ marginLeft: 6 }}>{cleanStatus(user.status)}</span>
+          </div>
+          <button type="button" className="btn ghost" onClick={onLogout}>Sign out</button>
         </div>
-        <button type="button" className="btn ghost" onClick={onLogout}>Sign out</button>
       </div>
 
       {loading ? (
@@ -155,11 +156,10 @@ export function ProfileCard({ user, onUser, onLogout }: Props) {
         <>
           {driver && (
             <div className="card">
-              <h3>Driver profile</h3>
+              <h3>Driver KYC</h3>
               <div className="fare-rows">
                 <div><span>Vehicle</span><b>{driver.vehicleNo} · {driver.vehicleType}</b></div>
                 <div><span>Licence</span><b>{driver.licenseNo}</b></div>
-                <div><span>ID proof</span><b>{driver.idProofType} · {driver.idProofNo}</b></div>
                 <div><span>Preferred</span><b>₹{Number(driver.preferredRate || 12).toFixed(1)}/km</b></div>
                 <div><span>Status</span><b>{cleanStatus(driver.status)}</b></div>
               </div>

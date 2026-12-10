@@ -23,7 +23,11 @@ export function App() {
   const [history, setHistory] = useState<Trip[]>([]);
   const [invite, setInvite] = useState<TripInvite | null>(null);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => (localStorage.getItem('mp2.theme') as 'light' | 'dark') || 'light');
-  useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem('mp2.theme', theme); }, [theme]);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem('mp2.theme', theme);
+  }, [theme]);
 
   // record a completed trip exactly once, then refresh the history list
   useEffect(() => {
@@ -56,22 +60,30 @@ export function App() {
     <div className="app has-bottom-nav">
       <header className="app-header">
         <div className="brand">
-          <img className="brand-logo" src="./metrepi-logo.png" alt="" />
-          <div><h1>MetrePi</h1><p className="tagline">one commitment for your ride</p></div>
+          <img className="brand-mark" src="./metrepi-logo.png" alt="MetrePi logo" />
+          <span className="brand-name">Metre<b>Pi</b></span>
         </div>
-        <div className="header-actions">
-          <button type="button" className="theme-btn" onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))} aria-label="Toggle theme">{theme === 'dark' ? <SunIcon size={18} /> : <MoonIcon size={18} />}</button>
-          <button type="button" className="avatar-btn" onClick={() => setTab('account')} aria-label="Account">{initials(user?.name)}</button>
+        <div className="topbar-right">
+          <button type="button" className="icon-btn" onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))} aria-label="Toggle dark mode">
+            {theme === 'dark' ? <SunIcon size={18} /> : <MoonIcon size={18} />}
+          </button>
+          <button type="button" className="avatar" id="top-avatar" aria-label="Profile" onClick={() => setTab('account')}>
+            {user ? initials(user.name) : 'AS'}
+          </button>
         </div>
       </header>
 
-      <main>
+      <main className="content" id="view" tabIndex={-1}>
         {tab === 'home' && <HomeScreen name={user?.name} history={history} onNavigate={setTab} />}
         {tab === 'ride' && (role === 'driver' ? <DriverScreen /> : <PassengerScreen />)}
         {tab === 'scan' && <ScanScreen onJoin={joinInvite} />}
-        {tab === 'account' && (user
-          ? <ProfileCard user={user} onUser={setUser} onLogout={() => { apiLogout(); setUser(null); setTab('home'); }} />
-          : <AuthCard onAuth={(u) => setUser(u)} />)}
+        {tab === 'account' && (
+          user ? (
+            <ProfileCard user={user} onUser={setUser} onLogout={() => { apiLogout(); setUser(null); setTab('home'); }} />
+          ) : (
+            <AuthCard onAuth={(u) => setUser(u)} />
+          )
+        )}
       </main>
 
       <BottomNav tab={tab} onChange={setTab} />

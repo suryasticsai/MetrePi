@@ -1,12 +1,9 @@
-/** Random, non-guessable ids. Never phone number / vehicle reg (README security). */
-
 export function randomId(bytes = 16): string {
   const arr = new Uint8Array(bytes);
   crypto.getRandomValues(arr);
   return Array.from(arr, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-/** URL-safe base64 of a UTF-8 string. */
 export function base64urlEncode(str: string): string {
   const bytes = new TextEncoder().encode(str);
   let bin = '';

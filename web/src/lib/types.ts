@@ -1,33 +1,16 @@
-/** Shared domain types for MetrePi. */
+export type Role = 'passenger' | 'driver' | 'admin';
 
-export type Role = 'passenger' | 'driver';
-
-export interface LatLng {
-  lat: number;
-  lng: number;
-}
-
-export interface Place extends LatLng {
-  /** Human-readable label, e.g. an address or place name. */
-  label: string;
-}
+export type LatLng = { lat: number; lng: number };
 
 export type Currency = 'INR';
 
 export interface FareConfig {
-  /** Flat per-trip base fare. */
   baseFare: number;
-  /** Minimum allowed per-km rate (clamped). */
   rateFloor: number;
-  /** Maximum allowed per-km rate (clamped). */
   rateCeiling: number;
-  /** Optional night surcharge added once per trip. */
   nightSurcharge: number;
-  /** Local hour (0-23) when night surcharge starts. */
   nightStartHour: number;
-  /** Local hour (0-23) when night surcharge ends. */
   nightEndHour: number;
-  /** Suggested rate band shown before negotiation. */
   suggestedMinRate: number;
   suggestedMaxRate: number;
   currency: Currency;
@@ -41,14 +24,9 @@ export interface FareBreakdown {
   nightSurcharge: number;
   total: number;
   currency: Currency;
-  /** True if the requested rate was outside floor/ceiling and got clamped. */
   rateClamped: boolean;
   nightApplied: boolean;
 }
-
-// ---------------------------------------------------------------------------
-// Negotiation (mirrors README "Negotiation State Machine")
-// ---------------------------------------------------------------------------
 
 export type NegotiationState =
   | 'REQUESTED'
@@ -74,9 +52,7 @@ export interface Offer {
 
 export interface Negotiation {
   state: NegotiationState;
-  /** Number of completed offer→counter exchanges (rounds). */
   rounds: number;
-  /** Every offer/counter in order, for audit. */
   offers: Offer[];
   currentOffer?: Offer;
   agreedRate?: number;
@@ -97,53 +73,28 @@ export type NegotiationEvent =
   | { type: 'START_TRIP'; now?: number }
   | { type: 'END_TRIP'; now?: number };
 
-// ---------------------------------------------------------------------------
-// Trip
-// ---------------------------------------------------------------------------
-
-export type TripStatus = NegotiationState;
-
-export interface DriverProfile {
-  name: string;
-  phoneMasked?: string;
-  vehicleReg: string;
-  vehicleModel?: string;
-  licenceNo?: string;
-  upiId?: string;
-  rating?: number;
-  /** KYC is verified by the operator in production; captured here, not verified. */
-  kycStatus: 'captured' | 'unverified' | 'verified';
-}
-
 export interface Trip {
   id: string;
-  /** Random single-use token; not phone number or vehicle number. */
   qrToken: string;
   createdAt: number;
   expiresAt: number;
   pickup: Place;
   drop: Place;
-  /** Routed road distance estimate in km. */
   distanceKm: number;
-  /** Route geometry (GeoJSON LineString coordinates [lng,lat][]), if available. */
   routeGeometry?: number[][];
   routeDurationSec?: number;
   suggestedRate: number;
   agreedRate?: number;
   negotiation: Negotiation;
   driver?: DriverProfile;
-  /** PeerJS random session id for P2P realtime (never phone/reg number). */
   peerId?: string;
   startedAt?: number;
   endedAt?: number;
-  /** Distance accumulated from live GPS pings during the trip, km. */
   trackedDistanceKm?: number;
-  /** GPS pings recorded during trip. */
   pings: TripPing[];
   finalFare?: FareBreakdown;
   /** Passenger rating of the driver after the trip (1-5). */
   driverRating?: number;
-  /** Family/emergency contact for trip sharing + SOS. */
   emergencyContact?: string;
 }
 
@@ -152,7 +103,6 @@ export interface TripPing extends LatLng {
   accuracy?: number;
 }
 
-/** Payload encoded in the single-use QR / shareable link. */
 export interface TripInvite {
   v: 1;
   tripId: string;
@@ -169,10 +119,6 @@ export interface TripInvite {
   routeDurationSec?: number;
 }
 
-// ---------------------------------------------------------------------------
-// Realtime (PeerJS) protocol
-// ---------------------------------------------------------------------------
-
 export type PeerMessage =
   | { type: 'hello'; role: Role; name?: string; tripId: string }
   | { type: 'offer'; perKmRate: number; round: number; tripId: string }
@@ -180,10 +126,39 @@ export type PeerMessage =
   | { type: 'accept'; perKmRate: number; tripId: string }
   | { type: 'cancel'; tripId: string; reason?: string }
   | { type: 'start'; tripId: string; ts: number }
-  | { type: 'startRequest'; tripId: string; otp: string }
-  | { type: 'startError'; tripId: string; reason: string }
   | { type: 'location'; tripId: string; lat: number; lng: number; ts: number; accuracy?: number }
   | { type: 'end'; tripId: string; ts: number }
   | { type: 'sos'; tripId: string; ts: number; lat?: number; lng?: number }
-  | { type: 'ping'; tripId: string }
-  | { type: 'chat'; tripId: string; role: Role; name: string; text: string; ts: number };
+  | { type: 'chat'; tripId: string; role: Role; name: string; text: string; ts: number }
+  | { type: 'startRequest'; tripId: string; otp: string }
+  | { type: 'startError'; tripId: string; reason: string };
+
+export interface DriverProfile {
+  name: string;
+  phoneMasked?: string;
+  vehicleNo: string;
+  vehicleModel?: string;
+  licenceNo: string;
+  upiId?: string;
+  rating?: number;
+  kycStatus: 'captured' | 'unverified' | 'verified';
+  photoUrl?: string;
+  licenseUrl?: string;
+  idUrl?: string;
+  vehicleUrl?: string;
+}
+
+export interface AccountUser {
+  id: string;
+  name: string;
+  phone: string;
+  email: string;
+  role: 'passenger' | 'driver' | 'admin';
+  status: string;
+  preferredRate?: number;
+  upiId?: string;
+}
+
+export interface Place extends LatLng {
+  label: string;
+}

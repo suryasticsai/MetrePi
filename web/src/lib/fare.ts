@@ -1,21 +1,16 @@
 import { DEFAULT_FARE_CONFIG } from './constants';
 import type { FareBreakdown, FareConfig } from './types';
 
-/** Clamp a negotiated per-km rate between the configured floor and ceiling. */
 export function clampRate(rate: number, config: FareConfig = DEFAULT_FARE_CONFIG): number {
   if (!Number.isFinite(rate)) return config.suggestedMinRate;
   return Math.min(config.rateCeiling, Math.max(config.rateFloor, rate));
 }
 
-/** True if `rate` was outside floor/ceiling (would be clamped). */
 export function isRateClamped(rate: number, config: FareConfig = DEFAULT_FARE_CONFIG): boolean {
-  return !Number.isFinite(rate) || rate < config.rateFloor || rate > config.rateCeiling;
+  if (!Number.isFinite(rate)) return true;
+  return rate < config.rateFloor || rate > config.rateCeiling;
 }
 
-/**
- * Night surcharge window, local time. Handles windows that wrap midnight
- * (e.g. 22:00–06:00).
- */
 export function isNightTime(at: Date, config: FareConfig = DEFAULT_FARE_CONFIG): boolean {
   const hour = at.getHours();
   const { nightStartHour, nightEndHour } = config;
@@ -23,11 +18,9 @@ export function isNightTime(at: Date, config: FareConfig = DEFAULT_FARE_CONFIG):
   if (nightStartHour < nightEndHour) {
     return hour >= nightStartHour && hour < nightEndHour;
   }
-  // wraps past midnight
   return hour >= nightStartHour || hour < nightEndHour;
 }
 
-/** Midpoint of the suggested rate band, clamped to floor/ceiling. */
 export function suggestedRate(config: FareConfig = DEFAULT_FARE_CONFIG): number {
   const mid = (config.suggestedMinRate + config.suggestedMaxRate) / 2;
   return clampRate(mid, config);
@@ -40,12 +33,6 @@ export function suggestedRateBand(config: FareConfig = DEFAULT_FARE_CONFIG): [nu
   ];
 }
 
-/**
- * README fare formula:
- *   final_fare = base_fare + (road_distance_km × agreed_per_km_rate) + night_surcharge
- * The agreed rate is clamped between floor and ceiling. Both sides see the
- * same breakdown. MetrePi never holds, transfers, or processes payments.
- */
 export function calculateFare(
   distanceKm: number,
   agreedRate: number,
@@ -73,7 +60,6 @@ export function calculateFare(
   };
 }
 
-/** Round money to 2 decimals for display (avoid float noise). */
 export function money(n: number): string {
   return (Math.round((n + Number.EPSILON) * 100) / 100).toFixed(2);
 }

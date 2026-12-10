@@ -25,10 +25,12 @@ export function ScanScreen({ onJoin }: Props) {
       <div className="card">
         <h2>Scan</h2>
         <p className="hint">Scan a passenger ride QR or a driver profile QR.</p>
-        {scanning ? <QrScanner onResult={handle} /> : (
-          <button type="button" className="btn primary" onClick={() => setScanning(true)}><CameraIcon size={16} /> Open camera</button>
-        )}
-        {scanning && <button type="button" className="btn ghost" onClick={() => setScanning(false)}>Stop camera</button>}
+        <div className="scanner-wrap">
+          {scanning ? <QrScanner onResult={handle} /> : (
+            <button type="button" className="btn primary" onClick={() => setScanning(true)}><CameraIcon size={16} /> Open camera</button>
+          )}
+          {scanning && <button type="button" className="btn ghost" onClick={() => setScanning(false)}>Stop camera</button>}
+        </div>
         <label className="field-label" style={{ marginTop: 14 }}>Or paste the shared link</label>
         <div className="field-row">
           <input value={paste} onChange={(e) => setPaste(e.target.value)} placeholder="https://…/#trip=…" />

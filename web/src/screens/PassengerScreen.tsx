@@ -6,7 +6,6 @@ import { NegotiationPanel } from '../components/NegotiationPanel';
 import { TripPanel } from '../components/TripPanel';
 import { ChatPanel } from '../components/ChatPanel';
 import { Stepper } from '../components/Stepper';
-import { FareBreakdownView } from '../components/FareBreakdown';
 import { appendMessage, makeMessage, type ChatMessage } from '../lib/chat';
 import { DEFAULT_FARE_CONFIG, QR_TTL_MS } from '../lib/constants';
 import { calculateFare, clampRate, money, suggestedRateBand } from '../lib/fare';
@@ -15,8 +14,9 @@ import { getRoute, type RouteResult } from '../lib/osrm';
 import { shareOrCopy } from '../lib/share';
 import { reverseGeocode } from '../lib/geocode';
 import { applyEvent, createTrip, openingOffer } from '../lib/trip';
-import { randomId } from '../lib/ids';
 import { storage } from '../lib/storage';
+import { randomId } from '../lib/ids';
+import { FareBreakdownView } from '../components/FareBreakdown';
 import { useTripPeer } from '../hooks/useTripPeer';
 import type { NegotiationEvent, Place, Trip } from '../lib/types';
 
@@ -77,7 +77,7 @@ export function PassengerScreen() {
       switch (msg.type) {
         case 'hello': {
           let next = applyEvent(cur, { type: 'DRIVER_JOIN' }, config);
-          next = { ...next, driver: { name: msg.name ?? 'Driver', vehicleReg: '', kycStatus: 'unverified' } };
+          next = { ...next, driver: { name: msg.name ?? 'Driver', vehicleNo: '', licenceNo: '', kycStatus: 'unverified' } };
           const opening = openingOffer(next, config);
           next = applyEvent(next, { type: 'OFFER', actor: 'passenger', perKmRate: opening }, config);
           setTrip(next);
@@ -126,7 +126,17 @@ export function PassengerScreen() {
   function createRide() {
     if (!pickup || !drop || !route) return;
     const perKmOffer = clampRate(Number(rate) || bandMax, config);
-    const t = createTrip({ pickup, drop, distanceKm: route.distanceKm, routeGeometry: route.geometry, routeDurationSec: route.durationSec, perKmOffer, suggestedRate: perKmOffer, emergencyContact, config });
+    const t = createTrip({
+      pickup,
+      drop,
+      distanceKm: route.distanceKm,
+      routeGeometry: route.geometry,
+      routeDurationSec: route.durationSec,
+      perKmOffer,
+      suggestedRate: perKmOffer,
+      emergencyContact,
+      config,
+    });
     setTrip(t);
     setNotice(null);
   }
@@ -145,8 +155,11 @@ export function PassengerScreen() {
     setTrip((cur) => {
       if (!cur) return cur;
       let next = applyEvent(cur, { type: 'DRIVER_JOIN' }, config);
-      next = { ...next, driver: { name: 'Demo Driver', vehicleReg: 'KA-01-AB-1234', upiId: 'demodriver@upi', kycStatus: 'unverified', rating: 4.7 } };
-      if (next.negotiation.state === 'DRIVER_JOINED') next = applyEvent(next, { type: 'OFFER', actor: 'passenger', perKmRate: openingOffer(next, config) }, config);
+      next = { ...next, driver: { name: 'Demo Driver', vehicleNo: 'KA-01-AB-1234', licenceNo: '', upiId: 'demodriver@upi', kycStatus: 'unverified', rating: 4.7 } };
+      if (next.negotiation.state === 'DRIVER_JOINED') {
+        const opening = openingOffer(next, config);
+        next = applyEvent(next, { type: 'OFFER', actor: 'passenger', perKmRate: opening }, config);
+      }
       if (next.negotiation.state === 'OFFERED') next = applyEvent(next, { type: 'ACCEPT', actor: 'driver' }, config);
       return next;
     });
@@ -188,19 +201,22 @@ export function PassengerScreen() {
         <Stepper state={trip.negotiation.state} />
 
         <div className="card ride-summary">
-          <div className="trip-head"><h2>Ride request</h2><span className={`conn ${peer.ready ? 'ok' : ''}`}><i />{peer.ready ? 'Realtime on' : 'Connecting'}</span></div>
+          <div className="trip-head">
+            <h2>Ride request</h2>
+            <span className={`conn ${peer.ready ? 'ok' : ''}`}><i />{peer.ready ? 'Realtime on' : 'Connecting…'}</span>
+          </div>
           <div className="route-line"><span className="dot start" /><span>{trip.pickup.label}</span></div>
           <div className="route-line"><span className="dot end" /><span>{trip.drop.label}</span></div>
           <div className="stat-chips">
             <div><b>{trip.distanceKm.toFixed(1)} km</b><span>Distance</span></div>
-            <div><b>{money(trip.agreedRate ?? trip.suggestedRate)}</b><span>Per km</span></div>
+            <div><b>₹{money(trip.agreedRate ?? trip.suggestedRate)}/km</b><span>Per km</span></div>
             <div><b>₹{money(est.total)}</b><span>Estimate</span></div>
             <div><b>{Math.round((trip.routeDurationSec ?? 0) / 60) || '~'} min</b><span>Time</span></div>
           </div>
           {trip.driver && (
             <div className="driver-mini">
               <span className="driver-av">{(trip.driver.name || 'D').slice(0, 2).toUpperCase()}</span>
-              <div><b>{trip.driver.name}</b><div className="hint">{trip.driver.vehicleReg || 'Vehicle'} {trip.driver.rating ? `· ${trip.driver.rating} rating` : ''}</div></div>
+              <div><b>{trip.driver.name}</b><div className="hint">{trip.driver.vehicleNo || 'Vehicle'} {trip.driver.rating ? `· ${trip.driver.rating} rating` : ''}</div></div>
             </div>
           )}
           {peer.error && <p className="hint error">Realtime: {peer.error}. You can still share the link and negotiate manually.</p>}
@@ -225,7 +241,7 @@ export function PassengerScreen() {
         {state === 'AGREED' && (
           <div className="card">
             <h3>Fare agreed · ₹{money(trip.agreedRate ?? 0)}/km</h3>
-            {trip.driver && <p className="hint">Driver: {trip.driver.name} · {trip.driver.vehicleReg}</p>}
+            {trip.driver && <p className="hint">Driver: {trip.driver.name} · {trip.driver.vehicleNo}</p>}
             <FareBreakdownView fare={est} />
             <div className="otp-card">
               <p className="hint">Share this OTP with the driver. The ride starts when they enter it.</p>
@@ -310,9 +326,15 @@ export function PassengerScreen() {
             <button type="button" className="adj-btn" aria-label="Decrease rate" onClick={() => setRate(String(Math.max(config.rateFloor, +(Number(rate) - 0.5).toFixed(1))))}>−</button>
             <div className="rate-mid">
               <div className="rate-big">₹{money(Number(rate) || 0)}<small>/km</small></div>
-              <input type="range" min={config.rateFloor} max={config.rateCeiling} step={0.5}
+              <input
+                type="range"
+                min={config.rateFloor}
+                max={config.rateCeiling}
+                step={0.5}
                 value={Math.min(config.rateCeiling, Math.max(config.rateFloor, Number(rate) || config.suggestedMinRate))}
-                onChange={(e) => setRate(e.target.value)} aria-label="Per-km rate" />
+                onChange={(e) => setRate(e.target.value)}
+                aria-label="Per-km rate"
+              />
               <div className="rate-scale"><span>₹{money(config.rateFloor)}</span><span>₹{money(config.rateCeiling)}</span></div>
             </div>
             <button type="button" className="adj-btn" aria-label="Increase rate" onClick={() => setRate(String(Math.min(config.rateCeiling, +(Number(rate) + 0.5).toFixed(1))))}>+</button>

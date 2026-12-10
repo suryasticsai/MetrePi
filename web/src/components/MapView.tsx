@@ -13,7 +13,7 @@ interface Props {
   center: LatLng;
   zoom?: number;
   markers?: MapMarker[];
-  /** GeoJSON LineString coordinates [lng,lat][]. */
+  /** GeoJSON LineString coordinates [lng, lat][]. */
   route?: number[][];
   /** Live GPS trace to draw. */
   track?: LatLng[];
@@ -26,7 +26,7 @@ interface Props {
 }
 
 const KIND_COLOR: Record<string, string> = {
-  pickup: '#1a7f37',
+  pickup: '#0b6b3a',
   drop: '#cf222e',
   driver: '#0969da',
   track: '#8250df',
@@ -102,7 +102,7 @@ export function MapView({
 
     if (route && route.length > 1) {
       const latlngs = route.map((c) => [c[1] ?? 0, c[0] ?? 0] as [number, number]);
-      L.polyline(latlngs, { color: '#0b6b3a', weight: 3, opacity: 0.85 }).addTo(group);
+      L.polyline(latlngs, { color: '#0b6b3a', weight: 4, opacity: 0.85 }).addTo(group);
     } else if (markers.length > 1) {
       // thin dashed connector when no routed geometry yet
       const first = markers[0];

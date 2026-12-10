@@ -11,6 +11,7 @@ import { calculateFare, money } from '../lib/fare';
 import { isInviteFresh, parseInvite } from '../lib/qr';
 import { applyEvent } from '../lib/trip';
 import { storage } from '../lib/storage';
+import { CameraIcon } from '../components/Icons';
 import { useTripPeer } from '../hooks/useTripPeer';
 import type { DriverProfile, NegotiationEvent, Place, Trip, TripInvite } from '../lib/types';
 
@@ -19,7 +20,8 @@ export function DriverScreen() {
     () =>
       storage.getDriver() ?? {
         name: '',
-        vehicleReg: '',
+        vehicleNo: '',
+        licenceNo: '',
         upiId: '',
         kycStatus: 'captured',
       },
@@ -35,7 +37,7 @@ export function DriverScreen() {
   const [notice, setNotice] = useState<string | null>(null);
   const [chat, setChat] = useState<ChatMessage[]>([]);
   const [otpInput, setOtpInput] = useState('');
-  const [otpError, setOtpError] = useState('');
+  const [otpError, setOtpError] = useState<string | null>(null);
 
   // persist profile
   useEffect(() => {
@@ -144,11 +146,14 @@ export function DriverScreen() {
           break;
         }
         case 'sos':
-          setNotice('🆘 SOS from passenger!');
+          setNotice('SOS from passenger!');
           break;
-        case 'startError':
-          setOtpError(msg.reason);
+        case 'startRequest': {
+          // driver-side: passenger wants to start. They need to enter OTP.
+          setNotice(`OTP ${msg.otp} from passenger`);
+          setOtpError('');
           break;
+        }
         case 'chat':
           setChat((list) => appendMessage(list, { id: `${msg.ts}_${msg.role}`, role: msg.role, name: msg.name, text: msg.text, ts: msg.ts }));
           break;
@@ -185,7 +190,7 @@ export function DriverScreen() {
     ];
   }, [trip]);
 
-  // ---------------------------- profile ----------------------------
+  // ----------------------------- profile -----------------------------
   const profileCard = (
     <div className="card">
       <h3>Driver profile</h3>
@@ -193,7 +198,7 @@ export function DriverScreen() {
       <label className="field-label">Name</label>
       <input value={profile.name} onChange={(e) => setProfile((p) => ({ ...p, name: e.target.value }))} placeholder="Your name" />
       <label className="field-label">Vehicle registration</label>
-      <input value={profile.vehicleReg} onChange={(e) => setProfile((p) => ({ ...p, vehicleReg: e.target.value }))} placeholder="KA-01-AB-1234" />
+      <input value={profile.vehicleNo} onChange={(e) => setProfile((p) => ({ ...p, vehicleNo: e.target.value }))} placeholder="KA-01-AB-1234" />
       <label className="field-label">Vehicle model</label>
       <input value={profile.vehicleModel ?? ''} onChange={(e) => setProfile((p) => ({ ...p, vehicleModel: e.target.value }))} placeholder="Auto / Tata Ace" />
       <label className="field-label">Licence no (optional)</label>
@@ -209,11 +214,10 @@ export function DriverScreen() {
       <div className="screen">
         {notice && <div className="banner">{notice}</div>}
         <Stepper state={trip.negotiation.state} />
-        {profileCard}
         <div className="card">
           <div className="trip-head">
             <h2>Ride from passenger</h2>
-            <span className="hint">{peer.ready ? `🟢 realtime ${peer.connectionCount ? `(${peer.connectionCount})` : ''}` : '⚪ connecting…'}</span>
+            <span className={`chip chip-live${peer.ready ? ' ok' : ''}`}><i></i> {peer.ready ? 'Live' : 'Connecting…'}</span>
           </div>
           <p className="hint">{trip.pickup.label} → {trip.drop.label}</p>
           <p className="hint">{trip.distanceKm.toFixed(2)} km · suggested ₹{money(trip.suggestedRate)}/km</p>
@@ -235,11 +239,11 @@ export function DriverScreen() {
           <div className="card">
             <h3>Agreed ₹{money(trip.agreedRate ?? 0)}/km</h3>
             <p className="hint">Ask the passenger for the 4-digit start OTP.</p>
-            <label className="field-label">Start OTP</label>
-            <input value={otpInput} onChange={(e) => { setOtpInput(e.target.value.replace(/\D/g, '').slice(0, 4)); setOtpError(''); }} inputMode="numeric" maxLength={4} placeholder="4-digit OTP" />
-            {otpError && <p className="hint error" role="alert">{otpError}</p>}
+            <label className="field-label">Passenger OTP</label>
+            <input value={otpInput} onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, '').slice(0, 4))} inputMode="numeric" maxLength={4} placeholder="4-digit OTP" />
+            {otpError && <p className="hint error">{otpError}</p>}
             <div className="row">
-              <button type="button" className="btn primary" disabled={otpInput.length !== 4} onClick={() => peer.send({ type: 'startRequest', tripId: trip.id, otp: otpInput })}>Start ride</button>
+              <button type="button" className="btn primary" disabled={otpInput.length !== 4} onClick={() => peer.send({ type: 'startRequest', tripId: trip.id, otp: otpInput })}>Start trip</button>
               <button type="button" className="btn danger" onClick={() => onNegotiationEvent({ type: 'CANCEL' })}>Cancel</button>
             </div>
           </div>
@@ -274,7 +278,7 @@ export function DriverScreen() {
         {scanning ? (
           <QrScanner onResult={onScan} />
         ) : (
-          <button type="button" className="btn primary" onClick={() => setScanning(true)}>📷 Scan QR</button>
+          <button type="button" className="btn primary" onClick={() => setScanning(true)}><CameraIcon size={16} /> Scan QR</button>
         )}
         {scanning && <button type="button" className="btn ghost" onClick={() => setScanning(false)}>Stop camera</button>}
 
@@ -287,8 +291,7 @@ export function DriverScreen() {
       </div>
 
       <p className="disclaimer">
-        ⚠️ Confirm local meter/fare rules. MetrePi is a fare-agreement &amp; distance-estimation tool, not a
-        fare-setting service. You keep 100% of fare; payment is direct. Not legal advice.
+        ⚠️ Confirm local meter/fare rules. MetrePi is a fare-agreement &amp; distance-estimation tool, not a fare-setting service. You keep 100% of fare; payment is direct. Not legal advice.
       </p>
     </div>
   );

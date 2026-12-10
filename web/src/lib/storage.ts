@@ -1,43 +1,76 @@
-import { STORAGE_KEYS } from './constants';
 import type { DriverProfile, FareConfig, Trip } from './types';
 
-function read<T>(key: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as T) : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function write(key: string, value: unknown): void {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    /* storage full / disabled — app still works in-memory */
-  }
-}
-
 export const storage = {
-  getTrip: (): Trip | null => read<Trip | null>(STORAGE_KEYS.trip, null),
-  setTrip: (t: Trip | null): void => (t ? write(STORAGE_KEYS.trip, t) : localStorage.removeItem(STORAGE_KEYS.trip)),
-
-  getDriver: (): DriverProfile | null => read<DriverProfile | null>(STORAGE_KEYS.driver, null),
-  setDriver: (d: DriverProfile | null): void =>
-    d ? write(STORAGE_KEYS.driver, d) : localStorage.removeItem(STORAGE_KEYS.driver),
-
-  getPassengerName: (): string => read<string>(STORAGE_KEYS.passengerName, ''),
-  setPassengerName: (n: string): void => write(STORAGE_KEYS.passengerName, n),
-
-  getEmergencyContact: (): string => read<string>(STORAGE_KEYS.emergencyContact, ''),
-  setEmergencyContact: (n: string): void => write(STORAGE_KEYS.emergencyContact, n),
-
-  getFareConfig: (fallback: FareConfig): FareConfig => read<FareConfig>(STORAGE_KEYS.fareConfig, fallback),
-  setFareConfig: (c: FareConfig): void => write(STORAGE_KEYS.fareConfig, c),
-
-  getHistory: (): Trip[] => read<Trip[]>(STORAGE_KEYS.history, []),
+  getTrip: (): Trip | null => {
+    try {
+      const raw = localStorage.getItem('metrepi.trip');
+      return raw ? (JSON.parse(raw) as Trip) : null;
+    } catch {
+      return null;
+    }
+  },
+  setTrip: (t: Trip | null): void => {
+    if (t) localStorage.setItem('metrepi.trip', JSON.stringify(t));
+    else localStorage.removeItem('metrepi.trip');
+  },
+  getDriver: (): DriverProfile | null => {
+    try {
+      const raw = localStorage.getItem('metrepi.driver');
+      return raw ? (JSON.parse(raw) as DriverProfile) : null;
+    } catch {
+      return null;
+    }
+  },
+  setDriver: (d: DriverProfile | null): void => {
+    if (d) localStorage.setItem('metrepi.driver', JSON.stringify(d));
+    else localStorage.removeItem('metrepi.driver');
+  },
+  getPassengerName: (): string => {
+    try {
+      const raw = localStorage.getItem('metrepi.passengerName');
+      return raw ? JSON.parse(raw) : '';
+    } catch {
+      return '';
+    }
+  },
+  setPassengerName: (n: string): void => {
+    localStorage.setItem('metrepi.passengerName', JSON.stringify(n));
+  },
+  getEmergencyContact: (): string => {
+    try {
+      const raw = localStorage.getItem('metrepi.emergencyContact');
+      return raw ? JSON.parse(raw) : '';
+    } catch {
+      return '';
+    }
+  },
+  setEmergencyContact: (n: string): void => {
+    localStorage.setItem('metrepi.emergencyContact', JSON.stringify(n));
+  },
+  getHistory: (): Trip[] => {
+    try {
+      const raw = localStorage.getItem('metrepi.history');
+      return raw ? (JSON.parse(raw) as Trip[]) : [];
+    } catch {
+      return [];
+    }
+  },
   pushHistory: (t: Trip): void => {
-    const hist = read<Trip[]>(STORAGE_KEYS.history, []);
-    write(STORAGE_KEYS.history, [t, ...hist].slice(0, 50));
+    const hist = storage.getHistory();
+    storage.setHistory([t, ...hist].slice(0, 50));
+  },
+  setHistory: (h: Trip[]): void => {
+    localStorage.setItem('metrepi.history', JSON.stringify(h));
+  },
+  getFareConfig: (fallback: FareConfig): FareConfig => {
+    try {
+      const raw = localStorage.getItem('metrepi.fareConfig');
+      return raw ? { ...fallback, ...JSON.parse(raw) } : fallback;
+    } catch {
+      return fallback;
+    }
+  },
+  setFareConfig: (c: FareConfig): void => {
+    localStorage.setItem('metrepi.fareConfig', JSON.stringify(c));
   },
 };

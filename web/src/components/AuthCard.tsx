@@ -13,7 +13,6 @@ export function AuthCard({ onAuth }: Props) {
   const [error, setError] = useState('');
   const [otpSent, setOtpSent] = useState(false);
 
-  // shared
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [pin, setPin] = useState('');
@@ -57,6 +56,7 @@ export function AuthCard({ onAuth }: Props) {
   });
   const signup = () => run('signup', async () => {
     if (pin !== pin2) throw new Error('PINs do not match');
+    if (!/^\d{4}$/.test(pin)) throw new Error('PIN must be 4 digits');
     const r = await api.registerWithOtp({ name, phone: digits(phone), email, pin, pinConfirm: pin2, code: otp });
     done(r);
   });
