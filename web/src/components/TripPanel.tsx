@@ -19,14 +19,22 @@ interface Props {
   send: (m: PeerMessage) => void;
   /** Share-link url for SOS / trip-share. */
   shareUrl?: string;
+  /** Called for every GPS ping (backend save, polling screens). */
+  onPing?: (p: TripPing) => void;
+  /** Called alongside SOS so screens can log/notify. */
+  onSos?: () => void;
+  /** Backend sync in flight while ending the trip. */
+  ending?: boolean;
 }
 
-export function TripPanel({ trip, role, config, onUpdate, send, shareUrl }: Props) {
+export function TripPanel({ trip, role, config, onUpdate, send, shareUrl, onPing, onSos, ending }: Props) {
   const [sharingLocation, setSharingLocation] = useState(false);
   const [locError, setLocError] = useState<string | null>(null);
   const watchRef = useRef<number | null>(null);
   const tripRef = useRef(trip);
   tripRef.current = trip;
+  const onPingRef = useRef(onPing);
+  onPingRef.current = onPing;
 
   const tracked = trip.trackedDistanceKm ?? 0;
   const inProgress = trip.negotiation.state === 'IN_PROGRESS';
@@ -43,9 +51,11 @@ export function TripPanel({ trip, role, config, onUpdate, send, shareUrl }: Prop
     onUpdate({ ...cur, pings, trackedDistanceKm: dist });
   }
 
-  // Driver shares live GPS; sends over P2P + records locally.
+  // Driver GPS is mandatory during a ride: it starts automatically.
+  // Passenger location sharing stays opt-in.
+  const sharing = role === 'driver' ? inProgress : sharingLocation && inProgress;
   useEffect(() => {
-    if (!(sharingLocation && inProgress)) return;
+    if (!sharing) return;
     if (!('geolocation' in navigator)) {
       setLocError('Geolocation unavailable.');
       return;
@@ -59,6 +69,7 @@ export function TripPanel({ trip, role, config, onUpdate, send, shareUrl }: Prop
           accuracy: pos.coords.accuracy,
         };
         addPing(ping);
+        onPingRef.current?.(ping);
         send({ type: 'location', tripId: tripRef.current.id, lat: ping.lat, lng: ping.lng, ts: ping.ts, accuracy: ping.accuracy });
       },
       (err) => setLocError(err.message),
@@ -70,7 +81,7 @@ export function TripPanel({ trip, role, config, onUpdate, send, shareUrl }: Prop
       watchRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sharingLocation, inProgress]);
+  }, [sharing]);
 
   function endTrip() {
     const cur = tripRef.current;
@@ -122,13 +133,20 @@ export function TripPanel({ trip, role, config, onUpdate, send, shareUrl }: Prop
 
       {inProgress && (
         <>
-          <label className="checkbox">
-            <input type="checkbox" checked={sharingLocation} onChange={(e) => setSharingLocation(e.target.checked)} />
-            {role === 'driver' ? 'Share my live location' : 'Share my live location too'}
-          </label>
+          {role === 'driver' ? (
+            <p className="hint gps-live">
+              Live GPS sharing is on (mandatory for drivers during a ride).
+              {trip.pings.length === 0 ? ' Waiting for the first GPS fix…' : ` ${trip.pings.length} location update${trip.pings.length === 1 ? '' : 's'} shared.`}
+            </p>
+          ) : (
+            <label className="checkbox">
+              <input type="checkbox" checked={sharingLocation} onChange={(e) => setSharingLocation(e.target.checked)} />
+              Share my live location too (optional for passengers)
+            </label>
+          )}
           {locError && <p className="hint error">{locError}</p>}
           <div className="row">
-            <button type="button" className="btn primary" onClick={endTrip}>End trip → final fare</button>
+            <button type="button" className="btn primary" disabled={ending} aria-busy={ending || undefined} onClick={endTrip}>{ending ? 'Ending trip…' : 'End trip → final fare'}</button>
             <button type="button" className="btn" onClick={() => shareOrCopy({ title: 'MetrePi trip', text: `Track my trip: ${link}`, url: link })}>
               Share trip link
             </button>
@@ -159,7 +177,7 @@ export function TripPanel({ trip, role, config, onUpdate, send, shareUrl }: Prop
         </>
       )}
 
-      <SosButton tripShareUrl={link} tripId={trip.id} emergencyContact={trip.emergencyContact} onSos={() => send({ type: 'sos', tripId: trip.id, ts: Date.now(), lat: driverPos?.lat, lng: driverPos?.lng })} />
+      <SosButton tripShareUrl={link} tripId={trip.id} emergencyContact={trip.emergencyContact} onSos={() => { send({ type: 'sos', tripId: trip.id, ts: Date.now(), lat: driverPos?.lat, lng: driverPos?.lng }); onSos?.(); }} />
     </div>
   );
 }

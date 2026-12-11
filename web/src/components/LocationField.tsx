@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { currentLocation, geocode, reverseGeocode } from '../lib/geocode';
 import type { Place } from '../lib/types';
+import { PinIcon } from './Icons';
 
 interface Props {
   label: string;
@@ -96,7 +97,7 @@ export function LocationField({ label, value, onChange, placeholder, allowGps }:
         />
         {allowGps && (
           <button type="button" className="btn icon" onClick={useGps} title="Use my location" aria-label="Use my location">
-            📍
+            <PinIcon size={18} />
           </button>
         )}
       </div>
@@ -112,7 +113,7 @@ export function LocationField({ label, value, onChange, placeholder, allowGps }:
         </ul>
       )}
       {value && (
-        <span className="hint coords">📌 {value.lat.toFixed(5)}, {value.lng.toFixed(5)}</span>
+        <span className="hint coords"><PinIcon size={12} /> {value.lat.toFixed(5)}, {value.lng.toFixed(5)}</span>
       )}
     </div>
   );

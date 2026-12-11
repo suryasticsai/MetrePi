@@ -8,9 +8,10 @@
  * 4. Deploy -> New deployment -> Web app -> Execute as: Me, Who has access: Anyone.
  * 5. Paste the /exec URL into the app's Settings screen.
  *
- * Security note: this is a prototype backend. The Web App is public by design, OTP codes
- * are returned in responses for demo testing, and tokens are bearer tokens in localStorage.
- * For production use a real auth provider and server-side secrets.
+ * Security note: this is a prototype backend. The Web App is public by design;
+ * email OTP codes are sent by mail only (OTP_EXPOSE_CODE=false) and the ride
+ * start OTP is never returned to unauthorised callers. Tokens are bearer tokens
+ * in localStorage. For production use a real auth provider and server-side secrets.
  */
 
 var ADMIN_PHONES = ['8341277189'];   // legacy; OTP is email-based
@@ -33,7 +34,7 @@ var TABS = {
             'status', 'approvedBy', 'approvedAt', 'note', 'createdAt'],
   Rides: ['id', 'passengerId', 'passengerName', 'passengerPhone', 'driverId', 'driverName',
           'from', 'to', 'fromLat', 'fromLng', 'toLat', 'toLng', 'km', 'etaMin', 'rate', 'fare',
-          'status', 'createdAt', 'expiresAt', 'agreedRate', 'agreedAt', 'startAt', 'endAt',
+          'status', 'mode', 'createdAt', 'expiresAt', 'agreedRate', 'agreedAt', 'startAt', 'endAt',
           'actualKm', 'finalFare', 'qrToken', 'startOtp', 'startOtpAt'],
   Offers: ['id', 'rideId', 'actor', 'role', 'rate', 'status', 'createdAt', 'expiresAt'],
   Trips: ['id', 'rideId', 'driverId', 'passengerId', 'agreedRate', 'startAt', 'endAt', 'actualKm', 'finalFare', 'status'],
@@ -318,6 +319,7 @@ function registerWithOtp(payload) {
     pinHash: hashPin(pin, phone), updatedAt: now()
   });
   try { emailWelcome_(email, name); } catch (e) {}
+  appendObj('Events', { at: now(), kind: 'user_registered', phone: phone, rideId: '', data: JSON.stringify({ intent: payload.intent || 'passenger', email: email }) });
   return { token: v.token, user: user, driver: findRow('Drivers', 'userId', user.id) };
 }
 
@@ -451,8 +453,9 @@ function sendMessage(payload, params) {
   if (!text) throw new Error('Empty message');
   var by = payload.by || (s && s.user ? s.user.role : 'guest');
   var name = payload.name || (s && s.user ? s.user.name : 'Guest');
-  appendObj('Events', { at: now(), kind: 'chat', phone: s ? s.phone : (payload.phone || ''), rideId: payload.rideId || '', data: JSON.stringify({ by: by, name: name, text: text }) });
-  return { ok: true };
+  var id = String(payload.id || uid('msg'));
+  appendObj('Events', { at: now(), kind: 'chat', phone: s ? s.phone : (payload.phone || ''), rideId: payload.rideId || '', data: JSON.stringify({ id: id, by: by, name: name, text: text }) });
+  return { ok: true, id: id };
 }
 
 function listMessages(params) {
@@ -460,8 +463,22 @@ function listMessages(params) {
   if (!rideId) return [];
   return readTab('Events').filter(function (e) { return e.kind === 'chat' && String(e.rideId) === rideId; }).slice(-50).map(function (e) {
     var d = {}; try { d = JSON.parse(e.data || '{}'); } catch (x) {}
-    return { at: e.at, phone: e.phone, by: d.by || '', name: d.name || '', text: d.text || '' };
+    return { id: d.id || '', at: e.at, phone: e.phone, by: d.by || '', name: d.name || '', text: d.text || '' };
   });
+}
+
+function listNotifications(params) {
+  var s = requireAuth(params);
+  var role = s.user ? s.user.role : 'user';
+  var driver = s.user ? findRow('Drivers', 'userId', s.user.id) : null;
+  var isDriver = role === 'driver' || !!driver;
+  return readTab('Notifications').filter(function (n) {
+    var t = String(n.target || 'all');
+    if (t === 'all') return true;
+    if (t === 'drivers') return isDriver;
+    if (t === 'users') return !isDriver;
+    return true;
+  }).sort(function (a, b) { return Number(b.at || 0) - Number(a.at || 0); }).slice(0, 50);
 }
 
 function adminNotify(payload, params) {
@@ -507,7 +524,7 @@ function createRide(payload) {
     toLat: coord_(payload.toLat, -90, 90), toLng: coord_(payload.toLng, -180, 180),
     km: km, etaMin: payload.etaMin || etaFor(km), rate: Number(payload.rate) || 12,
     fare: +(km * (Number(payload.rate) || 12)).toFixed(2),
-    status: 'PENDING', createdAt: now(), expiresAt: now() + REQUEST_TTL_MS,
+    status: 'PENDING', mode: payload.mode || 'passenger', createdAt: now(), expiresAt: now() + REQUEST_TTL_MS,
     agreedRate: '', agreedAt: '', startAt: '', endAt: '', actualKm: '', finalFare: '',
     qrToken: uid('qr')
   };
@@ -518,12 +535,42 @@ function createRide(payload) {
 function newStartOtp_() { return String(Math.floor(100000 + Math.random() * 900000)); }
 function etaFor(km) { return Math.max(3, Math.round((Number(km) || 0) / 20 * 60)); }
 
+function rideAuthorized_(r, params) {
+  var s = sessionOf(params);
+  if (s && s.user) {
+    if (s.user.role === 'admin') return true;
+    if (String(s.phone || '') && String(s.phone) === String(r.passengerPhone || '')) return true;
+    var dv = findRow('Drivers', 'userId', s.user.id);
+    if (dv && String(dv.id) === String(r.driverId || '')) return true;
+  }
+  return !!params.qrToken && String(params.qrToken) === String(r.qrToken || '');
+}
+
+function publicRide_(r, params) {
+  var out = {};
+  Object.keys(r).forEach(function (k) { out[k] = r[k]; });
+  if (!rideAuthorized_(r, params || {})) { delete out.startOtp; }
+  return out;
+}
+
 function getRide(params) {
   var r = findRow('Rides', 'id', params.id);
   if (!r) throw new Error('Ride not found');
   var offers = readTab('Offers').filter(function (o) { return String(o.rideId) === String(r.id); });
   var driver = r.driverId ? findRow('Drivers', 'id', r.driverId) : null;
-  return { ride: r, offers: offers, driver: driver };
+  return { ride: publicRide_(r, params), offers: offers, driver: driver };
+}
+
+function listOpenRides(params) {
+  var s = requireAuth(params, ['driver', 'admin']);
+  var dv = s.user ? findRow('Drivers', 'userId', s.user.id) : null;
+  if (s.user.role !== 'admin' && (!dv || dv.status !== 'APPROVED')) throw new Error('Driver approval required');
+  var t = now();
+  return readTab('Rides').filter(function (r) {
+    return r.status === 'PENDING' && (!r.expiresAt || Number(r.expiresAt) > t);
+  }).sort(function (a, b) { return Number(b.createdAt || 0) - Number(a.createdAt || 0); }).slice(0, 50).map(function (r) {
+    var out = {}; Object.keys(r).forEach(function (k) { out[k] = r[k]; }); delete out.startOtp; return out;
+  });
 }
 
 function listRides(params) {
@@ -538,7 +585,7 @@ function listRides(params) {
   } else if (phone) {
     rows = rows.filter(function (r) { return String(r.passengerPhone) === phone; });
   } else { throw new Error('Login required to list rides'); }
-  return rows;
+  return rows.map(function (r) { return publicRide_(r, params); });
 }
 
 function sendOffer(payload, params) {
@@ -617,6 +664,7 @@ function endTrip(payload, params) {
   var s = requireAuth(params, ['driver', 'user', 'admin']);
   var r = findRow('Rides', 'id', payload.rideId);
   if (!r) throw new Error('Ride not found');
+  if (r.status === 'COMPLETED') return { ride: publicRide_(r, params), fare: r.finalFare || '', alreadyEnded: true };
   var km = Number(payload.km || r.actualKm || r.km) || 0;
   var rate = Number(r.agreedRate || r.rate) || 0;
   var fare = +(km * rate).toFixed(2);
@@ -630,9 +678,17 @@ function endTrip(payload, params) {
 }
 
 function saveLocation(payload, params) {
-  var s = requireAuth(params, ['driver', 'admin']);
+  var s = sessionOf(params);
+  var driverId = '';
+  if (s && s.user) {
+    if (s.user.role !== 'admin' && s.user.role !== 'driver') throw new Error('Driver login required');
+    driverId = (findRow('Drivers', 'userId', s.user.id) || {}).id || '';
+  } else {
+    var r = findRow('Rides', 'id', payload.rideId || '');
+    if (!r || !payload.qrToken || String(payload.qrToken) !== String(r.qrToken || '')) throw new Error('Driver login or valid ride QR required');
+  }
   appendObj('LocationPings', {
-    rideId: payload.rideId || '', driverId: (findRow('Drivers', 'userId', s.user.id) || {}).id || '',
+    rideId: payload.rideId || '', driverId: driverId,
     lat: Number(payload.lat) || 0, lng: Number(payload.lng) || 0,
     ts: payload.ts || now()
   });
@@ -705,6 +761,8 @@ function route(action, p, params) {
     case 'adminNotify': return adminNotify(p, params);
     case 'sendMessage': return sendMessage(p, params);
     case 'listMessages': return listMessages(params);
+    case 'listNotifications': return listNotifications(params);
+    case 'listOpenRides': return listOpenRides(params);
 
     case 'createRide': return createRide(p);
     case 'getRide': return getRide(params);

@@ -62,6 +62,25 @@ export const storage = {
   setHistory: (h: Trip[]): void => {
     localStorage.setItem('metrepi.history', JSON.stringify(h));
   },
+  getSavedPlaces: (): Array<{ id: string; label: string; lat: number; lng: number }> => {
+    try {
+      const raw = localStorage.getItem('metrepi.savedPlaces');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  },
+  setSavedPlaces: (places: Array<{ id: string; label: string; lat: number; lng: number }>): void => {
+    localStorage.setItem('metrepi.savedPlaces', JSON.stringify(places.slice(0, 20)));
+  },
+  getPreferredRate: (): number => {
+    const n = Number(localStorage.getItem('metrepi.preferredRate') || '');
+    return Number.isFinite(n) && n > 0 ? n : 12;
+  },
+  setPreferredRate: (rate: number): void => {
+    if (Number.isFinite(rate) && rate > 0) localStorage.setItem('metrepi.preferredRate', String(rate));
+  },
   getFareConfig: (fallback: FareConfig): FareConfig => {
     try {
       const raw = localStorage.getItem('metrepi.fareConfig');

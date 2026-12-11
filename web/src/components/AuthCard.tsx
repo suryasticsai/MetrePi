@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api, isConfigured, setToken, setUser, type AccountUser } from '../lib/api';
-import { MailIcon, LockIcon, UserIcon, PhoneIcon, CheckIcon } from './Icons';
+import { MailIcon, LockIcon, UserIcon, PhoneIcon, CheckIcon, UsersIcon, TruckIcon } from './Icons';
+import { BusyButton } from './ui';
 
 interface Props { onAuth: (user: AccountUser) => void }
 
@@ -19,7 +20,7 @@ export function AuthCard({ onAuth }: Props) {
   const [pin2, setPin2] = useState('');
   const [otp, setOtp] = useState('');
   const [name, setName] = useState('');
-  const [intent, setIntent] = useState<'passenger' | 'driver'>('passenger');
+  const [intent, setIntent] = useState<'passenger' | 'driver' | 'both'>('passenger');
 
   const configured = isConfigured();
   const digits = (v: string) => v.replace(/\D/g, '').slice(-10);
@@ -57,7 +58,7 @@ export function AuthCard({ onAuth }: Props) {
   const signup = () => run('signup', async () => {
     if (pin !== pin2) throw new Error('PINs do not match');
     if (!/^\d{4}$/.test(pin)) throw new Error('PIN must be 4 digits');
-    const r = await api.registerWithOtp({ name, phone: digits(phone), email, pin, pinConfirm: pin2, code: otp });
+    const r = await api.registerWithOtp({ name, phone: digits(phone), email, pin, pinConfirm: pin2, code: otp, intent });
     done(r);
   });
 
@@ -85,14 +86,14 @@ export function AuthCard({ onAuth }: Props) {
           <input value={email || phone} onChange={(e) => { const v = e.target.value; if (v.includes('@')) { setEmail(v); setPhone(''); } else { setPhone(v); setEmail(''); } }} placeholder="you@example.com or 10-digit mobile" />
           <label className="field-label">4-digit PIN</label>
           <input type="password" inputMode="numeric" maxLength={4} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} placeholder="Enter PIN" />
-          <button type="button" className="btn primary" onClick={loginPin} disabled={!!busy || pin.length !== 4}>{busy === 'login' ? 'Signing in…' : 'Login'}</button>
+          <BusyButton className="primary" busy={busy === 'login'} busyLabel="Signing in…" disabled={pin.length !== 4} progress={busy === 'login' ? 60 : undefined} onClick={loginPin}>Login</BusyButton>
           <div className="or-line"><span>or login with OTP</span></div>
-          <button type="button" className="btn" onClick={sendLoginOtp} disabled={!!busy}>{busy === 'otp' ? 'Sending…' : 'Send OTP to mail'}</button>
+          <BusyButton busy={busy === 'otp'} busyLabel="Sending OTP…" progress={busy === 'otp' ? 55 : undefined} onClick={sendLoginOtp}>Send OTP to mail</BusyButton>
           {otpSent && (
             <>
               <label className="field-label">OTP sent to your mail</label>
               <input inputMode="numeric" maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))} placeholder="6-digit OTP" />
-              <button type="button" className="btn primary" onClick={verifyLoginOtp} disabled={!!busy || otp.length !== 6}>{busy === 'verify' ? 'Verifying…' : 'Verify & login'}</button>
+              <BusyButton className="primary" busy={busy === 'verify'} busyLabel="Verifying…" disabled={otp.length !== 6} progress={busy === 'verify' ? 65 : undefined} onClick={verifyLoginOtp}>Verify &amp; login</BusyButton>
             </>
           )}
           <p className="hint">New here? <a href="#signup" onClick={(e) => { e.preventDefault(); setMode('signup'); }}>Create an account</a></p>
@@ -101,9 +102,10 @@ export function AuthCard({ onAuth }: Props) {
         <>
           <h2>Create account</h2>
           <p className="hint">Choose how you will use MetrePi.</p>
-          <div className="role-select">
+          <div className="role-select three">
             <button type="button" className={intent === 'passenger' ? 'on' : ''} onClick={() => setIntent('passenger')}><UserIcon size={16} /> Passenger</button>
-            <button type="button" className={intent === 'driver' ? 'on' : ''} onClick={() => setIntent('driver')}><MailIcon size={16} /> Driver</button>
+            <button type="button" className={intent === 'driver' ? 'on' : ''} onClick={() => setIntent('driver')}><TruckIcon size={16} /> Driver</button>
+            <button type="button" className={intent === 'both' ? 'on' : ''} onClick={() => setIntent('both')}><UsersIcon size={16} /> Both</button>
           </div>
           <label className="field-label"><UserIcon size={12} /> Name</label>
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Full name" />
@@ -121,12 +123,12 @@ export function AuthCard({ onAuth }: Props) {
               <input type="password" inputMode="numeric" maxLength={4} value={pin2} onChange={(e) => setPin2(e.target.value.replace(/\D/g, ''))} placeholder="4 digits" />
             </div>
           </div>
-          <button type="button" className="btn" onClick={sendSignupOtp} disabled={!!busy}>{busy === 'otp' ? 'Sending…' : 'Send OTP to mail'}</button>
+          <BusyButton busy={busy === 'otp'} busyLabel="Sending OTP…" progress={busy === 'otp' ? 55 : undefined} onClick={sendSignupOtp}>Send OTP to mail</BusyButton>
           {otpSent && (
             <>
               <label className="field-label">Email verification OTP</label>
               <input inputMode="numeric" maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))} placeholder="6-digit OTP" />
-              <button type="button" className="btn primary" onClick={signup} disabled={!!busy || otp.length !== 6}>{busy === 'signup' ? 'Creating account…' : 'Sign up'}</button>
+              <BusyButton className="primary" busy={busy === 'signup'} busyLabel="Creating account…" disabled={otp.length !== 6} progress={busy === 'signup' ? 70 : undefined} onClick={signup}>Sign up</BusyButton>
             </>
           )}
           <p className="hint">Already registered? <a href="#login" onClick={(e) => { e.preventDefault(); setMode('login'); }}>Login</a></p>
@@ -135,7 +137,7 @@ export function AuthCard({ onAuth }: Props) {
 
       {error && <p className="hint error" role="alert">{error}</p>}
       {busy && <div className="auth-progress"><i /></div>}
-      {mode === 'signup' && intent === 'driver' && <p className="hint"><CheckIcon size={12} /> After signup, submit your vehicle, licence and ID on this page for admin approval.</p>}
+      {mode === 'signup' && intent !== 'passenger' && <p className="hint"><CheckIcon size={12} /> After signup, submit your vehicle, licence and ID on this page for admin approval{intent === 'both' ? ' — you can still book rides as a passenger meanwhile' : ''}.</p>}
     </div>
   );
 }

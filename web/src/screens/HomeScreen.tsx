@@ -1,34 +1,41 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { MapView } from '../components/MapView';
 import type { LatLng } from '../lib/types';
 import { CarIcon, MapIcon, ScanIcon, UserIcon } from '../components/Icons';
 import type { Trip } from '../lib/types';
 import { money } from '../lib/fare';
+import { RateEditor } from '../components/RateEditor';
+import { RefreshButton } from '../components/ui';
+import type { Tab } from '../components/BottomNav';
 
 interface Props {
   name?: string;
   history: Trip[];
   onNavigate: (t: Tab) => void;
+  onRateSaved?: (rate: number) => Promise<string>;
 }
 
-type Tab = 'home' | 'ride' | 'scan' | 'account';
-
-export function HomeScreen({ name, history, onNavigate }: Props) {
+export function HomeScreen({ name, history, onNavigate, onRateSaved }: Props) {
   const [me, setMe] = useState<LatLng | null>(null);
   const [meErr, setMeErr] = useState<string | null>(null);
-  useEffect(() => {
-    if (!navigator.geolocation) return;
+  const [locating, setLocating] = useState(false);
+
+  const locate = useCallback(() => {
+    if (!navigator.geolocation) { setMeErr('Location is not available on this device'); return; }
+    setLocating(true);
     navigator.geolocation.getCurrentPosition(
-      (p) => setMe({ lat: p.coords.latitude, lng: p.coords.longitude }),
-      () => setMeErr('Enable location for nearby drivers'),
+      (p) => { setMe({ lat: p.coords.latitude, lng: p.coords.longitude }); setMeErr(null); setLocating(false); },
+      () => { setMeErr('Enable location for nearby drivers'); setLocating(false); },
       { timeout: 8000 },
     );
   }, []);
 
+  useEffect(() => { locate(); }, [locate]);
+
   const actions: Array<{ tab: Tab; title: string; sub: string; Icon: typeof MapIcon }> = [
     { tab: 'ride', title: 'Request a ride', sub: 'Set drop and rate', Icon: MapIcon },
     { tab: 'scan', title: 'Scan QR', sub: 'Join or view', Icon: ScanIcon },
-    { tab: 'ride', title: 'Live ride', sub: 'Track and pay', Icon: CarIcon },
+    { tab: 'requests', title: 'My requests', sub: 'Synced rides', Icon: CarIcon },
     { tab: 'account', title: 'Account', sub: 'Profile and KYC', Icon: UserIcon },
   ];
 
@@ -55,7 +62,17 @@ export function HomeScreen({ name, history, onNavigate }: Props) {
       </div>
 
       <section className="card">
-        <h3>Near you</h3>
+        <div className="trip-head">
+          <h3>Your price per km</h3>
+        </div>
+        <RateEditor onSave={onRateSaved} label="Default price per km" />
+      </section>
+
+      <section className="card">
+        <div className="trip-head">
+          <h3>Near you</h3>
+          <RefreshButton onRefresh={locate} refreshing={locating} label="Refresh my location" />
+        </div>
         <MapView
           center={me ?? { lat: 16.3067, lng: 80.4365 }}
           markers={me ? [{ ...me, kind: 'pickup' as const, label: 'You are here' }] : []}

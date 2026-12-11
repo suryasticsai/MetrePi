@@ -75,6 +75,8 @@ export type NegotiationEvent =
 
 export interface Trip {
   id: string;
+  /** Google Sheets ride id when this trip also exists on the backend. */
+  backendId?: string;
   qrToken: string;
   createdAt: number;
   expiresAt: number;
@@ -106,6 +108,7 @@ export interface TripPing extends LatLng {
 export interface TripInvite {
   v: 1;
   tripId: string;
+  backendId?: string;
   qrToken: string;
   peerId?: string;
   pickup: Place;
@@ -129,7 +132,7 @@ export type PeerMessage =
   | { type: 'location'; tripId: string; lat: number; lng: number; ts: number; accuracy?: number }
   | { type: 'end'; tripId: string; ts: number }
   | { type: 'sos'; tripId: string; ts: number; lat?: number; lng?: number }
-  | { type: 'chat'; tripId: string; role: Role; name: string; text: string; ts: number }
+  | { type: 'chat'; tripId: string; role: Role; name: string; text: string; ts: number; id?: string }
   | { type: 'startRequest'; tripId: string; otp: string }
   | { type: 'startError'; tripId: string; reason: string };
 
@@ -138,6 +141,9 @@ export interface DriverProfile {
   phoneMasked?: string;
   vehicleNo: string;
   vehicleModel?: string;
+  vehicleType?: string;
+  mileage?: string;
+  route?: string;
   licenceNo: string;
   upiId?: string;
   rating?: number;

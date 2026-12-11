@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { canAccept, canCounter, roundsRemaining } from '../lib/negotiation';
 import { money } from '../lib/fare';
+import { ClockIcon } from './Icons';
 import type { Negotiation, NegotiationEvent, OfferActor } from '../lib/types';
 
 interface Props {
@@ -67,7 +68,7 @@ export function NegotiationPanel({ negotiation, actor, onEvent, rateFloor, rateC
             <strong>₹{money(currentOffer.perKmRate)}/km</strong>
           </p>
           {(state === 'OFFERED' || state === 'COUNTERED') && (
-            <p className="hint" aria-live="polite">⏱ {secondsLeft}s to respond</p>
+            <p className="hint" aria-live="polite"><ClockIcon size={13} /> {secondsLeft}s to respond</p>
           )}
         </div>
       )}

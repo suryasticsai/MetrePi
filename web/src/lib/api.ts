@@ -14,21 +14,65 @@ export interface AccountUser {
 
 export interface DriverRecord {
   id: string;
+  userId?: string;
   name: string;
+  phone?: string;
+  email?: string;
   vehicleNo: string;
   vehicleModel?: string;
   vehicleType?: string;
   licenseNo: string;
+  licenceNo?: string;
   idProofType?: string;
   idProofNo?: string;
   route?: string;
   mileage?: string;
   preferredRate?: number;
+  upiId?: string;
   status: string;
   photoUrl?: string;
   licenseUrl?: string;
   idUrl?: string;
   vehicleUrl?: string;
+}
+
+export interface BackendRideRecord {
+  id: string;
+  passengerId?: string;
+  passengerName?: string;
+  passengerPhone?: string;
+  driverId?: string;
+  driverName?: string;
+  from?: string;
+  to?: string;
+  fromLat?: number | string;
+  fromLng?: number | string;
+  toLat?: number | string;
+  toLng?: number | string;
+  km?: number | string;
+  etaMin?: number | string;
+  rate?: number | string;
+  fare?: number | string;
+  status?: string;
+  mode?: string;
+  createdAt?: number | string;
+  expiresAt?: number | string;
+  agreedRate?: number | string;
+  startAt?: number | string;
+  endAt?: number | string;
+  actualKm?: number | string;
+  finalFare?: number | string;
+  qrToken?: string;
+}
+
+export interface BackendNotification {
+  id: string;
+  at: number;
+  target: string;
+  title: string;
+  body: string;
+  from?: string;
+  read?: boolean | string;
 }
 
 interface BackendPayload { ok?: boolean; data?: unknown; error?: string }
@@ -77,7 +121,7 @@ export const api = {
   ping: () => call<{ now: number }>('ping'),
   sendOtp: (p: { email?: string; phone?: string; purpose?: string }) => call<{ devCode?: string }>('sendOtp', p),
   verifyOtp: (p: { email?: string; phone?: string; code: string }) => call<{ token: string; user: AccountUser; driver?: DriverRecord }>('verifyOtp', p),
-  registerWithOtp: (p: { name: string; phone: string; email: string; pin: string; pinConfirm: string; code: string }) => call<{ token: string; user: AccountUser; driver?: DriverRecord }>('registerWithOtp', p),
+  registerWithOtp: (p: { name: string; phone: string; email: string; pin: string; pinConfirm: string; code: string; intent?: string }) => call<{ token: string; user: AccountUser; driver?: DriverRecord }>('registerWithOtp', p),
   loginWithPin: (phone: string, pin: string) => call<{ token: string; user: AccountUser; driver?: DriverRecord }>('loginWithPin', { phone, pin }),
   me: () => call<{ user: AccountUser; driver?: DriverRecord }>('me'),
   registerUser: (p: { name?: string; upiId?: string; preferredRate?: number }) => call<AccountUser>('registerUser', p),
@@ -95,15 +139,19 @@ export const api = {
   listDrivers: () => call<DriverRecord[]>('listDrivers'),
   getPublicDriver: (driverId: string) => call<DriverRecord>('getPublicDriver', undefined, { driverId }),
   createRide: (p: Record<string, unknown>) => call<{ id: string; qrToken: string; expiresAt: number }>('createRide', p),
-  getRide: (id: string) => call<{ ride: Record<string, unknown>; offers: Record<string, unknown>[]; driver?: DriverRecord }>('getRide', undefined, { id }),
+  listRides: (phone?: string) => call<BackendRideRecord[]>('listRides', undefined, { phone: phone || getUser()?.phone || localStorage.getItem('mp2.phone') || '' }),
+  listOpenRides: () => call<BackendRideRecord[]>('listOpenRides'),
+  getRide: (id: string, qrToken?: string) => call<{ ride: BackendRideRecord; offers: Record<string, unknown>[]; driver?: DriverRecord }>('getRide', undefined, qrToken ? { id, qrToken } : { id }),
   sendOffer: (rideId: string, rate: number, kind: string, qrToken?: string) => call('sendOffer', { rideId, rate, kind, qrToken }),
   getRideOffers: (rideId: string) => call<Record<string, unknown>[]>('getRideOffers', undefined, { rideId }),
   startTrip: (rideId: string, otp?: string) => call('startTrip', { rideId, otp }),
   endTrip: (rideId: string, km?: number) => call('endTrip', { rideId, km }),
   getStartOtp: (rideId: string, qrToken: string) => call<{ otp: string; expiresAt: number; status: string }>('getStartOtp', undefined, { rideId, qrToken }),
-  sendMessage: (p: { rideId: string; text: string; by: Role | string; name: string }) => call('sendMessage', p),
-  listMessages: (rideId: string) => call<Array<{ at: number; by: string; name: string; text: string }>>('listMessages', undefined, { rideId }),
-  saveLocation: (p: { rideId: string; lat: number; lng: number; ts?: number }) => call('saveLocation', p),
+  sendMessage: (p: { rideId: string; text: string; by: Role | string; name: string; id?: string }) => call('sendMessage', p),
+  listMessages: (rideId: string) => call<Array<{ id?: string; at: number; by: string; name: string; text: string }>>('listMessages', undefined, { rideId }),
+  logEvent: (kind: string, p: Record<string, unknown> = {}) => call('appendEvent', { kind, ...p }),
+  listNotifications: () => call<BackendNotification[]>('listNotifications'),
+  saveLocation: (p: { rideId: string; lat: number; lng: number; ts?: number; qrToken?: string }) => call('saveLocation', p),
   getLocations: (rideId: string) => call<Array<{ lat: number; lng: number; ts: number }>>('getLocations', undefined, { rideId }),
   adminListDrivers: () => call<DriverRecord[]>('adminListDrivers'),
   adminApprove: (id: string, approve: boolean) => call('adminApprove', { id, approve }),

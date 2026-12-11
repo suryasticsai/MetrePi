@@ -10,6 +10,7 @@ export function buildInvite(trip: Trip, peerId?: string): TripInvite {
   return {
     v: 1,
     tripId: trip.id,
+    backendId: trip.backendId,
     qrToken: trip.qrToken,
     peerId: peerId ?? trip.peerId,
     pickup: trimPlace(trip.pickup),

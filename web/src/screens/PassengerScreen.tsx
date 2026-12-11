@@ -16,6 +16,10 @@ import { reverseGeocode } from '../lib/geocode';
 import { applyEvent, createTrip, openingOffer } from '../lib/trip';
 import { storage } from '../lib/storage';
 import { randomId } from '../lib/ids';
+import { api, getUser, isConfigured } from '../lib/api';
+import { mergeBackendMessages, mergeBackendRide, mergePings } from '../lib/backendSync';
+import { pushNotification } from '../lib/notifications';
+import { BusyButton, RefreshButton } from '../components/ui';
 import { FareBreakdownView } from '../components/FareBreakdown';
 import { useTripPeer } from '../hooks/useTripPeer';
 import type { NegotiationEvent, Place, Trip } from '../lib/types';
@@ -45,6 +49,16 @@ export function PassengerScreen() {
   const startOtpRef = useRef<string | null>(null);
   startOtpRef.current = startOtp;
   const [tick, setTick] = useState(Date.now());
+  const [creating, setCreating] = useState(false);
+  const [createProgress, setCreateProgress] = useState(0);
+  const [ending, setEnding] = useState(false);
+  const [syncTick, setSyncTick] = useState(0);
+  const [syncing, setSyncing] = useState(false);
+  const endLoggedRef = useRef<string | null>(null);
+  const ratingLoggedRef = useRef<string>('');
+  const lastOfferIdRef = useRef<string | null>(null);
+
+  const passengerName = getUser()?.name || storage.getPassengerName() || 'Passenger';
 
   const [bandMin, bandMax] = suggestedRateBand(config);
 
@@ -59,10 +73,11 @@ export function PassengerScreen() {
     if (!trip) setRate(String(bandMax));
   }, [bandMax, trip]);
 
-  // start OTP: shown to the passenger, entered by the driver
+  // start OTP: shown to the passenger, entered by the driver.
+  // With a backend ride the OTP comes from getStartOtp; locally we mint a 6-digit code.
   useEffect(() => {
-    if (trip?.negotiation.state === 'AGREED' && !startOtp) setStartOtp(String(Math.floor(1000 + Math.random() * 9000)));
-  }, [trip?.negotiation.state, startOtp]);
+    if (trip?.negotiation.state === 'AGREED' && !startOtp && !trip.backendId) setStartOtp(String(Math.floor(100000 + Math.random() * 900000)));
+  }, [trip?.negotiation.state, startOtp, trip?.backendId]);
 
   useEffect(() => storage.setEmergencyContact(emergencyContact), [emergencyContact]);
   useEffect(() => { if (trip) storage.setTrip(trip); }, [trip]);
@@ -84,9 +99,24 @@ export function PassengerScreen() {
           peer.send({ type: 'offer', perKmRate: opening, round: next.negotiation.offers.length, tripId: cur.id });
           break;
         }
-        case 'counter': setTrip(applyEvent(cur, { type: 'COUNTER', actor: 'driver', perKmRate: msg.perKmRate }, config)); break;
-        case 'accept': setTrip(applyEvent(cur, { type: 'ACCEPT', actor: 'driver' }, config)); break;
-        case 'cancel': setTrip(applyEvent(cur, { type: 'CANCEL' }, config)); break;
+        case 'counter': {
+          setTrip(applyEvent(cur, { type: 'COUNTER', actor: 'driver', perKmRate: msg.perKmRate }, config));
+          postAction('driver', cur.driver?.name || 'Driver', `${cur.driver?.name || 'Driver'} countered ₹${money(msg.perKmRate)}/km`);
+          pushNotification('Driver countered', `${cur.driver?.name || 'Driver'} offered ₹${money(msg.perKmRate)}/km.`, 'ride');
+          break;
+        }
+        case 'accept': {
+          const agreedRate = cur.negotiation.currentOffer?.perKmRate ?? msg.perKmRate;
+          const next = applyEvent(cur, { type: 'ACCEPT', actor: 'driver' }, config);
+          setTrip({ ...next, agreedRate: next.negotiation.agreedRate ?? agreedRate });
+          postAction('driver', cur.driver?.name || 'Driver', `${cur.driver?.name || 'Driver'} approved ₹${money(agreedRate)}/km`);
+          pushNotification('Fare agreed', `${cur.driver?.name || 'Driver'} approved ₹${money(agreedRate)}/km. Share the start OTP to begin.`, 'ride');
+          break;
+        }
+        case 'cancel':
+          setTrip(applyEvent(cur, { type: 'CANCEL' }, config));
+          postAction('driver', cur.driver?.name || 'Driver', `${cur.driver?.name || 'Driver'} cancelled the ride`);
+          break;
         case 'location': {
           const pings = [...cur.pings, { lat: msg.lat, lng: msg.lng, ts: msg.ts, accuracy: msg.accuracy }];
           setTrip({ ...cur, pings });
@@ -102,9 +132,11 @@ export function PassengerScreen() {
           }
           break;
         }
-        case 'chat':
-          setChat((list) => appendMessage(list, { id: `${msg.ts}_${msg.role}`, role: msg.role, name: msg.name, text: msg.text, ts: msg.ts }));
+        case 'chat': {
+          const incomingId = msg.id || `${msg.ts}_${msg.role}`;
+          setChat((list) => (list.some((m) => m.id === incomingId) ? list : appendMessage(list, { id: incomingId, role: msg.role, name: msg.name, text: msg.text, ts: msg.ts })));
           break;
+        }
         default: break;
       }
     });
@@ -115,6 +147,89 @@ export function PassengerScreen() {
     if (trip && peer.peerId && trip.peerId !== peer.peerId) setTrip((cur) => (cur ? { ...cur, peerId: peer.peerId ?? undefined } : cur));
   }, [peer.peerId, trip]);
 
+  /** Post an action line (approve/counter/cancel) to chat with sender name + role. */
+  function postAction(role: 'passenger' | 'driver', name: string, text: string) {
+    const cur = tripRef.current;
+    const msg = makeMessage(role, name, text);
+    setChat((list) => appendMessage(list, msg));
+    if (cur) {
+      peer.send({ type: 'chat', tripId: cur.id, role, name: msg.name, text: msg.text, ts: msg.ts, id: msg.id });
+      const bid = cur.backendId;
+      if (bid && isConfigured()) void api.sendMessage({ rideId: bid, text: msg.text, by: role, name: msg.name, id: msg.id }).catch(() => {});
+    }
+    return msg;
+  }
+
+  // Backend sync: poll the Sheets ride/offers/messages/GPS while a synced trip is live.
+  const backendId = trip?.backendId;
+  const tripIdKey = trip?.id;
+  useEffect(() => {
+    const bid = backendId;
+    if (!bid || !isConfigured() || !tripIdKey) return;
+    let alive = true;
+    const poll = async () => {
+      if (!alive) return;
+      setSyncing(true);
+      try {
+        const cur = tripRef.current;
+        const { ride, offers, driver } = await api.getRide(bid, cur?.qrToken);
+        if (!alive) return;
+        const list = (offers || []) as Array<Record<string, unknown> & { id?: string; role?: string; rate?: number | string }>;
+        const latest = list[list.length - 1] as { id?: string; role?: string; rate?: number | string } | undefined;
+        if (latest?.id && latest.id !== lastOfferIdRef.current) {
+          const firstSeen = lastOfferIdRef.current !== null;
+          lastOfferIdRef.current = String(latest.id);
+          const actor = String(latest.role || '') === 'driver' ? 'driver' : 'passenger';
+          if (firstSeen && actor === 'driver') {
+            const rate = Number(latest.rate || 0);
+            const who = cur?.driver?.name || 'Driver';
+            const st = String(ride.status || '').toUpperCase();
+            const text = st === 'AGREED' ? `${who} approved ₹${money(rate)}/km` : st === 'REJECTED' ? `${who} rejected the ride` : `${who} countered ₹${money(rate)}/km`;
+            postAction('driver', who, text);
+            pushNotification(st === 'AGREED' ? 'Fare agreed' : 'Driver responded', text, 'ride');
+          }
+        } else if (latest?.id) {
+          lastOfferIdRef.current = String(latest.id);
+        }
+        setTrip((c) => (c ? mergeBackendRide(c, ride, offers as never[], driver, config) : c));
+        const msgs = await api.listMessages(bid).catch(() => []);
+        if (alive && msgs.length) setChat((listNow) => mergeBackendMessages(listNow, msgs));
+        if (String(ride.status || '').toUpperCase() === 'AGREED' && cur?.qrToken) {
+          const otp = await api.getStartOtp(bid, cur.qrToken).catch(() => null);
+          if (alive && otp?.otp) setStartOtp(otp.otp);
+        }
+        const st = String(ride.status || '').toUpperCase();
+        if (alive && (st === 'IN_PROGRESS' || st === 'COMPLETED')) {
+          const locs = await api.getLocations(bid).catch(() => []);
+          if (alive && locs.length) setTrip((c) => (c ? { ...c, pings: mergePings(c.pings, locs) } : c));
+        }
+      } catch { /* backend unreachable: PeerJS/local flow continues */ }
+      finally { if (alive) setSyncing(false); }
+    };
+    void poll();
+    const t = setInterval(() => void poll(), 4000);
+    return () => { alive = false; clearInterval(t); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [backendId, tripIdKey, syncTick]);
+
+  // End the backend ride once; rate the driver once (server + local notification).
+  useEffect(() => {
+    const t = tripRef.current;
+    if (!t?.backendId || !isConfigured()) return;
+    if (t.negotiation.state === 'COMPLETED' && endLoggedRef.current !== t.backendId) {
+      endLoggedRef.current = t.backendId;
+      setEnding(true);
+      void api.endTrip(t.backendId, t.distanceKm).catch(() => {}).finally(() => setEnding(false));
+    }
+    const ratingKey = `${t.backendId}:${t.driverRating ?? 0}`;
+    if (t.driverRating && ratingLoggedRef.current !== ratingKey) {
+      ratingLoggedRef.current = ratingKey;
+      void api.logEvent('driver_rated', { rideId: t.backendId, rating: t.driverRating, driverName: t.driver?.name || '', phone: getUser()?.phone || '' }).catch(() => {});
+      pushNotification('Thanks for rating', `You rated ${t.driver?.name || 'your driver'} ${t.driverRating} star${t.driverRating === 1 ? '' : 's'}.`, 'ride');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trip?.backendId, trip?.negotiation.state, trip?.driverRating]);
+
   async function calculateRoute() {
     if (!pickup || !drop) { setRouteError('Choose both pickup and drop locations.'); return; }
     setRouting(true); setRouteError(null);
@@ -123,7 +238,7 @@ export function PassengerScreen() {
     finally { setRouting(false); }
   }
 
-  function createRide() {
+  async function createRide() {
     if (!pickup || !drop || !route) return;
     const perKmOffer = clampRate(Number(rate) || bandMax, config);
     const t = createTrip({
@@ -139,16 +254,59 @@ export function PassengerScreen() {
     });
     setTrip(t);
     setNotice(null);
+    if (!isConfigured()) return;
+    setCreating(true);
+    setCreateProgress(35);
+    try {
+      const u = getUser();
+      const r = await api.createRide({
+        passengerName: u?.name || storage.getPassengerName() || 'Passenger',
+        passengerPhone: u?.phone || '',
+        from: pickup.label, to: drop.label,
+        fromLat: pickup.lat, fromLng: pickup.lng, toLat: drop.lat, toLng: drop.lng,
+        km: route.distanceKm, etaMin: Math.max(1, Math.round((route.durationSec || 0) / 60)),
+        rate: perKmOffer, fare: +(route.distanceKm * perKmOffer).toFixed(2), mode: 'passenger',
+      });
+      setCreateProgress(100);
+      if (r.id) {
+        // Adopt the backend ride id + token so QR, chat, OTP and GPS all sync.
+        setTrip((c) => (c && c.id === t.id ? { ...c, id: r.id, backendId: r.id, qrToken: r.qrToken || c.qrToken, expiresAt: r.expiresAt || c.expiresAt } : c));
+        pushNotification('Ride request created', 'Share the QR — drivers nearby can scan and negotiate.', 'ride');
+      }
+    } catch (err) {
+      setNotice(`Ride created on this device. Backend sync failed (${err instanceof Error ? err.message : 'unreachable'}); QR/link sharing still works.`);
+    } finally {
+      setCreating(false);
+      setTimeout(() => setCreateProgress(0), 700);
+    }
   }
 
   function onNegotiationEvent(e: NegotiationEvent) {
     const cur = tripRef.current;
     if (!cur) return;
-    const next = applyEvent(cur, e, config);
+    let next = applyEvent(cur, e, config);
+    if (e.type === 'ACCEPT') next = { ...next, agreedRate: next.negotiation.agreedRate ?? next.agreedRate };
     setTrip(next);
-    if (e.type === 'COUNTER') peer.send({ type: 'counter', perKmRate: e.perKmRate, round: next.negotiation.offers.length, tripId: cur.id });
-    else if (e.type === 'ACCEPT') peer.send({ type: 'accept', perKmRate: next.agreedRate ?? 0, tripId: cur.id });
-    else if (e.type === 'CANCEL') peer.send({ type: 'cancel', tripId: cur.id });
+    const bid = cur.backendId;
+    const backendOffer = (kind: string, offerRate: number) => {
+      if (!bid || !isConfigured()) return;
+      void api.sendOffer(bid, offerRate, kind, cur.qrToken).catch(() => {});
+      void api.logEvent('negotiation_' + kind, { rideId: bid, rate: offerRate, by: 'passenger', name: passengerName }).catch(() => {});
+    };
+    if (e.type === 'COUNTER') {
+      peer.send({ type: 'counter', perKmRate: e.perKmRate, round: next.negotiation.offers.length, tripId: cur.id });
+      postAction('passenger', passengerName, `${passengerName} (Passenger) countered ₹${money(e.perKmRate)}/km`);
+      backendOffer('counter', e.perKmRate);
+    } else if (e.type === 'ACCEPT') {
+      const agreed = next.agreedRate ?? next.negotiation.agreedRate ?? 0;
+      peer.send({ type: 'accept', perKmRate: agreed, tripId: cur.id });
+      postAction('passenger', passengerName, `${passengerName} (Passenger) approved ₹${money(agreed)}/km`);
+      backendOffer('approve', agreed);
+    } else if (e.type === 'CANCEL') {
+      peer.send({ type: 'cancel', tripId: cur.id });
+      postAction('passenger', passengerName, `${passengerName} (Passenger) cancelled the ride`);
+      backendOffer('reject', cur.agreedRate ?? cur.suggestedRate);
+    }
   }
 
   function simulateDriver() {
@@ -166,7 +324,14 @@ export function PassengerScreen() {
   }
 
   function refreshQr() {
-    setTrip((cur) => (cur ? { ...cur, createdAt: Date.now(), expiresAt: Date.now() + QR_TTL_MS, qrToken: randomId(12) } : cur));
+    const cur = tripRef.current;
+    if (cur?.backendId) {
+      // Backend token stays the same; just extend the local display window and re-share.
+      setTrip((c) => (c ? { ...c, expiresAt: Date.now() + QR_TTL_MS } : c));
+      setNotice('QR refreshed. Share the same secure link again.');
+      return;
+    }
+    setTrip((c) => (c ? { ...c, createdAt: Date.now(), expiresAt: Date.now() + QR_TTL_MS, qrToken: randomId(12) } : c));
     setNotice('New QR generated.');
   }
 
@@ -177,6 +342,9 @@ export function PassengerScreen() {
     setStartOtp(null);
     setNotice(null);
     setRoute(null);
+    endLoggedRef.current = null;
+    ratingLoggedRef.current = '';
+    lastOfferIdRef.current = null;
   }
 
   const state = trip?.negotiation.state;
@@ -203,7 +371,10 @@ export function PassengerScreen() {
         <div className="card ride-summary">
           <div className="trip-head">
             <h2>Ride request</h2>
-            <span className={`conn ${peer.ready ? 'ok' : ''}`}><i />{peer.ready ? 'Realtime on' : 'Connecting…'}</span>
+            <span className="row small" style={{ alignItems: 'center' }}>
+              <RefreshButton onRefresh={() => setSyncTick((n) => n + 1)} refreshing={syncing} label="Refresh ride status" />
+              <span className={`conn ${(peer.ready || trip.backendId) ? 'ok' : ''}`}><i />{trip.backendId ? 'Backend synced' : peer.ready ? 'Realtime on' : 'Connecting…'}</span>
+            </span>
           </div>
           <div className="route-line"><span className="dot start" /><span>{trip.pickup.label}</span></div>
           <div className="route-line"><span className="dot end" /><span>{trip.drop.label}</span></div>
@@ -252,7 +423,19 @@ export function PassengerScreen() {
         )}
 
         {(state === 'IN_PROGRESS' || state === 'COMPLETED') && (
-          <TripPanel trip={trip} role="passenger" config={config} onUpdate={setTrip} send={peer.send} shareUrl={qrValue} />
+          <TripPanel
+            trip={trip}
+            role="passenger"
+            config={config}
+            onUpdate={setTrip}
+            send={peer.send}
+            shareUrl={qrValue}
+            ending={ending}
+            onSos={() => {
+              if (trip.backendId && isConfigured()) void api.logEvent('sos', { rideId: trip.backendId, phone: getUser()?.phone || '', lat: trip.pings[trip.pings.length - 1]?.lat ?? '', lng: trip.pings[trip.pings.length - 1]?.lng ?? '' }).catch(() => {});
+              pushNotification('SOS sent', 'Your emergency contact and driver were alerted with your trip link.', 'sos');
+            }}
+          />
         )}
 
         {(state === 'CANCELLED' || state === 'EXPIRED') && (
@@ -263,10 +446,11 @@ export function PassengerScreen() {
         )}
 
         {!['CANCELLED', 'EXPIRED', 'COMPLETED'].includes(state ?? '') && (
-          <ChatPanel myRole="passenger" messages={chat} disabled={!peer.ready} onSend={(text) => {
-            const msg = makeMessage('passenger', storage.getPassengerName() || 'Passenger', text);
+          <ChatPanel myRole="passenger" messages={chat} disabled={!peer.ready && !trip.backendId} onSend={(text) => {
+            const msg = makeMessage('passenger', passengerName, text);
             setChat((list) => appendMessage(list, msg));
-            peer.send({ type: 'chat', tripId: trip.id, role: 'passenger', name: msg.name, text: msg.text, ts: msg.ts });
+            peer.send({ type: 'chat', tripId: trip.id, role: 'passenger', name: msg.name, text: msg.text, ts: msg.ts, id: msg.id });
+            if (trip.backendId && isConfigured()) void api.sendMessage({ rideId: trip.backendId, text: msg.text, by: 'passenger', name: msg.name, id: msg.id }).catch(() => {});
           }} />
         )}
 
@@ -306,9 +490,9 @@ export function PassengerScreen() {
         <label className="field-label">Emergency contact (for SOS + trip share)</label>
         <input type="tel" value={emergencyContact} placeholder="e.g. +91…" onChange={(e) => setEmergencyContact(e.target.value)} />
 
-        <button type="button" className="btn primary" disabled={!pickup || !drop || routing} onClick={calculateRoute}>
-          {routing ? 'Calculating route…' : 'Calculate route'}
-        </button>
+        <BusyButton className="primary" busy={routing} busyLabel="Calculating route…" disabled={!pickup || !drop} progress={routing ? 65 : undefined} onClick={calculateRoute}>
+          Calculate route
+        </BusyButton>
         {routing && <div className="progress-bar" aria-label="Calculating route"><i style={{ width: '65%' }} /></div>}
         {routeError && <p className="hint error">{routeError}</p>}
       </div>
@@ -343,7 +527,7 @@ export function PassengerScreen() {
 
           <FareBreakdownView fare={preview} />
 
-          <button type="button" className="btn primary" onClick={createRide}>Create ride + QR</button>
+          <BusyButton className="primary" busy={creating} progress={createProgress} busyLabel="Creating ride…" onClick={createRide}>Create ride + QR</BusyButton>
         </div>
       )}
 

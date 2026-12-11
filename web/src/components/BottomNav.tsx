@@ -1,11 +1,12 @@
-import { HomeIcon, MapIcon, ScanIcon, UserIcon } from './Icons';
+import { HomeIcon, MapIcon, ScanIcon, UserIcon, ListIcon } from './Icons';
 
-export type Tab = 'home' | 'ride' | 'scan' | 'account';
+export type Tab = 'home' | 'ride' | 'scan' | 'requests' | 'account' | 'settings' | 'admin';
 
 const TABS = [
   { id: 'home' as const, label: 'Home', Icon: HomeIcon },
   { id: 'ride' as const, label: 'Ride', Icon: MapIcon },
   { id: 'scan' as const, label: 'Scan', Icon: ScanIcon },
+  { id: 'requests' as const, label: 'Requests', Icon: ListIcon },
   { id: 'account' as const, label: 'Account', Icon: UserIcon },
 ];
 

@@ -1,0 +1,56 @@
+import { describe, expect, it } from 'vitest';
+import { backendNotificationToLocal, mergeBackendMessages, mergeBackendRide } from './backendSync';
+import type { Trip } from './types';
+import { DEFAULT_FARE_CONFIG } from './constants';
+
+const baseTrip = (over: Partial<Trip> = {}): Trip => ({
+  id: 'ride_1',
+  backendId: 'ride_1',
+  qrToken: 'tok',
+  createdAt: 1000,
+  expiresAt: 2000,
+  pickup: { lat: 16.5, lng: 80.6, label: 'A' },
+  drop: { lat: 16.6, lng: 80.7, label: 'B' },
+  distanceKm: 10,
+  suggestedRate: 14,
+  negotiation: { state: 'QR_GENERATED', rounds: 0, offers: [] },
+  pings: [],
+  ...over,
+});
+
+describe('backendSync merges', () => {
+  it('maps backend offers and does not downgrade a locally agreed trip', () => {
+    const agreed = baseTrip({ negotiation: { state: 'AGREED', rounds: 1, offers: [], agreedRate: 15 } });
+    const merged = mergeBackendRide(agreed, { id: 'ride_1', status: 'PENDING', km: 10, rate: 14 }, [
+      { id: 'of1', role: 'driver', rate: 16, createdAt: 1500, expiresAt: 9000 },
+    ], null, DEFAULT_FARE_CONFIG);
+    expect(merged.negotiation.state).toBe('AGREED');
+    expect(merged.negotiation.offers).toHaveLength(1);
+  });
+
+  it('applies agreed backend status with the agreed rate', () => {
+    const merged = mergeBackendRide(baseTrip(), { id: 'ride_1', status: 'AGREED', km: 10, rate: 15, agreedRate: 15 }, [
+      { id: 'of1', role: 'passenger', rate: 15, createdAt: 1500, expiresAt: 9000 },
+    ], null, DEFAULT_FARE_CONFIG);
+    expect(merged.negotiation.state).toBe('AGREED');
+    expect(merged.agreedRate).toBe(15);
+  });
+
+  it('dedupes chat by backend message id and keeps local messages', () => {
+    const local = [{ id: 'local1', role: 'passenger' as const, name: 'Asha', text: 'Hello', ts: 100 }];
+    const merged = mergeBackendMessages(local, [
+      { id: 'local1', at: 100, by: 'passenger', name: 'Asha', text: 'Hello' },
+      { id: 'srv2', at: 200, by: 'driver', name: 'Ravi', text: 'Hi there' },
+    ]);
+    expect(merged).toHaveLength(2);
+    expect(merged[1]?.text).toBe('Hi there');
+  });
+
+  it('converts backend notifications without losing shape', () => {
+    const n = backendNotificationToLocal({ id: 'notif_1', at: 5000, target: 'all', title: 'Hello', body: 'World' });
+    expect(n.id).toBe('notif_1');
+    expect(n.title).toBe('Hello');
+    expect(n.body).toBe('World');
+    expect(n.kind).toBe('backend');
+  });
+});

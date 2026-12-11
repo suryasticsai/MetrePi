@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { api, setUser, type AccountUser, type DriverRecord } from '../lib/api';
-import { CameraIcon, CheckIcon, ShieldIcon, XIcon } from './Icons';
+import { CameraIcon, ShieldIcon } from './Icons';
+import { BusyButton, RefreshButton } from './ui';
+import { DriverQrCard } from './DriverQrCard';
 
-interface Props { user: AccountUser; onUser: (u: AccountUser) => void; onLogout: () => void }
+interface Props { user: AccountUser; onUser: (u: AccountUser) => void; onLogout: () => void; onOpenAdmin?: () => void }
 
 function initials(n: string) { const t = (n || '').trim(); return t ? t.split(/\s+/).map((x) => x[0]).slice(0, 2).join('').toUpperCase() : 'MP'; }
 
@@ -34,33 +36,27 @@ function resizeImage(file: File, max = 256): Promise<string> {
 }
 
 /** Account, driver KYC submission and admin approvals. */
-export function ProfileCard({ user, onUser, onLogout }: Props) {
+export function ProfileCard({ user, onUser, onLogout, onOpenAdmin }: Props) {
   const [driver, setDriver] = useState<DriverRecord | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [progress, setProgress] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [adminDrivers, setAdminDrivers] = useState<DriverRecord[]>([]);
   const [avatar, setAvatar] = useState(localStorage.getItem('mp2.avatar') || '');
   const [editingKyc, setEditingKyc] = useState(false);
   const [editProfile, setEditProfile] = useState({ name: user.name, upiId: user.upiId || '', preferredRate: String(user.preferredRate || 12) });
-  const [notice, setNotice] = useState('');
-  const [noticeTarget, setNoticeTarget] = useState('all');
 
   // KYC form
   const [form, setForm] = useState({ name: user.name, vehicleNo: '', vehicleModel: '', vehicleType: 'Auto', licenseNo: '', idProofType: 'Aadhaar', idProofNo: '', route: '', mileage: '', preferredRate: '12' });
   const [files, setFiles] = useState<Record<string, File | null>>({ photo: null, license: null, id: null, vehicle: null });
 
-  useEffect(() => {
-    let alive = true;
-    (async () => {
-      try { const me = await api.me(); if (alive) { setDriver(me.driver || null); if (me.user) onUser(me.user); } }
-      catch (e) { if (alive) setError(e instanceof Error ? e.message : ''); }
-      finally { if (alive) setLoading(false); }
-      if (user.role === 'admin') { try { const d = await api.adminListDrivers(); if (alive) setAdminDrivers(d); } catch { /* ignore */ } }
-    })();
-    return () => { alive = false; };
+  const loadMe = useCallback(async () => {
+    try { const me = await api.me(); setDriver(me.driver || null); if (me.user) onUser(me.user); }
+    catch (e) { setError(e instanceof Error ? e.message : ''); }
+    finally { setLoading(false); }
   }, []);
+
+  useEffect(() => { void loadMe(); }, [loadMe]);
 
   const set =
     (k: keyof typeof form) =>
@@ -114,17 +110,6 @@ export function ProfileCard({ user, onUser, onLogout }: Props) {
     catch (err) { setError(err instanceof Error ? err.message : 'Not an image'); }
   }
 
-  async function sendNotice() {
-    if (!notice.trim()) { setError('Type a notice message'); return; }
-    try { await api.adminNotify({ title: 'MetrePi notice', body: notice.trim(), target: noticeTarget }); setNotice(''); setError(''); }
-    catch (e) { setError(e instanceof Error ? e.message : 'Could not send'); }
-  }
-
-  async function decide(id: string, approve: boolean) {
-    try { await api.adminApprove(id, approve); setAdminDrivers(await api.adminListDrivers()); }
-    catch (e) { setError(e instanceof Error ? e.message : ''); }
-  }
-
   const docRow = (label: string, url?: string) => url ? (
     <a className="doc-link" href={url} target="_blank" rel="noreferrer">
       <img src={`https://drive.google.com/thumbnail?id=${(url.match(/[-\w]{25,}/) || [''])[0]}&sz=w400`} alt={label} loading="lazy" />
@@ -139,6 +124,7 @@ export function ProfileCard({ user, onUser, onLogout }: Props) {
     <div className="profile-page">
       <div className="card profile-head">
         <div className="profile-head">
+          <RefreshButton onRefresh={() => void loadMe()} refreshing={loading} label="Refresh profile" />
           <div className="big-av">{avatarSrc ? <img className="avatar-xl" src={avatarSrc} alt="Profile" /> : <div className="avatar-xl">{initials(user.name)}</div>}</div>
           <div className="profile-id">
             <h2>{user.name}</h2>
@@ -201,16 +187,20 @@ export function ProfileCard({ user, onUser, onLogout }: Props) {
               <label className="field-label">Regular route (optional)</label>
               <input value={form.route} onChange={set('route')} placeholder="Kothapet to AU College" />
               <div className="upload-grid">
-                {(['photo', 'license', 'id', 'vehicle'] as const).map((k) => (
-                  <label key={k} className="upload">
-                    <CameraIcon size={18} />
-                    <span>{k === 'id' ? 'ID scan' : k === 'photo' ? 'Photo' : k === 'license' ? 'Licence scan' : 'Vehicle photo'}</span>
-                    <small>{files[k] ? files[k]?.name : 'Add file'}</small>
-                    <input type="file" accept="image/*,application/pdf" onChange={(e) => setFiles((f) => ({ ...f, [k]: e.target.files?.[0] || null }))} hidden />
-                  </label>
-                ))}
+                {(['photo', 'license', 'id', 'vehicle'] as const).map((k) => {
+                  const existingUrl = k === 'photo' ? driver?.photoUrl : k === 'license' ? driver?.licenseUrl : k === 'id' ? driver?.idUrl : driver?.vehicleUrl;
+                  return (
+                    <label key={k} className="upload">
+                      <CameraIcon size={18} />
+                      <span>{k === 'id' ? 'ID scan' : k === 'photo' ? 'Photo' : k === 'license' ? 'Licence scan' : 'Vehicle photo'}</span>
+                      <small>{files[k] ? files[k]?.name : existingUrl ? 'Change file' : 'Add file'}</small>
+                      {existingUrl && <a className="hint" href={existingUrl} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>View current</a>}
+                      <input type="file" accept="image/*,application/pdf" onChange={(e) => setFiles((f) => ({ ...f, [k]: e.target.files?.[0] || null }))} hidden />
+                    </label>
+                  );
+                })}
               </div>
-              <button type="button" className="btn primary" onClick={submitKyc} disabled={busy}>{busy ? 'Uploading documents…' : 'Submit for approval'}</button>
+              <BusyButton className="primary" busy={busy} progress={progress || (busy ? 20 : undefined)} busyLabel="Uploading documents…" onClick={submitKyc}>Submit for approval</BusyButton>
               {driver && <button type="button" className="btn ghost" style={{ marginTop: 8 }} onClick={() => setEditingKyc(false)}>Cancel</button>}
               {progress > 0 && <div className="progress-bar" aria-label="Upload progress"><i style={{ width: `${progress}%` }} /></div>}
             </div>
@@ -229,32 +219,19 @@ export function ProfileCard({ user, onUser, onLogout }: Props) {
               <input value={editProfile.upiId} onChange={(e) => setEditProfile((p) => ({ ...p, upiId: e.target.value }))} placeholder="name@upi" />
               <label className="field-label">Preferred ₹/km</label>
               <input value={editProfile.preferredRate} onChange={(e) => setEditProfile((p) => ({ ...p, preferredRate: e.target.value }))} inputMode="decimal" />
-              <button type="button" className="btn primary" onClick={saveProfile} disabled={busy}>Save profile</button>
+              <BusyButton className="primary" busy={busy} busyLabel="Saving profile…" onClick={saveProfile}>Save profile</BusyButton>
             </div>
           </div>
         </>
       )}
 
+      {driver && <DriverQrCard driver={driver} />}
+
       {user.role === 'admin' && (
         <div className="card">
-          <h3><ShieldIcon size={16} /> Admin: driver approvals</h3>
-          <div className="notice-box">
-            <label className="field-label">Send notice to users / drivers</label>
-            <div className="field-row">
-              <input value={notice} onChange={(e) => setNotice(e.target.value)} placeholder="Message…" />
-              <select value={noticeTarget} onChange={(e) => setNoticeTarget(e.target.value)}><option value="all">All</option><option value="users">Users</option><option value="drivers">Drivers</option></select>
-            </div>
-            <button type="button" className="btn ghost small" onClick={sendNotice}>Send notification</button>
-          </div>
-          {adminDrivers.length === 0 ? <p className="hint">No driver applications.</p> : adminDrivers.map((d) => (
-            <div key={d.id} className="admin-row">
-              <div><b>{d.name}</b> · {d.vehicleNo}<br /><small>{cleanStatus(d.status)} · {d.licenseNo}</small></div>
-              <div className="admin-actions">
-                <button type="button" className="btn primary small" onClick={() => decide(d.id, true)}><CheckIcon size={14} /> Approve</button>
-                <button type="button" className="btn ghost small" onClick={() => decide(d.id, false)}><XIcon size={14} /> Reject</button>
-              </div>
-            </div>
-          ))}
+          <h3><ShieldIcon size={16} /> Admin</h3>
+          <p className="hint">Review KYC documents, approve drivers, view ride requests and send notifications from the admin panel.</p>
+          <button type="button" className="btn primary" onClick={() => onOpenAdmin?.()}>Open admin panel</button>
         </div>
       )}
 

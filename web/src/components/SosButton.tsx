@@ -1,5 +1,6 @@
 import { SOS_NUMBER } from '../lib/constants';
 import { shareOrCopy, smsLink } from '../lib/share';
+import { AlertIcon } from './Icons';
 
 interface Props {
   tripShareUrl?: string;
@@ -24,7 +25,7 @@ export function SosButton({ tripShareUrl, tripId, emergencyContact, onSos }: Pro
   return (
     <div className="sos">
       <a className="btn sos-call" href={`tel:${SOS_NUMBER}`} onClick={() => onSos?.()}>
-        🆘 SOS — call {SOS_NUMBER}
+        <AlertIcon size={18} /> SOS — call {SOS_NUMBER}
       </a>
       <button type="button" className="btn sos-share" onClick={trigger}>
         Notify emergency contact + share trip
