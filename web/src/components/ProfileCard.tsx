@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { pushNotification } from '../lib/notifications';
 import { api, setUser, type AccountUser, type DriverRecord } from '../lib/api';
 import { CameraIcon, ShieldIcon } from './Icons';
 import { BusyButton, RefreshButton } from './ui';
@@ -57,6 +58,39 @@ export function ProfileCard({ user, onUser, onLogout, onOpenAdmin }: Props) {
   }, []);
 
   useEffect(() => { void loadMe(); }, [loadMe]);
+
+  // Approval reflection: while KYC is pending, re-check every 6s so an admin
+  // approval shows up here (and in the header avatar/account) without a manual reload.
+  const prevStatusRef = useRef<string>('');
+  useEffect(() => {
+    const status = driver?.status || '';
+    if (status && prevStatusRef.current && prevStatusRef.current !== status) {
+      if (status === 'APPROVED') {
+        pushNotification('KYC approved 🎉', `You are now an approved MetrePi driver (${driver?.vehicleNo || ''}). Your profile QR is live.`, 'kyc');
+        try { navigator.vibrate?.([60, 40, 60]); } catch { /* unsupported */ }
+      } else if (status === 'REJECTED') {
+        pushNotification('KYC rejected', 'Your driver application was rejected. Update your documents and resubmit.', 'kyc');
+      }
+    }
+    if (status) prevStatusRef.current = status;
+  }, [driver?.status, driver?.vehicleNo]);
+
+  useEffect(() => {
+    if (driver?.status !== 'PENDING') return;
+    const t = setInterval(() => void loadMe(), 6000);
+    return () => clearInterval(t);
+  }, [driver?.status, loadMe]);
+
+  // KYC completeness meter (unique tiny delight): fields + documents present.
+  const kycCompleteness = Math.round(([
+    !!driver?.vehicleNo, !!driver?.licenseNo, !!driver?.idProofNo, !!driver?.vehicleType,
+    !!driver?.photoUrl, !!driver?.licenseUrl, !!driver?.idUrl, !!driver?.vehicleUrl,
+  ].filter(Boolean).length) / 8 * 100);
+  const [checking, setChecking] = useState(false);
+  async function checkStatus() {
+    setChecking(true);
+    try { await loadMe(); } finally { setChecking(false); }
+  }
 
   const set =
     (k: keyof typeof form) =>
@@ -149,6 +183,21 @@ export function ProfileCard({ user, onUser, onLogout, onOpenAdmin }: Props) {
                 <div><span>Preferred</span><b>₹{Number(driver.preferredRate || 12).toFixed(1)}/km</b></div>
                 <div><span>Status</span><b>{cleanStatus(driver.status)}</b></div>
               </div>
+              <div className="kyc-meter">
+                <div className="kyc-meter-bar" role="progressbar" aria-valuenow={kycCompleteness} aria-valuemin={0} aria-valuemax={100} aria-label="KYC completeness">
+                  <i style={{ width: `${kycCompleteness}%` }} />
+                </div>
+                <p className="hint">Profile completeness {kycCompleteness}%{driver.status === 'APPROVED' ? ' · approved — your documents are public view links' : ''}</p>
+              </div>
+              {driver.status === 'PENDING' && (
+                <div className="banner" style={{ marginTop: 4, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                  <span style={{ fontSize: 13 }}>Waiting for admin approval… this page auto-refreshes.</span>
+                  <BusyButton className="small" busy={checking} busyLabel="Checking…" onClick={checkStatus}>Check now</BusyButton>
+                </div>
+              )}
+              {driver.status === 'APPROVED' && (
+                <p className="hint" style={{ color: 'var(--primary)', fontWeight: 700 }}>Approved driver — you can accept rides and share your profile QR below. 🎉</p>
+              )}
               <div className="doc-grid">
                 {docRow('Licence', driver.licenseUrl)}
                 {docRow('ID proof', driver.idUrl)}

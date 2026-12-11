@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import { SOS_NUMBER } from '../lib/constants';
 import { shareOrCopy, smsLink } from '../lib/share';
 import { AlertIcon } from './Icons';
+import { BusyButton } from './ui';
 
 interface Props {
   tripShareUrl?: string;
@@ -11,15 +13,23 @@ interface Props {
 
 /** SOS: call 112 + notify emergency contact with trip share link. */
 export function SosButton({ tripShareUrl, tripId, emergencyContact, onSos }: Props) {
+  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState(0);
+
   async function trigger() {
-    onSos?.();
-    const body = `MetrePi SOS — I need help. Trip ${tripId ?? ''}. Track: ${tripShareUrl ?? ''}`;
-    // Best-effort notify contact
-    if (emergencyContact) {
-      window.location.href = smsLink(emergencyContact, body);
+    setBusy(true);
+    setProgress(45);
+    try {
+      onSos?.();
+      const body = `MetrePi SOS — I need help. Trip ${tripId ?? ''}. Track: ${tripShareUrl ?? ''}`;
+      if (emergencyContact) {
+        window.location.href = smsLink(emergencyContact, body);
+      }
+      await shareOrCopy({ title: 'MetrePi SOS', text: body, url: tripShareUrl ?? '' });
+      setProgress(100);
+    } finally {
+      setTimeout(() => { setBusy(false); setProgress(0); }, 900);
     }
-    // Share link copy as fallback
-    await shareOrCopy({ title: 'MetrePi SOS', text: body, url: tripShareUrl ?? '' });
   }
 
   return (
@@ -27,9 +37,9 @@ export function SosButton({ tripShareUrl, tripId, emergencyContact, onSos }: Pro
       <a className="btn sos-call" href={`tel:${SOS_NUMBER}`} onClick={() => onSos?.()}>
         <AlertIcon size={18} /> SOS — call {SOS_NUMBER}
       </a>
-      <button type="button" className="btn sos-share" onClick={trigger}>
+      <BusyButton className="sos-share" busy={busy} progress={progress} busyLabel="Alerting contact…" onClick={trigger}>
         Notify emergency contact + share trip
-      </button>
+      </BusyButton>
     </div>
   );
 }

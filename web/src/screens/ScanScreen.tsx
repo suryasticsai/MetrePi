@@ -82,7 +82,7 @@ export function ScanScreen({ onJoin, initialDriver }: Props) {
           {scanning && <button type="button" className="btn ghost" onClick={() => setScanning(false)}>Stop camera</button>}
         </div>
         <label className="field-label" style={{ marginTop: 14 }}>Or paste the shared link</label>
-        <div className="field-row">
+        <div className="field-row single">
           <input value={paste} onChange={(e) => setPaste(e.target.value)} placeholder="https://…/#trip=… or #/driver?d=…" />
           <button type="button" className="btn" onClick={() => void handle(paste)}>Open</button>
         </div>

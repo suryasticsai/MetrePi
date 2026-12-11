@@ -59,6 +59,7 @@ export function PassengerScreen() {
   const lastOfferIdRef = useRef<string | null>(null);
 
   const passengerName = getUser()?.name || storage.getPassengerName() || 'Passenger';
+  const buzz = () => { try { navigator.vibrate?.(60); } catch { /* unsupported */ } };
 
   const [bandMin, bandMax] = suggestedRateBand(config);
 
@@ -109,6 +110,7 @@ export function PassengerScreen() {
           const agreedRate = cur.negotiation.currentOffer?.perKmRate ?? msg.perKmRate;
           const next = applyEvent(cur, { type: 'ACCEPT', actor: 'driver' }, config);
           setTrip({ ...next, agreedRate: next.negotiation.agreedRate ?? agreedRate });
+          buzz();
           postAction('driver', cur.driver?.name || 'Driver', `${cur.driver?.name || 'Driver'} approved ₹${money(agreedRate)}/km`);
           pushNotification('Fare agreed', `${cur.driver?.name || 'Driver'} approved ₹${money(agreedRate)}/km. Share the start OTP to begin.`, 'ride');
           break;
@@ -299,6 +301,7 @@ export function PassengerScreen() {
       backendOffer('counter', e.perKmRate);
     } else if (e.type === 'ACCEPT') {
       const agreed = next.agreedRate ?? next.negotiation.agreedRate ?? 0;
+      buzz();
       peer.send({ type: 'accept', perKmRate: agreed, tripId: cur.id });
       postAction('passenger', passengerName, `${passengerName} (Passenger) approved ₹${money(agreed)}/km`);
       backendOffer('approve', agreed);
@@ -399,7 +402,7 @@ export function PassengerScreen() {
             {qrLeft > 0 ? <QrPanel value={qrValue} caption="Single-use QR · scan with any camera" size={220} /> : <p className="hint">Your QR expired for safety. Generate a new one to continue.</p>}
             <div className="row">
               <button type="button" className="btn" onClick={() => shareOrCopy({ title: 'MetrePi ride', text: 'Scan to join my MetrePi ride', url: qrValue })}>Share link</button>
-              <button type="button" className="btn ghost" onClick={refreshQr}>Refresh QR</button>
+              <BusyButton className="ghost" busy={syncing} busyLabel="Refreshing…" onClick={refreshQr}>Refresh QR</BusyButton>
             </div>
             <button type="button" className="btn ghost" onClick={simulateDriver}>Simulated driver (single device demo)</button>
           </div>
@@ -418,7 +421,7 @@ export function PassengerScreen() {
               <p className="hint">Share this OTP with the driver. The ride starts when they enter it.</p>
               <div className="start-otp">{startOtp ?? '----'}</div>
             </div>
-            <button type="button" className="btn danger" onClick={() => onNegotiationEvent({ type: 'CANCEL' })}>Cancel before start</button>
+            <BusyButton className="danger" busy={ending} busyLabel="Cancelling…" onClick={() => { setEnding(true); onNegotiationEvent({ type: 'CANCEL' }); }}>Cancel before start</BusyButton>
           </div>
         )}
 
@@ -469,8 +472,26 @@ export function PassengerScreen() {
         <h2>Where to?</h2>
         <p className="hint">Agree a fair per-km rate with a nearby auto driver. No commission. Cash or UPI direct.</p>
 
-        <LocationField label="Pickup" value={pickup} allowGps placeholder="Your location" onChange={(p) => setPickup(p)} />
-        <LocationField label="Drop" value={drop} placeholder="Destination" onChange={(p) => setDrop(p)} />
+        <LocationField label="From · Pickup" value={pickup} allowGps placeholder="Your location" onChange={(p) => setPickup(p)} />
+        <LocationField label="To · Drop" value={drop} placeholder="Destination" onChange={(p) => setDrop(p)} />
+
+        {storage.getSavedPlaces().length > 0 && (
+          <div className="saved-chips" aria-label="Saved places">
+            {storage.getSavedPlaces().map((sp) => (
+              <button
+                key={sp.id}
+                type="button"
+                className="saved-chip"
+                onClick={() => {
+                  const place = { lat: sp.lat, lng: sp.lng, label: sp.label };
+                  if (activeTarget === 'pickup') setPickup(place); else setDrop(place);
+                }}
+              >
+                {sp.label} → {activeTarget}
+              </button>
+            ))}
+          </div>
+        )}
 
         <MapView
           center={pickup ?? drop ?? { lat: 16.3067, lng: 80.4365 }}
@@ -524,6 +545,17 @@ export function PassengerScreen() {
             <button type="button" className="adj-btn" aria-label="Increase rate" onClick={() => setRate(String(Math.min(config.rateCeiling, +(Number(rate) + 0.5).toFixed(1))))}>+</button>
           </div>
           <p className="hint">Suggested band: ₹{money(bandMin)}–₹{money(bandMax)}/km.</p>
+          {(() => {
+            const cur = Number(rate) || bandMax;
+            const pct = Math.min(100, Math.max(0, ((cur - config.rateFloor) / Math.max(1, config.rateCeiling - config.rateFloor)) * 100));
+            const caption = cur < bandMin ? 'Below the fair band — a driver may decline' : cur > bandMax ? 'Generous offer — pickup will likely be quick' : 'Inside the fair band — sweet spot';
+            return (
+              <>
+                <div className="band-meter" aria-hidden="true"><i style={{ left: `${pct}%` }} /></div>
+                <p className="band-caption">₹{money(config.rateFloor)} ·—— {caption} ——· ₹{money(config.rateCeiling)}</p>
+              </>
+            );
+          })()}
 
           <FareBreakdownView fare={preview} />
 

@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { formatTime, initials, type ChatMessage } from '../lib/chat';
+import { BusyButton } from './ui';
+import { SendIcon } from './Icons';
 import type { Role } from '../lib/types';
 
 interface Props {
@@ -13,12 +15,16 @@ interface Props {
 export function ChatPanel({ myRole, messages, onSend, disabled }: Props) {
   const [text, setText] = useState('');
 
+  const [sending, setSending] = useState(false);
+
   function submit(e: FormEvent) {
     e.preventDefault();
     const t = text.trim();
     if (!t) return;
     onSend(t);
     setText('');
+    setSending(true);
+    setTimeout(() => setSending(false), 450);
   }
 
   return (
@@ -55,9 +61,9 @@ export function ChatPanel({ myRole, messages, onSend, disabled }: Props) {
           disabled={disabled}
           aria-label="Message"
         />
-        <button type="submit" className="btn primary" disabled={disabled || !text.trim()}>
-          Send
-        </button>
+        <BusyButton type="submit" className="primary" busy={sending} busyLabel="Sending…" disabled={disabled || !text.trim()}>
+          <SendIcon size={15} /> Send
+        </BusyButton>
       </form>
     </div>
   );

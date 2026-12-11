@@ -52,6 +52,7 @@ export function DriverScreen() {
   const lastPingSaveRef = useRef(0);
 
   const driverName = profile.name || getUser()?.name || 'Driver';
+  const buzz = () => { try { navigator.vibrate?.(60); } catch { /* unsupported */ } };
 
   // persist profile
   useEffect(() => {
@@ -169,6 +170,7 @@ export function DriverScreen() {
           const agreedRate = cur.negotiation.currentOffer?.perKmRate ?? msg.perKmRate;
           const next = applyEvent(cur, { type: 'ACCEPT', actor: 'passenger' }, config);
           setTrip({ ...next, agreedRate: next.negotiation.agreedRate ?? agreedRate });
+          buzz();
           postAction('passenger', 'Passenger', `Passenger approved ₹${money(agreedRate)}/km`);
           pushNotification('Fare agreed', `Passenger approved ₹${money(agreedRate)}/km. Enter the start OTP to begin.`, 'ride');
           break;
@@ -243,6 +245,7 @@ export function DriverScreen() {
       backendOffer('counter', e.perKmRate);
     } else if (e.type === 'ACCEPT') {
       const agreed = next.agreedRate ?? next.negotiation.agreedRate ?? 0;
+      buzz();
       peer.send({ type: 'accept', perKmRate: agreed, tripId: cur.id });
       postAction('driver', driverName, `${driverName} (Driver) approved ₹${money(agreed)}/km`);
       backendOffer('approve', agreed);
@@ -412,7 +415,7 @@ export function DriverScreen() {
             {otpError && <p className="hint error">{otpError}</p>}
             <div className="row">
               <BusyButton className="primary" busy={starting} busyLabel="Starting trip…" disabled={otpInput.length < 4} onClick={() => void startWithOtp()}>Start trip</BusyButton>
-              <button type="button" className="btn danger" onClick={() => onNegotiationEvent({ type: 'CANCEL' })}>Cancel</button>
+              <BusyButton className="danger" busy={ending} busyLabel="Cancelling…" onClick={() => { setEnding(true); onNegotiationEvent({ type: 'CANCEL' }); }}>Cancel</BusyButton>
             </div>
           </div>
         )}
@@ -472,7 +475,7 @@ export function DriverScreen() {
         {scanning && <button type="button" className="btn ghost" onClick={() => setScanning(false)}>Stop camera</button>}
 
         <label className="field-label">…or paste the ride link</label>
-        <div className="field-row">
+        <div className="field-row single">
           <input value={paste} onChange={(e) => setPaste(e.target.value)} placeholder="https://…/#trip=… or raw QR" />
           <button type="button" className="btn" onClick={() => onScan(paste)}>Join</button>
         </div>

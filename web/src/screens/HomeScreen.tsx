@@ -8,6 +8,14 @@ import { RateEditor } from '../components/RateEditor';
 import { RefreshButton } from '../components/ui';
 import type { Tab } from '../components/BottomNav';
 
+function timeGreeting(): string {
+  const h = new Date().getHours();
+  if (h < 12) return 'Good morning';
+  if (h < 17) return 'Good afternoon';
+  if (h < 21) return 'Good evening';
+  return 'Good night';
+}
+
 interface Props {
   name?: string;
   history: Trip[];
@@ -43,7 +51,7 @@ export function HomeScreen({ name, history, onNavigate, onRateSaved }: Props) {
     <div className="screen home">
       <section className="hero-home">
         <img className="hero-logo-img" src="./metrepi-logo.png" alt="MetrePi" />
-        <h1>{name ? `Hi, ${name.split(' ')[0]}` : 'Your ride, your rate'}</h1>
+        <h1>{name ? `${timeGreeting()}, ${name.split(' ')[0]}` : 'Your ride, your rate'}</h1>
         <p>Agree a fair per-km fare with a nearby auto driver. No commission. Cash or UPI direct.</p>
         <div className="row">
           <button type="button" className="btn primary" onClick={() => onNavigate('ride')}>Request a ride</button>

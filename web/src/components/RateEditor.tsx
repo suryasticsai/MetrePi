@@ -63,7 +63,7 @@ export function RateEditor({ onSave, label = 'Your price per km' }: Props) {
         </div>
         <button type="button" className="adj-btn" aria-label="Increase rate" onClick={() => setRate(String(Math.min(cfg.rateCeiling, +(Number(rate) + 0.5).toFixed(1))))}>+</button>
       </div>
-      <div className="field-row">
+      <div className="field-row single">
         <input type="number" inputMode="decimal" step="0.5" value={rate} onChange={(e) => setRate(e.target.value)} aria-label="Preferred rate value" />
         <BusyButton className="primary" busy={busy} progress={progress} busyLabel="Saving rate…" onClick={save}>Save rate</BusyButton>
       </div>

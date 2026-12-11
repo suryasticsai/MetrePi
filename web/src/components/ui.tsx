@@ -22,7 +22,7 @@ export function BusyButton({ busy, progress, busyLabel, className = '', children
     >
       {busy && <span className="spinner" aria-hidden="true" />}
       <span>{busy && busyLabel ? busyLabel : children}</span>
-      {busy && <span className="btn-progress" style={{ width: pct !== undefined ? `${pct}%` : '45%' }} aria-hidden="true" />}
+      {busy && <span className={`btn-progress${pct === undefined ? ' indeterminate' : ''}`} style={pct !== undefined ? { width: `${pct}%` } : undefined} aria-hidden="true" />}
     </button>
   );
 }

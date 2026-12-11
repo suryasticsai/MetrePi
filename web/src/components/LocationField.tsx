@@ -83,7 +83,7 @@ export function LocationField({ label, value, onChange, placeholder, allowGps }:
   return (
     <div className="field">
       <label className="field-label">{label}</label>
-      <div className="field-row">
+      <div className="field-row single">
         <input
           type="text"
           value={text}
@@ -113,7 +113,14 @@ export function LocationField({ label, value, onChange, placeholder, allowGps }:
         </ul>
       )}
       {value && (
-        <span className="hint coords"><PinIcon size={12} /> {value.lat.toFixed(5)}, {value.lng.toFixed(5)}</span>
+        <button
+          type="button"
+          className="hint coords coords-copy"
+          title="Copy coordinates"
+          onClick={() => { void navigator.clipboard?.writeText(`${value.lat.toFixed(6)}, ${value.lng.toFixed(6)}`); }}
+        >
+          <PinIcon size={12} /> {value.lat.toFixed(5)}, {value.lng.toFixed(5)} <span aria-hidden="true">· tap to copy</span>
+        </button>
       )}
     </div>
   );

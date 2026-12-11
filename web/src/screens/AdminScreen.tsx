@@ -57,10 +57,16 @@ export function AdminScreen({ user, onNavigate }: Props) {
   async function decide(id: string, approve: boolean) {
     setBusyId(id + (approve ? ':a' : ':r'));
     setError('');
+    const nextStatus = approve ? 'APPROVED' : 'REJECTED';
+    // Reflect instantly in this list, then confirm with the backend.
+    setDrivers((list) => list.map((d) => (d.id === id ? { ...d, status: nextStatus } : d)));
     try {
       await api.adminApprove(id, approve);
       await load(true);
-    } catch (e) { setError(e instanceof Error ? e.message : 'Action failed'); }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Action failed');
+      await load(true);
+    }
     finally { setBusyId(''); }
   }
 
@@ -148,7 +154,7 @@ export function AdminScreen({ user, onNavigate }: Props) {
 
             <div className="notice-box" style={{ marginTop: 16 }}>
               <label className="field-label">Send notification to users / drivers</label>
-              <div className="field-row">
+              <div className="field-row single">
                 <input value={notice} onChange={(e) => setNotice(e.target.value)} placeholder="Message for riders and drivers…" />
                 <select value={noticeTarget} onChange={(e) => setNoticeTarget(e.target.value)} aria-label="Notification audience">
                   <option value="all">All</option><option value="users">Users</option><option value="drivers">Drivers</option>

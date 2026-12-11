@@ -430,7 +430,20 @@ function adminApprove(payload, params) {
     });
   }
   upsert('Drivers', 'id', payload.id, upd);
-  upsert('Users', 'phone', d.phone, { status: status, updatedAt: now() });
+  // Reflect on the driver's account row. Match by userId first (the Drivers row
+  // stores it), then email, then phone — phone alone is fragile (may be blank).
+  var owner = (d.userId ? findRow('Users', 'id', d.userId) : null)
+    || (d.email ? findRow('Users', 'email', d.email) : null)
+    || (d.phone ? findRow('Users', 'phone', d.phone) : null);
+  if (owner) {
+    upsert('Users', 'email', owner.email || d.email, {
+      id: owner.id, email: owner.email || d.email || '', phone: owner.phone || d.phone || '',
+      name: owner.name || d.name, role: 'driver', status: status,
+      preferredRate: owner.preferredRate || d.preferredRate || 12,
+      upiId: owner.upiId || '', updatedAt: now()
+    });
+  }
+  appendObj('Events', { at: now(), kind: approve ? 'driver_approved' : 'driver_rejected', phone: d.phone || '', rideId: '', data: JSON.stringify({ driverId: d.id, name: d.name }) });
   return { id: payload.id, status: status, documents: upd };
 }
 
@@ -748,7 +761,14 @@ function route(action, p, params) {
     case 'loginWithOtp': return verifyOtp(p);
     case 'me': {
       var m = requireAuth(params);
-      return { user: m.user, driver: findRow('Drivers', 'userId', m.user.id) };
+      var drv = findRow('Drivers', 'userId', m.user.id);
+      var usr = m.user;
+      if (drv) {
+        // Driver record is the source of truth for role/status so approvals
+        // reflect everywhere immediately, even if an old Users row is stale.
+        usr = Object.assign({}, usr, { role: 'driver', status: drv.status || usr.status, preferredRate: drv.preferredRate || usr.preferredRate });
+      }
+      return { user: usr, driver: drv };
     }
     case 'registerUser': return registerUser(p, params);
     case 'registerDriver': return registerDriver(p, params);

@@ -9,6 +9,8 @@ import { buildUpiLink } from '../lib/upi';
 import { shareOrCopy } from '../lib/share';
 import { inviteLink, buildInvite } from '../lib/qr';
 import { applyEvent } from '../lib/trip';
+import { BusyButton } from './ui';
+import { UsersIcon } from './Icons';
 import type { FareConfig, PeerMessage, Role, Trip, TripPing } from '../lib/types';
 
 interface Props {
@@ -39,6 +41,20 @@ export function TripPanel({ trip, role, config, onUpdate, send, shareUrl, onPing
   const tracked = trip.trackedDistanceKm ?? 0;
   const inProgress = trip.negotiation.state === 'IN_PROGRESS';
   const completed = trip.negotiation.state === 'COMPLETED';
+  const [splitCount, setSplitCount] = useState(1);
+
+  // Live meters: current speed from the last two GPS pings, fare ticking with tracked km.
+  const speedKmh = (() => {
+    const a = trip.pings[trip.pings.length - 2];
+    const b = trip.pings[trip.pings.length - 1];
+    if (!a || !b || b.ts <= a.ts) return null;
+    const kmh = (haversineKm(a, b) / ((b.ts - a.ts) / 3600000));
+    return Number.isFinite(kmh) && kmh < 200 ? Math.round(kmh) : null;
+  })();
+  const agreedRate = trip.agreedRate ?? trip.negotiation.agreedRate ?? trip.suggestedRate;
+  const liveFare = calculateFare(Math.max(tracked, 0.1), agreedRate, config);
+  const progressPct = trip.distanceKm > 0 ? Math.min(100, Math.round((tracked / trip.distanceKm) * 100)) : 0;
+  const remainingKm = Math.max(0, trip.distanceKm - tracked);
 
   function addPing(p: TripPing) {
     const cur = tripRef.current;
@@ -129,7 +145,23 @@ export function TripPanel({ trip, role, config, onUpdate, send, shareUrl, onPing
       <div className="trip-stats">
         <span>Tracked GPS: <strong>{tracked.toFixed(2)} km</strong></span>
         <span>Routed: <strong>{trip.distanceKm.toFixed(2)} km</strong></span>
+        {speedKmh !== null && <span className="speed-chip">{speedKmh} km/h</span>}
       </div>
+
+      {inProgress && (
+        <>
+          <div className="live-fare" aria-live="polite">
+            <div className="lf-amt">₹{money(liveFare.total)}</div>
+            <div className="lf-sub">Live fare so far · {tracked.toFixed(2)} km travelled</div>
+          </div>
+          <div className="trip-progress" role="progressbar" aria-valuenow={progressPct} aria-valuemin={0} aria-valuemax={100} aria-label="Progress to drop">
+            <i style={{ width: `${progressPct}%` }} />
+          </div>
+          <p className="hint" style={{ textAlign: 'center' }}>
+            {remainingKm > 0.05 ? `${remainingKm.toFixed(1)} km to drop · ${progressPct}% of the route` : 'Almost there — arriving at drop'}
+          </p>
+        </>
+      )}
 
       {inProgress && (
         <>
@@ -146,7 +178,7 @@ export function TripPanel({ trip, role, config, onUpdate, send, shareUrl, onPing
           )}
           {locError && <p className="hint error">{locError}</p>}
           <div className="row">
-            <button type="button" className="btn primary" disabled={ending} aria-busy={ending || undefined} onClick={endTrip}>{ending ? 'Ending trip…' : 'End trip → final fare'}</button>
+            <BusyButton className="primary" busy={!!ending} busyLabel="Ending trip…" onClick={endTrip}>End trip → final fare</BusyButton>
             <button type="button" className="btn" onClick={() => shareOrCopy({ title: 'MetrePi trip', text: `Track my trip: ${link}`, url: link })}>
               Share trip link
             </button>
@@ -157,6 +189,20 @@ export function TripPanel({ trip, role, config, onUpdate, send, shareUrl, onPing
       {completed && trip.finalFare && (
         <>
           <FareBreakdownView fare={trip.finalFare} />
+          <div className="split-box">
+            <div className="split-row">
+              <span><UsersIcon size={15} /> Split the fare</span>
+              <span className="row small" style={{ margin: 0 }}>
+                <button type="button" className="adj-btn" aria-label="Fewer people" onClick={() => setSplitCount((n) => Math.max(1, n - 1))}>−</button>
+                <span className="split-n">{splitCount} {splitCount === 1 ? 'person' : 'people'}</span>
+                <button type="button" className="adj-btn" aria-label="More people" onClick={() => setSplitCount((n) => Math.min(8, n + 1))}>+</button>
+              </span>
+            </div>
+            <p className="hint" style={{ margin: 0 }}>
+              Each rider pays <strong>₹{money(trip.finalFare.total / splitCount)}</strong>
+              {splitCount > 1 ? <> · <button type="button" className="coords-copy" onClick={() => void shareOrCopy({ title: 'MetrePi split', text: `Split ₹${money(trip.finalFare?.total ?? 0)} equally: ₹${money((trip.finalFare?.total ?? 0) / splitCount)} each`, url: link })}>share the split</button></> : ' · add riders to share the cost'}
+            </p>
+          </div>
           <div className="rate-driver">
             <p className="hint">Rate your driver</p>
             <div className="stars">
