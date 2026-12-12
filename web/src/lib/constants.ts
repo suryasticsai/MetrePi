@@ -12,6 +12,10 @@ export const DEFAULT_FARE_CONFIG: FareConfig = {
   currency: 'INR',
 };
 
+/** Falaknuma, Hyderabad — default map centre before GPS resolves. */
+export const DEFAULT_CENTER = { lat: 17.3299, lng: 78.467 };
+export const DEFAULT_CITY_LABEL = 'Falaknuma, Hyderabad';
+
 export const MAX_ROUNDS = 3;
 export const OFFER_TTL_MS = 60_000;
 export const QR_TTL_MS = 5 * 60_000;

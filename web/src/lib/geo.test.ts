@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { fallbackRoadDistanceKm, haversineKm, isValidLatLng, traceDistanceKm } from './geo';
+import { shortenAddress } from './geocode';
+
+describe('shortenAddress', () => {
+  it('keeps only the first two segments of long addresses', () => {
+    expect(shortenAddress('MG Road, Falaknuma, Hyderabad, Telangana 500053, India')).toBe('MG Road, Falaknuma');
+    expect(shortenAddress('Falaknuma, Hyderabad')).toBe('Falaknuma, Hyderabad');
+    expect(shortenAddress('  Solo Street  ')).toBe('Solo Street');
+    expect(shortenAddress('')).toBe('');
+  });
+});
 
 describe('haversineKm', () => {
   it('zero for same point', () => expect(haversineKm({ lat: 12.9, lng: 77.5 }, { lat: 12.9, lng: 77.5 })).toBe(0));

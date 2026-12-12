@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { currentLocation, geocode, reverseGeocode } from '../lib/geocode';
+import { currentLocation, geocode, reverseGeocode, shortenAddress } from '../lib/geocode';
 import type { Place } from '../lib/types';
 import { PinIcon } from './Icons';
 
@@ -22,7 +22,7 @@ export function LocationField({ label, value, onChange, placeholder, allowGps }:
   const skipSearchRef = useRef(false);
 
   useEffect(() => {
-    setText(value?.label ?? '');
+    setText(value ? shortenAddress(value.label) : '');
   }, [value]);
 
   // debounce search

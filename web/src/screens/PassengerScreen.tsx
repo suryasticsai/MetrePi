@@ -7,7 +7,7 @@ import { TripPanel } from '../components/TripPanel';
 import { ChatPanel } from '../components/ChatPanel';
 import { Stepper } from '../components/Stepper';
 import { appendMessage, makeMessage, type ChatMessage } from '../lib/chat';
-import { DEFAULT_FARE_CONFIG, QR_TTL_MS } from '../lib/constants';
+import { DEFAULT_CENTER, DEFAULT_FARE_CONFIG, QR_TTL_MS } from '../lib/constants';
 import { calculateFare, clampRate, money, suggestedRateBand } from '../lib/fare';
 import { buildCompactInviteLink } from '../lib/sharelink';
 import { getRoute, type RouteResult } from '../lib/osrm';
@@ -36,10 +36,14 @@ export function PassengerScreen() {
   const [routeError, setRouteError] = useState<string | null>(null);
 
   const [rate, setRate] = useState<string>(String(DEFAULT_FARE_CONFIG.suggestedMaxRate));
-  // resume an unfinished ride after a reload
+  // Resume only a genuinely live, recent ride after a reload — never dump the
+  // user back into stale From/To details from an old session.
   const [trip, setTrip] = useState<Trip | null>(() => {
     const saved = storage.getTrip();
-    return saved && !['COMPLETED', 'CANCELLED', 'EXPIRED'].includes(saved.negotiation.state) ? saved : null;
+    if (!saved || ['COMPLETED', 'CANCELLED', 'EXPIRED'].includes(saved.negotiation.state)) return null;
+    const fresh = Date.now() - saved.createdAt < 2 * 60 * 60 * 1000;
+    const qrAlive = saved.expiresAt > Date.now();
+    return fresh && (qrAlive || saved.negotiation.state === 'IN_PROGRESS') ? saved : null;
   });
   const tripRef = useRef<Trip | null>(null);
   tripRef.current = trip;
@@ -87,6 +91,17 @@ export function PassengerScreen() {
     if (['CANCELLED', 'EXPIRED'].includes(trip.negotiation.state)) storage.setTrip(null);
     else storage.setTrip(trip);
   }, [trip]);
+
+  // Cancelled/expired rides go straight back to the book-a-ride form.
+  useEffect(() => {
+    if (!trip || !['CANCELLED', 'EXPIRED'].includes(trip.negotiation.state)) return;
+    const t = setTimeout(() => {
+      resetRide();
+      setNotice('That ride ended — the form below is ready for a fresh booking.');
+    }, 1400);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trip?.negotiation.state, trip?.id]);
 
   // wire incoming P2P messages
   useEffect(() => {
@@ -496,6 +511,7 @@ export function PassengerScreen() {
   const preview = route ? calculateFare(route.distanceKm, Number(rate) || bandMax, config) : null;
   return (
     <div className="screen">
+      {notice && <div className="banner">{notice}</div>}
       <div className="card">
         <h2>Where to?</h2>
         <p className="hint">Agree a fair per-km rate with a nearby auto driver. No commission. Cash or UPI direct.</p>
@@ -522,10 +538,10 @@ export function PassengerScreen() {
         )}
 
         <MapView
-          center={pickup ?? drop ?? { lat: 16.3067, lng: 80.4365 }}
+          center={pickup ?? drop ?? DEFAULT_CENTER}
           markers={mapMarkers}
           route={route?.geometry}
-          height={320}
+          height={380}
           onPick={async (p) => {
             const label = await reverseGeocode(p.lat, p.lng);
             if (activeTarget === 'pickup') setPickup({ ...p, label }); else setDrop({ ...p, label });

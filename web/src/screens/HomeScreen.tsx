@@ -4,6 +4,7 @@ import type { LatLng } from '../lib/types';
 import { CarIcon, MapIcon, ScanIcon, UserIcon } from '../components/Icons';
 import type { Trip } from '../lib/types';
 import { money } from '../lib/fare';
+import { DEFAULT_CENTER } from '../lib/constants';
 import { RateEditor } from '../components/RateEditor';
 import { BusyButton, RefreshButton } from '../components/ui';
 import { storage } from '../lib/storage';
@@ -95,7 +96,7 @@ export function HomeScreen({ name, history: historyProp, onNavigate, onRateSaved
           <RefreshButton onRefresh={locate} refreshing={locating} label="Refresh my location" />
         </div>
         <MapView
-          center={me ?? { lat: 16.3067, lng: 80.4365 }}
+          center={me ?? DEFAULT_CENTER}
           markers={me ? [{ ...me, kind: 'pickup' as const, label: 'You are here' }] : []}
           height={220}
         />

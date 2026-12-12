@@ -314,6 +314,18 @@ export function DriverScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [backendId, tripIdKey, syncTick]);
 
+  // Cancelled/expired rides bounce straight back to scan/profile.
+  useEffect(() => {
+    if (!trip || !invite || !['CANCELLED', 'EXPIRED'].includes(trip.negotiation.state)) return;
+    const t = setTimeout(() => {
+      setTrip(null);
+      setInvite(null);
+      setChat([]);
+      connectedRef.current = false;
+    }, 1400);
+    return () => clearTimeout(t);
+  }, [trip?.negotiation.state, trip?.id, invite]);
+
   // End the backend ride once when the trip completes locally.
   useEffect(() => {
     const t = tripRef.current;

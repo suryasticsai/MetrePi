@@ -107,6 +107,7 @@ export function App() {
 
   function signOut() {
     apiLogout();
+    storage.setTrip(null); // opening the app logged-out shows a fresh book-a-ride form
     setUser(null);
     setMenuOpen(false);
     setTab('home');

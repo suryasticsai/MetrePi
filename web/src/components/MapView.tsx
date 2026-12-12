@@ -34,7 +34,7 @@ const KIND_COLOR: Record<string, string> = {
 
 export function MapView({
   center,
-  zoom = 14,
+  zoom = 15,
   markers = [],
   route,
   track,

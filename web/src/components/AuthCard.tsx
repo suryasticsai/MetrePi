@@ -14,8 +14,9 @@ export function AuthCard({ onAuth }: Props) {
   const [error, setError] = useState('');
   const [otpSent, setOtpSent] = useState(false);
 
-  const [email, setEmail] = useState('');
-  const [phone, setPhone] = useState('');
+  const [identifier, setIdentifier] = useState(''); // login: email OR phone, one field
+  const [email, setEmail] = useState(''); // signup only
+  const [phone, setPhone] = useState(''); // signup only
   const [pin, setPin] = useState('');
   const [pin2, setPin2] = useState('');
   const [otp, setOtp] = useState('');
@@ -37,28 +38,56 @@ export function AuthCard({ onAuth }: Props) {
     finally { setBusy(''); }
   }
 
+  // --- login identifier (single field — no split email/phone state bugs) ---
+  const idTrim = identifier.trim();
+  const idIsEmail = idTrim.includes('@');
+  const idValid = idIsEmail ? /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(idTrim) : digits(idTrim).length === 10;
+  function loginIdError(): string | null {
+    if (!idTrim) return 'Enter your email or 10-digit phone number to continue.';
+    if (idIsEmail && !idValid) return 'That email looks incomplete — check it and try again.';
+    if (!idIsEmail && !idValid) return 'Enter a valid 10-digit phone number (or your email).';
+    return null;
+  }
+  function signupError(): string | null {
+    if (name.trim().length < 3) return 'Enter your full name.';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return 'Enter a valid email — your OTP is sent there.';
+    if (digits(phone).length !== 10) return 'Enter a valid 10-digit phone number.';
+    if (!/^\d{4}$/.test(pin)) return 'PIN must be exactly 4 digits.';
+    if (pin !== pin2) return 'PINs do not match.';
+    return null;
+  }
+  function switchMode(m: Mode) {
+    setMode(m);
+    setError('');
+    setOtp('');
+    setOtpSent(false);
+  }
+
   const loginPin = () => run('login', async () => {
-    const r = await api.loginWithPin(email || phone, pin);
+    const e = loginIdError(); if (e) throw new Error(e);
+    if (pin.length !== 4) throw new Error('Enter your 4-digit PIN.');
+    const r = await api.loginWithPin(idTrim, pin);
     done(r);
   });
   const sendLoginOtp = () => run('otp', async () => {
-    await api.sendOtp(email ? { email, purpose: 'login' } : { phone: digits(phone), purpose: 'login' });
+    const e = loginIdError(); if (e) throw new Error(e);
+    await api.sendOtp(idIsEmail ? { email: idTrim, purpose: 'login' } : { phone: digits(idTrim), purpose: 'login' });
     setOtpSent(true);
   });
   const verifyLoginOtp = () => run('verify', async () => {
-    const r = await api.verifyOtp(email ? { email, code: otp } : { phone: digits(phone), code: otp });
+    const e = loginIdError(); if (e) throw new Error(e);
+    const r = await api.verifyOtp(idIsEmail ? { email: idTrim, code: otp } : { phone: digits(idTrim), code: otp });
     done(r);
   });
   const sendSignupOtp = () => run('otp', async () => {
-    if (pin !== pin2) throw new Error('PINs do not match');
-    if (!/^\d{4}$/.test(pin)) throw new Error('PIN must be 4 digits');
-    await api.sendOtp({ email, purpose: 'signup' });
+    const e = signupError(); if (e) throw new Error(e);
+    await api.sendOtp({ email: email.trim(), purpose: 'signup' });
     setOtpSent(true);
   });
   const signup = () => run('signup', async () => {
-    if (pin !== pin2) throw new Error('PINs do not match');
-    if (!/^\d{4}$/.test(pin)) throw new Error('PIN must be 4 digits');
-    const r = await api.registerWithOtp({ name, phone: digits(phone), email, pin, pinConfirm: pin2, code: otp, intent });
+    const e = signupError(); if (e) throw new Error(e);
+    if (otp.length !== 6) throw new Error('Enter the 6-digit OTP sent to your email.');
+    const r = await api.registerWithOtp({ name: name.trim(), phone: digits(phone), email: email.trim(), pin, pinConfirm: pin2, code: otp, intent });
     done(r);
   });
 
@@ -74,29 +103,36 @@ export function AuthCard({ onAuth }: Props) {
   return (
     <div className="card auth-card">
       <div className="auth-tabs">
-        <button type="button" className={mode === 'login' ? 'on' : ''} onClick={() => { setMode('login'); setError(''); }}>Login</button>
-        <button type="button" className={mode === 'signup' ? 'on' : ''} onClick={() => { setMode('signup'); setError(''); }}>Sign up</button>
+        <button type="button" className={mode === 'login' ? 'on' : ''} onClick={() => switchMode('login')}>Login</button>
+        <button type="button" className={mode === 'signup' ? 'on' : ''} onClick={() => switchMode('signup')}>Sign up</button>
       </div>
 
       {mode === 'login' ? (
         <>
           <h2>Welcome back</h2>
-          <p className="hint">Login with email or phone number.</p>
+          <p className="hint">Login with your registered email or 10-digit phone number.</p>
           <label className="field-label">Email or phone</label>
-          <input value={email || phone} onChange={(e) => { const v = e.target.value; if (v.includes('@')) { setEmail(v); setPhone(''); } else { setPhone(v); setEmail(''); } }} placeholder="you@example.com or 10-digit mobile" />
+          <input
+            value={identifier}
+            onChange={(e) => { setIdentifier(e.target.value); setError(''); }}
+            placeholder="you@example.com or 10-digit mobile"
+            autoComplete="username"
+            inputMode={idIsEmail ? 'email' : 'tel'}
+          />
           <label className="field-label">4-digit PIN</label>
-          <input type="password" inputMode="numeric" maxLength={4} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} placeholder="Enter PIN" />
-          <BusyButton className="primary" busy={busy === 'login'} busyLabel="Signing in…" disabled={pin.length !== 4} progress={busy === 'login' ? 60 : undefined} onClick={loginPin}>Login</BusyButton>
+          <input type="password" inputMode="numeric" maxLength={4} className="pin-input" value={pin} onChange={(e) => { setPin(e.target.value.replace(/\D/g, '')); setError(''); }} placeholder="• • • •" autoComplete="off" />
+          <BusyButton className="primary" busy={busy === 'login'} busyLabel="Signing in…" disabled={!idValid || pin.length !== 4} progress={busy === 'login' ? 60 : undefined} onClick={loginPin}>Login</BusyButton>
           <div className="or-line"><span>or login with OTP</span></div>
-          <BusyButton busy={busy === 'otp'} busyLabel="Sending OTP…" progress={busy === 'otp' ? 55 : undefined} onClick={sendLoginOtp}>Send OTP to mail</BusyButton>
+          <BusyButton busy={busy === 'otp'} busyLabel="Sending OTP…" disabled={!idValid} progress={busy === 'otp' ? 55 : undefined} onClick={sendLoginOtp}>Send OTP to mail</BusyButton>
+          {idTrim && !idIsEmail && <p className="hint">OTP is emailed to the address registered with this number.</p>}
           {otpSent && (
             <>
               <label className="field-label">OTP sent to your mail</label>
-              <input inputMode="numeric" maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))} placeholder="6-digit OTP" />
+              <input inputMode="numeric" maxLength={6} className="pin-input otp-input" value={otp} onChange={(e) => { setOtp(e.target.value.replace(/\D/g, '')); setError(''); }} placeholder="6-digit OTP" autoComplete="one-time-code" />
               <BusyButton className="primary" busy={busy === 'verify'} busyLabel="Verifying…" disabled={otp.length !== 6} progress={busy === 'verify' ? 65 : undefined} onClick={verifyLoginOtp}>Verify &amp; login</BusyButton>
             </>
           )}
-          <p className="hint">New here? <a href="#signup" onClick={(e) => { e.preventDefault(); setMode('signup'); }}>Create an account</a></p>
+          <p className="hint">New here? <a href="#signup" onClick={(e) => { e.preventDefault(); switchMode('signup'); }}>Create an account</a></p>
         </>
       ) : (
         <>
@@ -116,22 +152,22 @@ export function AuthCard({ onAuth }: Props) {
           <div className="field-row">
             <div>
               <label className="field-label"><LockIcon size={12} /> PIN</label>
-              <input type="password" inputMode="numeric" maxLength={4} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} placeholder="4 digits" />
+              <input type="password" inputMode="numeric" maxLength={4} className="pin-input" value={pin} onChange={(e) => { setPin(e.target.value.replace(/\D/g, '')); setError(''); }} placeholder="• • • •" autoComplete="new-password" />
             </div>
             <div>
               <label className="field-label"><LockIcon size={12} /> Confirm</label>
-              <input type="password" inputMode="numeric" maxLength={4} value={pin2} onChange={(e) => setPin2(e.target.value.replace(/\D/g, ''))} placeholder="4 digits" />
+              <input type="password" inputMode="numeric" maxLength={4} className="pin-input" value={pin2} onChange={(e) => { setPin2(e.target.value.replace(/\D/g, '')); setError(''); }} placeholder="• • • •" autoComplete="new-password" />
             </div>
           </div>
           <BusyButton busy={busy === 'otp'} busyLabel="Sending OTP…" progress={busy === 'otp' ? 55 : undefined} onClick={sendSignupOtp}>Send OTP to mail</BusyButton>
           {otpSent && (
             <>
               <label className="field-label">Email verification OTP</label>
-              <input inputMode="numeric" maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))} placeholder="6-digit OTP" />
+              <input inputMode="numeric" maxLength={6} className="pin-input otp-input" value={otp} onChange={(e) => { setOtp(e.target.value.replace(/\D/g, '')); setError(''); }} placeholder="6-digit OTP" autoComplete="one-time-code" />
               <BusyButton className="primary" busy={busy === 'signup'} busyLabel="Creating account…" disabled={otp.length !== 6} progress={busy === 'signup' ? 70 : undefined} onClick={signup}>Sign up</BusyButton>
             </>
           )}
-          <p className="hint">Already registered? <a href="#login" onClick={(e) => { e.preventDefault(); setMode('login'); }}>Login</a></p>
+          <p className="hint">Already registered? <a href="#login" onClick={(e) => { e.preventDefault(); switchMode('login'); }}>Login</a></p>
         </>
       )}
 

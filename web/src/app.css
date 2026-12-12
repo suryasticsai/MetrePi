@@ -496,3 +496,23 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .screen > *:nth-child(4) { animation-delay: .12s; }
 .app-shell > .app-header { backdrop-filter: blur(10px); background: color-mix(in srgb, var(--card) 88%, transparent); }
 @media (prefers-reduced-motion: reduce) { .screen > * { animation: none; } .busy-btn .btn-progress.indeterminate { animation: none; } }
+
+/* ---------- PIN / OTP inputs: comfy digit spacing ---------- */
+.pin-input {
+  letter-spacing: .45em;
+  text-indent: .45em;
+  text-align: center;
+  font-size: 19px;
+  font-weight: 800;
+  padding: 13px 12px;
+}
+.otp-input { letter-spacing: .3em; text-indent: .3em; }
+
+/* ---------- Ride summary addresses: one tidy line ---------- */
+.route-line { min-width: 0; }
+.route-line > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
