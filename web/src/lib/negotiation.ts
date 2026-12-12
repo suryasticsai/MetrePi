@@ -1,5 +1,5 @@
 import type { Negotiation, NegotiationEvent, NegotiationState, Offer, OfferActor } from './types';
-import { MAX_ROUNDS, OFFER_TTL_MS, QR_TTL_MS } from './constants';
+import { OFFER_TTL_MS, QR_TTL_MS } from './constants';
 
 let counter = 0;
 function offerId(): string {
@@ -23,16 +23,15 @@ export function currentActor(neg: Negotiation): OfferActor | undefined {
 
 export function canCounter(neg: Negotiation, actor: OfferActor): boolean {
   if (neg.state !== 'OFFERED' && neg.state !== 'COUNTERED') return false;
-  if (neg.offers.length >= MAX_ROUNDS) return false;
   if (neg.currentOffer?.actor === actor) return false;
   return true;
 }
 
-export function canAccept(neg: Negotiation, actor: OfferActor, now = Date.now()): boolean {
+export function canAccept(neg: Negotiation, actor: OfferActor, _now = Date.now()): boolean {
   if (neg.state !== 'OFFERED' && neg.state !== 'COUNTERED') return false;
   if (!neg.currentOffer) return false;
   if (neg.currentOffer.actor === actor) return false;
-  if (offerExpired(neg.currentOffer, now)) return false;
+  // Offers no longer expire — unlimited negotiation rounds.
   return true;
 }
 
@@ -45,7 +44,8 @@ export function qrExpired(neg: Negotiation, now: number): boolean {
 }
 
 export function roundsRemaining(neg: Negotiation): number {
-  return Math.max(0, MAX_ROUNDS - neg.offers.length);
+  void neg;
+  return Number.POSITIVE_INFINITY;
 }
 
 function pushOffer(neg: Negotiation, actor: OfferActor, perKmRate: number, now: number): Negotiation {
@@ -81,7 +81,6 @@ export function negotiationReducer(neg: Negotiation, event: NegotiationEvent, de
 
     case 'OFFER': {
       if (neg.state !== 'DRIVER_JOINED') return neg;
-      if (neg.offers.length >= MAX_ROUNDS) return neg;
       const now = event.now ?? Date.now();
       return { ...pushOffer(neg, event.actor, deps.clampRate(event.perKmRate), now), state: 'OFFERED' };
     }

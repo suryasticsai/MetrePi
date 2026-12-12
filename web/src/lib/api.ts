@@ -86,6 +86,7 @@ export interface PresenceEntry {
   vehicleNo?: string;
   vehicleType?: string;
   preferredRate?: number | string;
+  photoUrl?: string;
   updatedAt: number;
 }
 

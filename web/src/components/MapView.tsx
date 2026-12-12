@@ -14,6 +14,14 @@ export interface MapMarker extends LatLng {
   actionLabel?: string;
 }
 
+/** Leaflet throws (blanking the whole app) on NaN coordinates — never feed it any. */
+function finite<T extends { lat: number; lng: number }>(pts: T[]): T[] {
+  return pts.filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng) && p.lat !== 0 && p.lng !== 0);
+}
+function finiteRoute(route?: number[][]): number[][] {
+  return (route ?? []).filter((c) => Array.isArray(c) && Number.isFinite(c[0]) && Number.isFinite(c[1]));
+}
+
 function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
 }
@@ -63,11 +71,13 @@ export function MapView({
   const onMarkerActionRef = useRef(onMarkerAction);
   onMarkerActionRef.current = onMarkerAction;
 
+  const safeCenter = Number.isFinite(center.lat) && Number.isFinite(center.lng) ? center : { lat: 17.3299, lng: 78.467 };
+
   // init once
   useEffect(() => {
     if (!elRef.current || mapRef.current) return;
     const map = L.map(elRef.current, { zoomControl: true, attributionControl: true }).setView(
-      [center.lat, center.lng],
+      [safeCenter.lat, safeCenter.lng],
       zoom,
     );
     L.tileLayer(OSM_TILE_URL, { attribution: OSM_ATTRIBUTION, maxZoom: 19 }).addTo(map);
@@ -98,8 +108,11 @@ export function MapView({
 
   // re-center when center changes
   useEffect(() => {
-    mapRef.current?.setView([center.lat, center.lng], mapRef.current.getZoom());
-  }, [center.lat, center.lng]);
+    if (Number.isFinite(safeCenter.lat) && Number.isFinite(safeCenter.lng)) {
+      mapRef.current?.setView([safeCenter.lat, safeCenter.lng], mapRef.current.getZoom());
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [safeCenter.lat, safeCenter.lng]);
 
   // redraw layers
   useEffect(() => {
@@ -108,7 +121,10 @@ export function MapView({
     if (!map || !group) return;
     group.clearLayers();
 
-    for (const m of markers) {
+    const safeMarkers = finite(markers);
+    const safeRoute = finiteRoute(route);
+    const safeTrack = finite(track ?? []);
+    for (const m of safeMarkers) {
       const color = KIND_COLOR[m.kind ?? 'pickup'] ?? '#0969da';
       const icon = m.html
         ? L.divIcon({ className: 'presence-marker', html: m.html, iconSize: [30, 30], iconAnchor: [15, 15] })
@@ -125,20 +141,20 @@ export function MapView({
       L.marker([m.lat, m.lng], { icon }).bindPopup(popup).addTo(group);
     }
 
-    if (route && route.length > 1) {
-      const latlngs = route.map((c) => [c[1] ?? 0, c[0] ?? 0] as [number, number]);
+    if (safeRoute.length > 1) {
+      const latlngs = safeRoute.map((c) => [c[1] as number, c[0] as number] as [number, number]);
       L.polyline(latlngs, { color: '#0b6b3a', weight: 4, opacity: 0.85 }).addTo(group);
-    } else if (markers.length > 1) {
+    } else if (safeMarkers.length > 1) {
       // thin dashed connector when no routed geometry yet
-      const first = markers[0];
-      const second = markers[1];
+      const first = safeMarkers[0];
+      const second = safeMarkers[1];
       if (first && second) {
         L.polyline([[first.lat, first.lng], [second.lat, second.lng]], { color: '#0b6b3a', weight: 1.5, opacity: 0.6, dashArray: '4 6' }).addTo(group);
       }
     }
 
-    if (track && track.length > 1) {
-      L.polyline(track.map((p) => [p.lat, p.lng] as [number, number]), {
+    if (safeTrack.length > 1) {
+      L.polyline(safeTrack.map((p) => [p.lat, p.lng] as [number, number]), {
         color: '#8250df',
         weight: 3,
         opacity: 0.8,
@@ -148,11 +164,11 @@ export function MapView({
 
     // fit bounds to everything we have
     const pts: [number, number][] = [];
-    for (const m of markers) pts.push([m.lat, m.lng]);
-    if (route) for (const c of route) pts.push([c[1] ?? 0, c[0] ?? 0]);
-    if (track) for (const p of track) pts.push([p.lat, p.lng]);
+    for (const m of safeMarkers) pts.push([m.lat, m.lng]);
+    for (const c of safeRoute) pts.push([c[1] as number, c[0] as number]);
+    for (const p of safeTrack) pts.push([p.lat, p.lng]);
 
-    const driver = markers.find((m) => m.kind === 'driver');
+    const driver = safeMarkers.find((m) => m.kind === 'driver');
     if (followDriver && driver) {
       map.setView([driver.lat, driver.lng], Math.max(map.getZoom(), 15));
     } else if (pts.length > 1) {

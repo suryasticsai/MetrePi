@@ -8,6 +8,7 @@ import { DEFAULT_CENTER } from '../lib/constants';
 import { usePresence } from '../hooks/usePresence';
 import { toPresenceMarkers } from '../lib/presence';
 import { getUser } from '../lib/api';
+import { NearbyDrivers } from '../components/NearbyDrivers';
 import { RateEditor } from '../components/RateEditor';
 import { BusyButton, RefreshButton } from '../components/ui';
 import { storage } from '../lib/storage';
@@ -32,16 +33,22 @@ interface Props {
 export function HomeScreen({ name, history: historyProp, onNavigate, onRateSaved }: Props) {
   const [history, setHistory] = useState<Trip[]>(historyProp);
   const [clearing, setClearing] = useState(false);
+  const [expandedTrip, setExpandedTrip] = useState<string | null>(null);
   function removeTrip(id: string) {
     const next = history.filter((t) => t.id !== id);
     setHistory(next);
     storage.setHistory(next);
+  }
+  function requestDriver(d: { driverId?: string; name: string; vehicleNo?: string }) {
+    try { sessionStorage.setItem('mp.targetDriver', JSON.stringify({ driverId: d.driverId, name: d.name, vehicleNo: d.vehicleNo || '' })); } catch { /* ignore */ }
+    onNavigate('ride');
   }
   function clearHistory() {
     setClearing(true);
     setTimeout(() => { setHistory([]); storage.setHistory([]); setClearing(false); }, 450);
   }
   const { entries: presenceEntries } = usePresence();
+  const [mapFocus, setMapFocus] = useState<LatLng | null>(null);
   const [me, setMe] = useState<LatLng | null>(null);
   const [meErr, setMeErr] = useState<string | null>(null);
   const [locating, setLocating] = useState(false);
@@ -100,7 +107,7 @@ export function HomeScreen({ name, history: historyProp, onNavigate, onRateSaved
           <RefreshButton onRefresh={locate} refreshing={locating} label="Refresh my location" />
         </div>
         <MapView
-          center={me ?? DEFAULT_CENTER}
+          center={mapFocus ?? me ?? DEFAULT_CENTER}
           markers={[
             ...(me ? [{ ...me, kind: 'pickup' as const, label: 'You are here' }] : []),
             ...toPresenceMarkers(presenceEntries, { meId: getUser()?.id, driverActionLabel: 'Request this driver' }),
@@ -108,15 +115,20 @@ export function HomeScreen({ name, history: historyProp, onNavigate, onRateSaved
           height={260}
           onMarkerAction={(driverId) => {
             const d = presenceEntries.find((e) => e.driverId === driverId);
-            if (!d) return;
-            try { sessionStorage.setItem('mp.targetDriver', JSON.stringify({ driverId: d.driverId, name: d.name, vehicleNo: d.vehicleNo || '' })); } catch { /* ignore */ }
-            onNavigate('ride');
+            if (d) requestDriver(d);
           }}
         />
         <p className="hint">Blue pins = drivers live now — tap one to request them directly for your ride.</p>
         <p className="hint" style={{ marginTop: 8 }}>{meErr || (me ? 'Your live location is shown on the map.' : 'Allow location to centre the map on you.')}</p>
         <button type="button" className="btn primary" onClick={() => onNavigate('ride')}>Request a ride here</button>
       </section>
+
+      <NearbyDrivers
+        drivers={presenceEntries.filter((e) => e.role === 'driver' && e.userId !== getUser()?.id)}
+        from={me}
+        onPin={(d) => setMapFocus({ lat: d.lat, lng: d.lng })}
+        onRequest={requestDriver}
+      />
 
       <section className="card">
         <div className="trip-head">
@@ -134,7 +146,31 @@ export function HomeScreen({ name, history: historyProp, onNavigate, onRateSaved
                 <span>{t.pickup.label} → {t.drop.label}</span>
                 <span className="hint">{t.distanceKm.toFixed(1)} km · ₹{money(t.agreedRate ?? t.suggestedRate)}/km</span>
                 {t.finalFare && <strong>₹{money(t.finalFare.total)}</strong>}
-                <button type="button" className="btn ghost small" onClick={() => removeTrip(t.id)} aria-label="Remove trip from history"><XIcon size={13} /> Remove</button>
+                <span className="row small">
+                  <button type="button" className="btn ghost small" onClick={() => setExpandedTrip((id) => (id === t.id ? null : t.id))} aria-expanded={expandedTrip === t.id}>{expandedTrip === t.id ? 'Hide details' : 'View details'}</button>
+                  <button type="button" className="btn ghost small" onClick={() => removeTrip(t.id)} aria-label="Remove trip from history"><XIcon size={13} /> Remove</button>
+                </span>
+                {expandedTrip === t.id && (
+                  <div className="ride-detail">
+                    <div className="fare-rows">
+                      <div><span>Status</span><b>{t.negotiation.state}</b></div>
+                      <div><span>Route</span><b>{t.distanceKm.toFixed(2)} km{t.routeDurationSec ? ` · ~${Math.round(t.routeDurationSec / 60)} min` : ''}</b></div>
+                      <div><span>Agreed rate</span><b>₹{money(t.agreedRate ?? t.suggestedRate)}/km</b></div>
+                      {t.driver && <div><span>Driver</span><b>{t.driver.name}{t.driver.vehicleNo ? ` · ${t.driver.vehicleNo}` : ''}{t.driver.vehicleModel ? ` · ${t.driver.vehicleModel}` : ''}</b></div>}
+                      {t.driver?.licenceNo && <div><span>Licence</span><b>{t.driver.licenceNo}</b></div>}
+                      {t.driverRating ? <div><span>Your rating</span><b>{'★'.repeat(t.driverRating)}{'☆'.repeat(5 - t.driverRating)}</b></div> : null}
+                      <div><span>Booked</span><b>{new Date(t.createdAt).toLocaleString()}</b></div>
+                      {t.startedAt ? <div><span>Started</span><b>{new Date(t.startedAt).toLocaleTimeString()}</b></div> : null}
+                      {t.endedAt ? <div><span>Ended</span><b>{new Date(t.endedAt).toLocaleTimeString()}</b></div> : null}
+                    </div>
+                    {t.finalFare && (
+                      <p className="hint" style={{ margin: 0 }}>
+                        Fare: base ₹{money(t.finalFare.baseFare)} + {t.finalFare.distanceKm.toFixed(2)} km × ₹{money(t.finalFare.agreedRate)}
+                        {t.finalFare.nightSurcharge ? ` + night ₹${money(t.finalFare.nightSurcharge)}` : ''} = <strong>₹{money(t.finalFare.total)}</strong>
+                      </p>
+                    )}
+                  </div>
+                )}
               </li>
             ))}
           </ul>

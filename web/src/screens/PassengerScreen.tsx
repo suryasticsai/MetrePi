@@ -51,7 +51,9 @@ export function PassengerScreen() {
   const tripRef = useRef<Trip | null>(null);
   tripRef.current = trip;
   const [notice, setNotice] = useState<string | null>(null);
-  const [chat, setChat] = useState<ChatMessage[]>([]);
+  const [vehiclePref, setVehiclePref] = useState<'any' | 'Auto' | 'Shared' | 'Cab'>('any');
+  const [pickupNote, setPickupNote] = useState('');
+  const [chat, setChat] = useState<ChatMessage[]>(() => (trip ? storage.getChat(trip.id) : []));
   const [startOtp, setStartOtp] = useState<string | null>(null);
   const startOtpRef = useRef<string | null>(null);
   startOtpRef.current = startOtp;
@@ -96,6 +98,11 @@ export function PassengerScreen() {
     if (['CANCELLED', 'EXPIRED'].includes(trip.negotiation.state)) storage.setTrip(null);
     else storage.setTrip(trip);
   }, [trip]);
+
+  // Chat survives closing/reopening the browser mid-ride.
+  useEffect(() => {
+    if (trip) storage.setChat(trip.id, chat);
+  }, [trip?.id, chat]);
 
   // Cancelled/expired rides go straight back to the book-a-ride form.
   useEffect(() => {
@@ -321,7 +328,7 @@ export function PassengerScreen() {
         from: pickup.label, to: drop.label,
         fromLat: pickup.lat, fromLng: pickup.lng, toLat: drop.lat, toLng: drop.lng,
         km: route.distanceKm, etaMin: Math.max(1, Math.round((route.durationSec || 0) / 60)),
-        rate: perKmOffer, fare: +(route.distanceKm * perKmOffer).toFixed(2), mode: 'passenger',
+        rate: perKmOffer, fare: +(route.distanceKm * perKmOffer).toFixed(2), mode: `passenger:${vehiclePref}`,
       });
       setCreateProgress(100);
       if (r.id) {
@@ -330,6 +337,11 @@ export function PassengerScreen() {
         // Opening offer on the backend so drivers (even without PeerJS) can
         // see your price and accept/counter immediately — no negotiation deadlock.
         void api.sendOffer(r.id, perKmOffer, 'counter', r.qrToken).catch(() => {});
+        if (pickupNote.trim()) {
+          const noteMsg = makeMessage('passenger', passengerName, `Pickup note: ${pickupNote.trim()}`);
+          setChat((list) => appendMessage(list, noteMsg));
+          void api.sendMessage({ rideId: r.id, text: noteMsg.text, by: 'passenger', name: noteMsg.name, id: noteMsg.id }).catch(() => {});
+        }
         if (targetDriverId) {
           void api.pingDriver({ driverId: targetDriverId, rideId: r.id, from: pickup.label, to: drop.label, km: route.distanceKm, rate: perKmOffer }).catch(() => {});
         }
@@ -415,6 +427,7 @@ export function PassengerScreen() {
 
   function resetRide() {
     storage.setTrip(null);
+    if (tripRef.current) storage.clearChat(tripRef.current.id);
     setTrip(null);
     setChat([]);
     setStartOtp(null);
@@ -452,7 +465,7 @@ export function PassengerScreen() {
             <h2>Ride request</h2>
             <span className="row small" style={{ alignItems: 'center' }}>
               <RefreshButton onRefresh={() => setSyncTick((n) => n + 1)} refreshing={syncing} label="Refresh ride status" />
-              <span className={`conn ${(peer.ready || trip.backendId) ? 'ok' : ''}`}><i />{trip.backendId ? 'Backend synced' : peer.ready ? 'Realtime on' : 'Connecting…'}</span>
+              <span className={`conn ${(peer.ready || trip.backendId) ? 'ok' : ''}`}><i />{trip.backendId ? 'Backend synced' : peer.ready ? 'Realtime on' : 'Local mode'}</span>
             </span>
           </div>
           <div className="route-line"><span className="dot start" /><span>{trip.pickup.label}</span></div>
@@ -469,7 +482,7 @@ export function PassengerScreen() {
               <div><b>{trip.driver.name}</b><div className="hint">{trip.driver.vehicleNo || 'Vehicle'} {trip.driver.rating ? `· ${trip.driver.rating} rating` : ''}</div></div>
             </div>
           )}
-          {peer.error && <p className="hint error">Realtime: {peer.error}. You can still share the link and negotiate manually.</p>}
+          {!peer.ready && !trip.backendId && <p className="hint">Local mode — share the link below; negotiation works over the shared link.</p>}
         </div>
 
         {!agreed && state !== 'CANCELLED' && state !== 'EXPIRED' && (
@@ -528,6 +541,17 @@ export function PassengerScreen() {
           <div className="card">
             <h3>Fare agreed · ₹{money(trip.agreedRate ?? 0)}/km</h3>
             {trip.driver && <p className="hint">Driver: {trip.driver.name} · {trip.driver.vehicleNo}</p>}
+            <MapView
+              center={trip.pickup}
+              markers={[
+                { ...trip.pickup, kind: 'pickup' as const, label: `Pickup: ${trip.pickup.label}` },
+                { ...trip.drop, kind: 'drop' as const, label: `Drop: ${trip.drop.label}` },
+                ...toPresenceMarkers(presenceEntries, { meId: getUser()?.id, center: trip.pickup, radiusKm: 15 }),
+              ]}
+              route={trip.routeGeometry}
+              height={220}
+            />
+            <p className="hint">You can see each other live: blue pin = your driver heading to pickup.</p>
             <FareBreakdownView fare={est} />
             <div className="otp-card">
               <p className="hint">Share this OTP with the driver. The ride starts when they enter it.</p>
@@ -629,8 +653,24 @@ export function PassengerScreen() {
         </div>
         {notice && <p className="hint" role="status">{notice}</p>}
 
-        <label className="field-label">Emergency contact (for SOS + trip share)</label>
-        <input type="tel" value={emergencyContact} placeholder="e.g. +91…" onChange={(e) => setEmergencyContact(e.target.value)} />
+        <label className="field-label">Vehicle preference</label>
+        <div className="saved-chips" role="group" aria-label="Vehicle preference">
+          {(['any', 'Auto', 'Shared', 'Cab'] as const).map((v) => (
+            <button key={v} type="button" className={`saved-chip ${vehiclePref === v ? 'on' : ''}`} style={vehiclePref === v ? { background: 'var(--primary)', color: '#fff' } : undefined} onClick={() => setVehiclePref(v)}>
+              {v === 'any' ? 'Any vehicle' : v}
+            </button>
+          ))}
+        </div>
+
+        <label className="field-label">Note for driver (optional)</label>
+        <input value={pickupNote} maxLength={120} placeholder="e.g. Waiting at main gate, blue shirt…" onChange={(e) => setPickupNote(e.target.value)} />
+
+        <details className="safety-fold">
+          <summary>Safety options — emergency contact for SOS</summary>
+          <label className="field-label">Emergency contact (for SOS + trip share)</label>
+          <input type="tel" value={emergencyContact} placeholder="e.g. +91…" onChange={(e) => setEmergencyContact(e.target.value)} />
+          <p className="hint">Used only by the SOS button during a live trip.</p>
+        </details>
 
         <BusyButton className="primary" busy={routing} busyLabel="Calculating route…" disabled={!pickup || !drop} progress={routing ? 65 : undefined} onClick={calculateRoute}>
           Calculate route

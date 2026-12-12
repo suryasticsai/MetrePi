@@ -11,6 +11,7 @@ import { BellIcon, LogoutIcon, SettingsIcon, ShieldIcon, SunIcon, MoonIcon, User
 import { AuthCard } from './components/AuthCard';
 import { ProfileCard } from './components/ProfileCard';
 import { NotificationsPanel } from './components/NotificationsPanel';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { api, getToken, getUser, isConfigured, logout as apiLogout, type AccountUser, type DriverRecord } from './lib/api';
 import { backendNotificationToLocal } from './lib/backendSync';
 import { NOTIFICATION_EVENT, loadNotifications, mergeNotifications, persistNotifications, unreadCount } from './lib/notifications';
@@ -24,8 +25,21 @@ function initials(n?: string) {
   return t ? t.split(/\s+/).map((x) => x[0]).slice(0, 2).join('').toUpperCase() : 'MP';
 }
 
+const TABS: Tab[] = ['home', 'ride', 'scan', 'requests', 'account', 'settings', 'admin'];
+
+function initialTab(): Tab {
+  try {
+    const saved = localStorage.getItem('mp2.tab') as Tab | null;
+    return saved && TABS.includes(saved) ? saved : 'home';
+  } catch { return 'home'; }
+}
+
 export function App() {
-  const [tab, setTab] = useState<Tab>('home');
+  const [tab, setTabState] = useState<Tab>(initialTab);
+  const setTab = (t: Tab) => {
+    setTabState(t);
+    try { localStorage.setItem('mp2.tab', t); } catch { /* ignore */ }
+  };
   const [user, setUser] = useState<AccountUser | null>(getUser());
   const [history, setHistory] = useState<Trip[]>([]);
   const [invite, setInvite] = useState<TripInvite | null>(null);
@@ -108,6 +122,8 @@ export function App() {
   function signOut() {
     apiLogout();
     storage.setTrip(null); // opening the app logged-out shows a fresh book-a-ride form
+    storage.setDriverTrip(null);
+    storage.setDriverInvite(null);
     setUser(null);
     setMenuOpen(false);
     setTab('home');
@@ -162,6 +178,7 @@ export function App() {
 
       <div className="app has-bottom-nav">
         <main className="content" id="view" tabIndex={-1}>
+        <ErrorBoundary>
           {tab === 'home' && <HomeScreen name={user?.name} history={history} onNavigate={setTab} onRateSaved={async (rate) => {
             if (!userRef.current || !getToken()) return 'Saved on this device. Sign in to sync.';
             const u = await api.registerUser({ name: userRef.current.name, upiId: userRef.current.upiId || '', preferredRate: rate });
@@ -180,6 +197,7 @@ export function App() {
               <AuthCard onAuth={(u) => setUser(u)} />
             )
           )}
+        </ErrorBoundary>
         </main>
         <footer className="app-footer">MetrePi · agree a per-km fare · zero commission · pay the driver directly</footer>
       </div>

@@ -1,6 +1,6 @@
 /* MetrePi service worker — app-shell caching, network-first for everything else.
  * No offline data sync; realtime (PeerJS) and routing (OSRM) need network. */
-const CACHE = 'metrepi-shell-v1';
+const CACHE = 'metrepi-shell-v2';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './favicon.svg'];
 
 self.addEventListener('install', (event) => {

@@ -62,26 +62,27 @@ describe('offers + 60s timeout', () => {
     expect(canAccept(toOffered(), 'passenger', 1000)).toBe(false);
     expect(canAccept(toOffered(), 'driver', 1000)).toBe(true);
   });
-  it('cannot accept expired offer', () => {
+  it('offers never expire — can still accept long after the old TTL', () => {
     const n = toOffered(1000);
-    expect(canAccept(n, 'driver', 1000 + OFFER_TTL_MS + 1)).toBe(false);
+    expect(canAccept(n, 'driver', 1000 + OFFER_TTL_MS + 9999999)).toBe(true);
   });
 });
 
-describe('max 3 rounds', () => {
-  it('roundsRemaining counts down', () => {
-    expect(roundsRemaining(toOffered())).toBe(MAX_ROUNDS - 1);
+describe('unlimited rounds', () => {
+  it('roundsRemaining is infinite', () => {
+    expect(roundsRemaining(toOffered())).toBe(Number.POSITIVE_INFINITY);
+    expect(Number.isFinite(MAX_ROUNDS)).toBe(false);
   });
-  it('no counter once 3 offers made', () => {
+  it('countering never runs out, however many offers were made', () => {
     let n = toOffered(1000); // offer 1
-    n = applyNegotiationEvent(n, { type: 'COUNTER', actor: 'driver', perKmRate: 17, now: 1100 }, clamp); // offer 2
-    n = applyNegotiationEvent(n, { type: 'COUNTER', actor: 'passenger', perKmRate: 16, now: 1200 }, clamp); // offer 3
-    expect(n.offers.length).toBe(MAX_ROUNDS);
-    expect(canCounter(n, 'driver')).toBe(false);
-    // but can still accept what's on the table
-    expect(canAccept(n, 'driver', 1300)).toBe(true);
-    const countered = applyNegotiationEvent(n, { type: 'COUNTER', actor: 'driver', perKmRate: 18, now: 1300 }, clamp);
-    expect(countered.offers.length).toBe(MAX_ROUNDS); // no-op
+    for (let i = 0; i < 12; i++) {
+      const actor = i % 2 === 0 ? 'driver' : 'passenger';
+      n = applyNegotiationEvent(n, { type: 'COUNTER', actor, perKmRate: 14 + i * 0.5, now: 1100 + i * 100 }, clamp);
+    }
+    expect(n.offers.length).toBe(13);
+    const turn = n.currentOffer?.actor === 'driver' ? 'passenger' : 'driver';
+    expect(canCounter(n, turn)).toBe(true);
+    expect(canAccept(n, turn, 999999)).toBe(true);
   });
 });
 

@@ -552,6 +552,26 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .presence-pin.me { background: #f5a524; color: #5b3a00; }
 @media (prefers-reduced-motion: reduce) { .radar-rings span { animation: none; opacity: .4; } }
 
+/* ---------- Full-width primary actions inside cards (no more half buttons) ---------- */
+.screen .card > .btn,
+.screen .card > .busy-btn { width: 100%; }
+.row > .btn, .row > .busy-btn { width: auto; }
+
+/* ---------- Safety fold (setup page) ---------- */
+.safety-fold { border: 1px dashed var(--border); border-radius: 12px; padding: 10px 12px; margin: 8px 0 4px; }
+.safety-fold summary { cursor: pointer; font-weight: 700; font-size: 13px; color: var(--primary); }
+
+/* ---------- Ride detail expansion (Requests / history) ---------- */
+.ride-detail { border-top: 1px dashed var(--border); margin-top: 8px; padding-top: 8px; display: grid; gap: 4px; }
+.ride-detail .doc-grid { margin-top: 4px; }
+.detail-toggle { text-align: left; }
+
+/* ---------- Nearby drivers cards ---------- */
+.nearby-card { display: flex; gap: 10px; align-items: center; border: 1px solid var(--border); border-radius: 14px; padding: 10px; background: var(--bg); }
+.nearby-av { width: 46px; height: 46px; border-radius: 50%; object-fit: cover; display: grid; place-items: center; font-weight: 900; color: #fff; background: var(--accent); flex-shrink: 0; }
+.nearby-main { flex: 1; min-width: 0; }
+.nearby-actions { display: grid; gap: 6px; flex-shrink: 0; }
+
 /* ---------- Ride summary addresses: one tidy line ---------- */
 .route-line { min-width: 0; }
 .route-line > span:last-child {

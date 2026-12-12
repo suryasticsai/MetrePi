@@ -1,4 +1,5 @@
-import type { DriverProfile, FareConfig, Trip } from './types';
+import type { DriverProfile, FareConfig, Trip, TripInvite } from './types';
+import type { ChatMessage } from './chat';
 
 export const storage = {
   getTrip: (): Trip | null => {
@@ -61,6 +62,41 @@ export const storage = {
   },
   setHistory: (h: Trip[]): void => {
     localStorage.setItem('metrepi.history', JSON.stringify(h));
+  },
+  // Driver-side ride persistence (reopen browser → same negotiation/trip screen)
+  getDriverTrip: (): Trip | null => {
+    try {
+      const raw = localStorage.getItem('metrepi.driverTrip');
+      return raw ? (JSON.parse(raw) as Trip) : null;
+    } catch { return null; }
+  },
+  setDriverTrip: (t: Trip | null): void => {
+    if (t) localStorage.setItem('metrepi.driverTrip', JSON.stringify(t));
+    else localStorage.removeItem('metrepi.driverTrip');
+  },
+  getDriverInvite: (): TripInvite | null => {
+    try {
+      const raw = localStorage.getItem('metrepi.driverInvite');
+      return raw ? (JSON.parse(raw) as TripInvite) : null;
+    } catch { return null; }
+  },
+  setDriverInvite: (inv: TripInvite | null): void => {
+    if (inv) localStorage.setItem('metrepi.driverInvite', JSON.stringify(inv));
+    else localStorage.removeItem('metrepi.driverInvite');
+  },
+  // Chat threads survive a browser close/reopen (per trip id).
+  getChat: (tripId: string): ChatMessage[] => {
+    try {
+      const raw = localStorage.getItem(`metrepi.chat.${tripId}`);
+      const parsed = raw ? (JSON.parse(raw) as ChatMessage[]) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch { return []; }
+  },
+  setChat: (tripId: string, msgs: ChatMessage[]): void => {
+    try { localStorage.setItem(`metrepi.chat.${tripId}`, JSON.stringify(msgs.slice(-100))); } catch { /* quota */ }
+  },
+  clearChat: (tripId: string): void => {
+    try { localStorage.removeItem(`metrepi.chat.${tripId}`); } catch { /* ignore */ }
   },
   getSavedPlaces: (): Array<{ id: string; label: string; lat: number; lng: number }> => {
     try {

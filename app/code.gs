@@ -548,7 +548,7 @@ function listPresence(params) {
     return {
       userId: p.userId, driverId: drv ? drv.id : '', name: p.name || 'User', role: p.role || 'passenger',
       lat: Number(p.lat), lng: Number(p.lng), vehicleNo: p.vehicleNo || '', vehicleType: p.vehicleType || '',
-      preferredRate: p.preferredRate || '', updatedAt: Number(p.updatedAt || 0)
+      preferredRate: p.preferredRate || '', photoUrl: drv ? (drv.photoUrl || '') : '', updatedAt: Number(p.updatedAt || 0)
     };
   });
 }

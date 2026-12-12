@@ -1,7 +1,7 @@
 import type { FareConfig, NegotiationEvent, Place, Trip } from './types';
 import { clampRate } from './fare';
 import { randomId } from './ids';
-import { MAX_ROUNDS, OFFER_TTL_MS, QR_TTL_MS } from './constants';
+import { OFFER_TTL_MS, QR_TTL_MS } from './constants';
 import { canAccept, canCounter } from './negotiation';
 
 export function applyEvent(cur: Trip, e: NegotiationEvent, config: FareConfig): Trip {
@@ -31,7 +31,6 @@ export function applyEvent(cur: Trip, e: NegotiationEvent, config: FareConfig): 
 
     case 'OFFER': {
       if (neg.state !== 'DRIVER_JOINED') return cur;
-      if (neg.offers.length >= MAX_ROUNDS) return cur;
       const offer = {
         id: `off_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
         actor: e.actor,

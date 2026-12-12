@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { canAccept, canCounter, roundsRemaining } from '../lib/negotiation';
+import { canAccept, canCounter } from '../lib/negotiation';
 import { money } from '../lib/fare';
 import { ClockIcon } from './Icons';
 import { BusyButton } from './ui';
@@ -18,23 +18,10 @@ interface Props {
   suggestedRate?: number;
 }
 
-/** README: 60s per offer. Re-render countdown. */
-function useCountdown(expiresAt?: number): number {
-  const [, force] = useState(0);
-  useEffect(() => {
-    if (!expiresAt) return;
-    const t = setInterval(() => force((n) => n + 1), 500);
-    return () => clearInterval(t);
-  }, [expiresAt]);
-  if (!expiresAt) return 0;
-  return Math.max(0, Math.round((expiresAt - Date.now()) / 1000));
-}
-
 export function NegotiationPanel({ negotiation, actor, onEvent, rateFloor, rateCeiling, disabled, suggestedRate }: Props) {
   const { state, currentOffer, offers } = negotiation;
   const [counterRate, setCounterRate] = useState<string>('');
   const [busyAction, setBusyAction] = useState<'accept' | 'counter' | 'cancel' | ''>('');
-  const secondsLeft = useCountdown(currentOffer?.expiresAt);
 
   // Clear the busy fill as soon as the negotiation state moves on.
   useEffect(() => { setBusyAction(''); }, [state, currentOffer?.id]);
@@ -52,15 +39,6 @@ export function NegotiationPanel({ negotiation, actor, onEvent, rateFloor, rateC
     }
   }, [currentOffer, actor]);
 
-  // Auto-expire a stale offer when the countdown hits zero.
-  useEffect(() => {
-    if (!currentOffer) return;
-    if ((state === 'OFFERED' || state === 'COUNTERED') && Date.now() >= currentOffer.expiresAt) {
-      onEvent({ type: 'EXPIRE_OFFER' });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [secondsLeft, currentOffer, state]);
-
   const acceptOk = canAccept(negotiation, actor);
   const counterOk = canCounter(negotiation, actor);
   const isMyTurnToRespond = currentOffer?.actor !== actor;
@@ -71,7 +49,7 @@ export function NegotiationPanel({ negotiation, actor, onEvent, rateFloor, rateC
     <div className="card negotiation">
       <div className="neg-head">
         <span className={`badge state-${state.toLowerCase()}`}>{state}</span>
-        <span className="hint">Rounds left: {roundsRemaining(negotiation)} / {3} · offers: {offers.length}</span>
+        <span className="hint">Offers: {offers.length} · unlimited rounds</span>
       </div>
 
       {currentOffer && (
@@ -81,7 +59,7 @@ export function NegotiationPanel({ negotiation, actor, onEvent, rateFloor, rateC
             <strong>₹{money(currentOffer.perKmRate)}/km</strong>
           </p>
           {(state === 'OFFERED' || state === 'COUNTERED') && (
-            <p className="hint" aria-live="polite"><ClockIcon size={13} /> {secondsLeft}s to respond</p>
+            <p className="hint" aria-live="polite"><ClockIcon size={13} /> No expiry — offers stay open until agreed.</p>
           )}
         </div>
       )}

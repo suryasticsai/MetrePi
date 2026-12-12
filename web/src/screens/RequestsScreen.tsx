@@ -6,6 +6,8 @@ import { money } from '../lib/fare';
 import { formatTime } from '../lib/chat';
 import { DEFAULT_FARE_CONFIG } from '../lib/constants';
 import { BusyButton, RefreshButton } from '../components/ui';
+import { FareBreakdownView } from '../components/FareBreakdown';
+import { calculateFare } from '../lib/fare';
 import { pushNotification } from '../lib/notifications';
 import { MapIcon, UserIcon } from '../components/Icons';
 import type { TripInvite } from '../lib/types';
@@ -56,6 +58,21 @@ export function RequestsScreen({ onJoin, onNavigate }: Props) {
   function joinOpen(r: BackendRideRecord) {
     const trip = backendRideToTrip(r, [], null, DEFAULT_FARE_CONFIG);
     onJoin(buildInvite(trip));
+  }
+
+  const [expandedId, setExpandedId] = useState('');
+  const [detail, setDetail] = useState<{ ride: BackendRideRecord; offers: Array<Record<string, unknown>>; driver?: import('../lib/api').DriverRecord } | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  async function toggleDetail(r: BackendRideRecord) {
+    if (expandedId === r.id) { setExpandedId(''); setDetail(null); return; }
+    setExpandedId(r.id);
+    setDetail(null);
+    setDetailLoading(true);
+    try {
+      const d = await api.getRide(r.id, r.qrToken);
+      setDetail({ ride: d.ride, offers: (d.offers || []) as Array<Record<string, unknown>>, driver: d.driver });
+    } catch { setDetail(null); }
+    finally { setDetailLoading(false); }
   }
 
   const [confirmDeleteId, setConfirmDeleteId] = useState('');
@@ -113,6 +130,7 @@ export function RequestsScreen({ onJoin, onNavigate }: Props) {
                     <span className="hint">{statusLabel(r.status)} · {Number(r.km || 0).toFixed(1)} km · ₹{money(Number(r.agreedRate || r.rate || 0))}/km{r.driverName ? ` · ${r.driverName}` : ''} · {r.createdAt ? formatTime(Number(r.createdAt)) : ''}</span>
                     {r.finalFare ? <strong>₹{money(Number(r.finalFare))}</strong> : null}
                     <div className="row small" style={{ marginTop: 4 }}>
+                      <button type="button" className="btn ghost small" onClick={() => void toggleDetail(r)} aria-expanded={expandedId === r.id}>{expandedId === r.id ? 'Hide details' : 'View details'}</button>
                       {confirmDeleteId === r.id ? (
                         <>
                           <BusyButton className="danger small" busy={deletingId === r.id} busyLabel="Deleting…" onClick={() => void deleteRide(r)}>Confirm delete</BusyButton>
@@ -122,6 +140,44 @@ export function RequestsScreen({ onJoin, onNavigate }: Props) {
                         <button type="button" className="btn ghost small" onClick={() => setConfirmDeleteId(r.id)}>Delete ride</button>
                       )}
                     </div>
+                    {expandedId === r.id && (
+                      <div className="ride-detail">
+                        {detailLoading && !detail ? <div className="skeleton"><div className="sk-line" /><div className="sk-line short" /></div> : detail ? (
+                          <>
+                            <div className="fare-rows">
+                              <div><span>Status</span><b>{statusLabel(detail.ride.status)}</b></div>
+                              <div><span>Passenger</span><b>{String(detail.ride.passengerName || 'Passenger')}</b></div>
+                              <div><span>Distance</span><b>{Number(detail.ride.km || 0).toFixed(2)} km{detail.ride.etaMin ? ` · ~${detail.ride.etaMin} min` : ''}</b></div>
+                              <div><span>Rate</span><b>₹{money(Number(detail.ride.agreedRate || detail.ride.rate || 0))}/km</b></div>
+                              {detail.driver && <div><span>Driver</span><b>{detail.driver.name} · {detail.driver.vehicleNo}{detail.driver.vehicleModel ? ` · ${detail.driver.vehicleModel}` : ''}</b></div>}
+                              {detail.driver?.licenseNo && <div><span>Licence</span><b>{detail.driver.licenseNo}</b></div>}
+                              {detail.driver?.route && <div><span>Driver route</span><b>{detail.driver.route}</b></div>}
+                              <div><span>Booked</span><b>{detail.ride.createdAt ? new Date(Number(detail.ride.createdAt)).toLocaleString() : '—'}</b></div>
+                              {detail.ride.startAt ? <div><span>Started</span><b>{new Date(Number(detail.ride.startAt)).toLocaleTimeString()}</b></div> : null}
+                              {detail.ride.endAt ? <div><span>Ended</span><b>{new Date(Number(detail.ride.endAt)).toLocaleTimeString()}</b></div> : null}
+                            </div>
+                            {detail.driver && (
+                              <div className="doc-grid">
+                                {[['Photo', detail.driver.photoUrl], ['Licence', detail.driver.licenseUrl], ['ID', detail.driver.idUrl], ['Vehicle', detail.driver.vehicleUrl]].map(([label, url]) => url ? (
+                                  <a key={label} className="doc-link" href={String(url)} target="_blank" rel="noreferrer">
+                                    <img src={`https://drive.google.com/thumbnail?id=${(String(url).match(/[-\w]{25,}/) || [''])[0]}&sz=w400`} alt={label} loading="lazy" />
+                                    <span>{label}</span>
+                                  </a>
+                                ) : null)}
+                              </div>
+                            )}
+                            {Number(detail.ride.km || 0) > 0 && (
+                              <FareBreakdownView fare={calculateFare(Number(detail.ride.actualKm || detail.ride.km || 0), Number(detail.ride.agreedRate || detail.ride.rate || 12), DEFAULT_FARE_CONFIG)} />
+                            )}
+                            {detail.offers.length > 0 && (
+                              <p className="hint" style={{ margin: 0 }}>
+                                Negotiation: {detail.offers.map((o) => `${String(o.role || o.actor || '—')} ₹${money(Number(o.rate || 0))}${o.status ? ` (${String(o.status)})` : ''}`).join(' → ')}
+                              </p>
+                            )}
+                          </>
+                        ) : <p className="hint">Could not load details. Refresh and try again.</p>}
+                      </div>
+                    )}
                   </li>
                 ))}
               </ul>

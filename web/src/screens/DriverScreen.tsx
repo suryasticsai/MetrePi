@@ -37,14 +37,22 @@ export function DriverScreen() {
   );
   const [scanning, setScanning] = useState(false);
   const [paste, setPaste] = useState('');
-  const [invite, setInvite] = useState<TripInvite | null>(null);
+  // Restore a live ride after browser close/reopen (same freshness rules as passenger).
+  const restored = (() => {
+    const inv = storage.getDriverInvite();
+    const tr = storage.getDriverTrip();
+    const live = (t: Trip | null) => !!t && !['COMPLETED', 'CANCELLED', 'EXPIRED'].includes(t.negotiation.state)
+      && Date.now() - t.createdAt < 2 * 60 * 60 * 1000 && (t.expiresAt > Date.now() || t.negotiation.state === 'IN_PROGRESS');
+    return inv && tr && live(tr) ? { invite: inv, trip: tr } : null;
+  })();
+  const [invite, setInvite] = useState<TripInvite | null>(restored?.invite ?? null);
   const [scanError, setScanError] = useState<string | null>(null);
-  const [trip, setTrip] = useState<Trip | null>(null);
+  const [trip, setTrip] = useState<Trip | null>(restored?.trip ?? null);
   const tripRef = useRef<Trip | null>(null);
   tripRef.current = trip;
   const [config] = useState(() => storage.getFareConfig(DEFAULT_FARE_CONFIG));
   const [notice, setNotice] = useState<string | null>(null);
-  const [chat, setChat] = useState<ChatMessage[]>([]);
+  const [chat, setChat] = useState<ChatMessage[]>(() => (restored?.trip ? storage.getChat(restored.trip.id) : []));
   const [otpInput, setOtpInput] = useState('');
   const [otpError, setOtpError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
@@ -63,6 +71,19 @@ export function DriverScreen() {
   useEffect(() => {
     storage.setDriver(profile);
   }, [profile]);
+
+  // Persist the live ride so reopening the browser returns to the same screen.
+  useEffect(() => {
+    if (trip && ['CANCELLED', 'EXPIRED'].includes(trip.negotiation.state)) {
+      storage.setDriverTrip(null); storage.setDriverInvite(null);
+    } else {
+      storage.setDriverTrip(trip);
+      storage.setDriverInvite(invite);
+    }
+  }, [trip, invite]);
+  useEffect(() => {
+    if (trip) storage.setChat(trip.id, chat);
+  }, [trip?.id, chat]);
 
   // Prefill from the signed-in driver account (KYC record) when available.
   useEffect(() => {
@@ -427,13 +448,13 @@ export function DriverScreen() {
             <h2>Ride from passenger</h2>
             <span className="row small" style={{ alignItems: 'center' }}>
               <RefreshButton onRefresh={() => setSyncTick((n) => n + 1)} refreshing={syncing} label="Refresh ride status" />
-              <span className={`chip chip-live${(peer.ready || trip.backendId) ? ' ok' : ''}`}><i></i> {trip.backendId ? 'Backend synced' : peer.ready ? 'Live' : 'Connecting…'}</span>
+              <span className={`chip chip-live${(peer.ready || trip.backendId) ? ' ok' : ''}`}><i></i> {trip.backendId ? 'Backend synced' : peer.ready ? 'Live' : 'Local mode'}</span>
             </span>
           </div>
           <p className="hint">{trip.pickup.label} → {trip.drop.label}</p>
           <p className="hint">{trip.distanceKm.toFixed(2)} km · suggested ₹{money(trip.suggestedRate)}/km</p>
           <MapView center={trip.pickup} markers={driverMarkers} route={trip.routeGeometry} height={220} />
-          {peer.error && <p className="hint error">Realtime: {peer.error}. Counter-offers may not reach the passenger live.</p>}
+          {!peer.ready && !trip.backendId && <p className="hint">Local mode — offers still travel over the shared link.</p>}
         </div>
 
         {!agreed && state !== 'CANCELLED' && state !== 'EXPIRED' && (
@@ -461,7 +482,18 @@ export function DriverScreen() {
         {state === 'AGREED' && (
           <div className="card">
             <h3>Agreed ₹{money(trip.agreedRate ?? 0)}/km</h3>
-            <p className="hint">Ask the passenger for the 4-digit start OTP.</p>
+            <MapView
+              center={trip.pickup}
+              markers={[
+                { ...trip.pickup, kind: 'pickup' as const, label: `Pickup: ${trip.pickup.label}` },
+                { ...trip.drop, kind: 'drop' as const, label: `Drop: ${trip.drop.label}` },
+                ...toPresenceMarkers(presenceEntries, { meId: getUser()?.id, center: trip.pickup, radiusKm: 15 }),
+              ]}
+              route={trip.routeGeometry}
+              height={220}
+            />
+            <p className="hint">Green pin = your passenger at pickup. Head there, then enter the OTP to start.</p>
+            <p className="hint">Ask the passenger for the 6-digit start OTP.</p>
             <label className="field-label">Passenger OTP</label>
             <input value={otpInput} onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" maxLength={6} placeholder="OTP shown on passenger screen" />
             {otpError && <p className="hint error">{otpError}</p>}
