@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { base64urlEncode } from './ids';
-import { makeCompactLink, pack, parseScannedQr, unpack } from './sharelink';
+import { buildCompactInviteLink, makeCompactLink, pack, parseScannedQr, unpack } from './sharelink';
+import type { Trip } from './types';
 
 function compactUrl(route: 'invite' | 'driver', payload: Record<string, unknown>): string {
   return `https://example.github.io/MetrePi/metrepi/#/${route}?d=` + base64urlEncode(JSON.stringify(pack(payload)));
@@ -59,6 +60,38 @@ describe('compact share links', () => {
     const parsed = parseScannedQr(link);
     expect(parsed.kind).toBe('driver');
     if (parsed.kind === 'driver') expect(parsed.driver.id).toBe('drv_2');
+  });
+
+  it('keeps the passenger QR tiny even with a huge route polyline and long labels', () => {
+    const trip: Trip = {
+      id: 'ride_big1', backendId: 'ride_big1', qrToken: 'tok123456789', createdAt: 1000, expiresAt: Date.now() + 300000,
+      pickup: { lat: 16.5062, lng: 80.6485, label: 'A very long pickup address '.repeat(6) },
+      drop: { lat: 16.6123, lng: 80.7211, label: 'Another extremely long destination label '.repeat(6) },
+      distanceKm: 42.37, suggestedRate: 15, routeDurationSec: 2700,
+      routeGeometry: Array.from({ length: 4000 }, (_, i) => [80.64 + i * 0.0001, 16.5 + i * 0.00005]),
+      negotiation: { state: 'QR_GENERATED', rounds: 0, offers: [] }, pings: [],
+    };
+    const link = buildCompactInviteLink(trip, 'peer_abc');
+    // Old payload (with geometry) would be tens of KB and overflow QR capacity.
+    expect(link.length).toBeLessThan(700);
+    const parsed = parseScannedQr(link);
+    expect(parsed.kind).toBe('request');
+    if (parsed.kind === 'request') {
+      expect(parsed.invite.tripId).toBe('ride_big1');
+      expect(parsed.invite.backendId).toBe('ride_big1');
+      expect(parsed.invite.peerId).toBe('peer_abc');
+      expect(parsed.invite.distanceKm).toBe(42.37);
+      expect(parsed.invite.perKmRate).toBe(15);
+      expect(parsed.invite.routeGeometry).toBeUndefined();
+      expect(parsed.invite.pickup.label.length).toBeLessThanOrEqual(48);
+    }
+  });
+
+  it('does not invent a backend id for local-only trips', () => {
+    const link = makeCompactLink('invite', { kind: 'ride', rideId: 'trip_local1', qrToken: 'tok', km: 3, rate: 12, expiresAt: Date.now() + 60000 });
+    const parsed = parseScannedQr(link);
+    expect(parsed.kind).toBe('request');
+    if (parsed.kind === 'request') expect(parsed.invite.backendId).toBeUndefined();
   });
 
   it('returns unknown for unrelated text', () => {

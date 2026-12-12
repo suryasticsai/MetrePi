@@ -9,7 +9,7 @@ import { Stepper } from '../components/Stepper';
 import { appendMessage, makeMessage, type ChatMessage } from '../lib/chat';
 import { DEFAULT_FARE_CONFIG, QR_TTL_MS } from '../lib/constants';
 import { calculateFare, clampRate, money, suggestedRateBand } from '../lib/fare';
-import { buildInvite, inviteLink } from '../lib/qr';
+import { buildCompactInviteLink } from '../lib/sharelink';
 import { getRoute, type RouteResult } from '../lib/osrm';
 import { shareOrCopy } from '../lib/share';
 import { reverseGeocode } from '../lib/geocode';
@@ -375,7 +375,8 @@ export function PassengerScreen() {
   const agreed = state === 'AGREED' || state === 'IN_PROGRESS' || state === 'COMPLETED';
   const qrLeft = trip ? Math.max(0, Math.ceil((trip.expiresAt - tick) / 1000)) : 0;
 
-  const qrValue = useMemo(() => (trip ? inviteLink(buildInvite(trip, trip.peerId ?? peer.peerId ?? undefined)) : ''), [trip, peer.peerId]);
+  // Compact QR (~300 chars): no route geometry, short keys — always scannable.
+  const qrValue = useMemo(() => (trip ? buildCompactInviteLink(trip, trip.peerId ?? peer.peerId ?? undefined) : ''), [trip, peer.peerId]);
 
   const mapMarkers = useMemo(() => {
     const m = [];

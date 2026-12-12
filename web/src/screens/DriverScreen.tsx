@@ -15,6 +15,7 @@ import { CameraIcon, AlertIcon } from '../components/Icons';
 import { useTripPeer } from '../hooks/useTripPeer';
 import { api, getToken, getUser, isConfigured } from '../lib/api';
 import { parseScannedQr } from '../lib/sharelink';
+import { getRoute } from '../lib/osrm';
 import { mergeBackendMessages, mergeBackendRide, mergePings } from '../lib/backendSync';
 import { pushNotification } from '../lib/notifications';
 import { BusyButton, RefreshButton } from '../components/ui';
@@ -122,6 +123,15 @@ export function DriverScreen() {
     };
     setTrip(localTrip);
     setNotice(null);
+    // Compact QRs carry no route geometry (keeps the code scannable) — refetch
+    // the shortest route from coordinates so the map still draws the real road.
+    if (!inv.routeGeometry && pickup.lat && drop.lat) {
+      void getRoute(pickup, drop).then((r) => {
+        setTrip((cur) => (cur && cur.id === inv.tripId && !cur.routeGeometry
+          ? { ...cur, routeGeometry: r.geometry, routeDurationSec: r.durationSec, distanceKm: cur.distanceKm || r.distanceKm }
+          : cur));
+      }).catch(() => { /* dashed connector fallback remains */ });
+    }
   }
 
   function onScan(raw: string) {

@@ -1,7 +1,7 @@
 import { base64urlDecode, base64urlEncode } from './ids';
 import { parseInvite } from './qr';
 import type { DriverRecord } from './api';
-import type { TripInvite } from './types';
+import type { Trip, TripInvite } from './types';
 
 /** Compact key map shared with the vanilla MetrePi app (app/js/store.js). */
 const KEYMAP: Record<string, string> = {
@@ -10,7 +10,7 @@ const KEYMAP: Record<string, string> = {
   expiresAt: 'ex', createdAt: 'c', fromLat: 'fla', fromLng: 'flo', toLat: 'tla', toLng: 'tlo',
   name: 'n', phone: 'pn', vehicleNo: 'vn', vehicleModel: 'vm', vehicleType: 'vt', licenseNo: 'ln',
   idProofType: 'idt', idProofNo: 'idn', route: 'rt', mileage: 'ml', approved: 'ap', preferredRate: 'pr',
-  status: 'st', photoUrl: 'pu', licenseUrl: 'lu', idUrl: 'iu', vehicleUrl: 'vu',
+  status: 'st', photoUrl: 'pu', licenseUrl: 'lu', idUrl: 'iu', vehicleUrl: 'vu', peerId: 'pid',
 };
 const REV: Record<string, string> = Object.fromEntries(Object.entries(KEYMAP).map(([k, v]) => [v, k]));
 
@@ -69,7 +69,9 @@ export function compactToInvite(p: ScannedPayload): TripInvite | null {
   return {
     v: 1,
     tripId,
-    backendId: tripId,
+    // Only backend-minted ids (ride_…) exist on the server; local trip ids don't.
+    backendId: tripId.startsWith('ride_') ? tripId : undefined,
+    peerId: str(p.peerId) || undefined,
     qrToken,
     pickup: { lat: num(p.fromLat) || 0, lng: num(p.fromLng) || 0, label: str(p.from) || 'Pickup not shared' },
     drop: { lat: num(p.toLat) || 0, lng: num(p.toLng) || 0, label: str(p.to) || 'Drop not shared' },
@@ -143,6 +145,42 @@ export function parseScannedQr(rawInput: string): ScannedQr {
   const invite = compactToInvite(payload);
   if (invite) return { kind: 'request', payload, invite };
   return { kind: 'unknown', raw };
+}
+
+function trimLabel(s: string, max = 48): string {
+  const t = String(s || '').trim();
+  return t.length > max ? `${t.slice(0, max - 1)}…` : t;
+}
+
+/**
+ * The passenger QR/share link. Deliberately tiny (~300 chars): short keys,
+ * no route geometry (the driver refetches the route from coordinates),
+ * truncated labels and rounded numbers — so the QR stays a low-density,
+ * easily scannable code instead of overflowing QR capacity.
+ */
+export function buildCompactInviteLink(trip: Trip, peerId?: string): string {
+  const rate = Math.round((trip.agreedRate ?? trip.suggestedRate) * 10) / 10;
+  const km = Math.round(trip.distanceKm * 100) / 100;
+  const r5 = (n: number) => Math.round(n * 1e5) / 1e5;
+  return makeCompactLink('invite', {
+    kind: 'ride',
+    rideId: trip.id,
+    qrToken: trip.qrToken,
+    peerId: peerId ?? trip.peerId ?? '',
+    from: trimLabel(trip.pickup.label),
+    to: trimLabel(trip.drop.label),
+    fromLat: r5(trip.pickup.lat),
+    fromLng: r5(trip.pickup.lng),
+    toLat: r5(trip.drop.lat),
+    toLng: r5(trip.drop.lng),
+    km,
+    rate,
+    etaMin: trip.routeDurationSec ? Math.round(trip.routeDurationSec / 60) : '',
+    fare: Math.round(km * rate * 100) / 100,
+    mode: 'passenger',
+    createdAt: trip.createdAt,
+    expiresAt: trip.expiresAt,
+  });
 }
 
 export function makeCompactLink(route: 'invite' | 'driver', payload: ScannedPayload): string {

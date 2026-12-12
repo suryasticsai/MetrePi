@@ -7,7 +7,7 @@ import { calculateFare, money } from '../lib/fare';
 import { haversineKm } from '../lib/geo';
 import { buildUpiLink } from '../lib/upi';
 import { shareOrCopy } from '../lib/share';
-import { inviteLink, buildInvite } from '../lib/qr';
+import { buildCompactInviteLink } from '../lib/sharelink';
 import { applyEvent } from '../lib/trip';
 import { BusyButton } from './ui';
 import { UsersIcon } from './Icons';
@@ -119,7 +119,7 @@ export function TripPanel({ trip, role, config, onUpdate, send, shareUrl, onPing
     ...(driverPos ? [{ lat: driverPos.lat, lng: driverPos.lng, kind: 'driver' as const, label: 'Driver (live)' }] : []),
   ];
 
-  const link = shareUrl ?? inviteLink(buildInvite(trip));
+  const link = shareUrl ?? buildCompactInviteLink(trip);
   const upi = trip.driver?.upiId
     ? buildUpiLink({ payeeVpa: trip.driver.upiId, payeeName: trip.driver.name, amount: trip.finalFare?.total ?? 0, note: `MetrePi trip ${trip.id}` })
     : null;
