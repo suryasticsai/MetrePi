@@ -5,7 +5,9 @@ import { CarIcon, MapIcon, ScanIcon, UserIcon } from '../components/Icons';
 import type { Trip } from '../lib/types';
 import { money } from '../lib/fare';
 import { RateEditor } from '../components/RateEditor';
-import { RefreshButton } from '../components/ui';
+import { BusyButton, RefreshButton } from '../components/ui';
+import { storage } from '../lib/storage';
+import { XIcon } from '../components/Icons';
 import type { Tab } from '../components/BottomNav';
 
 function timeGreeting(): string {
@@ -23,7 +25,18 @@ interface Props {
   onRateSaved?: (rate: number) => Promise<string>;
 }
 
-export function HomeScreen({ name, history, onNavigate, onRateSaved }: Props) {
+export function HomeScreen({ name, history: historyProp, onNavigate, onRateSaved }: Props) {
+  const [history, setHistory] = useState<Trip[]>(historyProp);
+  const [clearing, setClearing] = useState(false);
+  function removeTrip(id: string) {
+    const next = history.filter((t) => t.id !== id);
+    setHistory(next);
+    storage.setHistory(next);
+  }
+  function clearHistory() {
+    setClearing(true);
+    setTimeout(() => { setHistory([]); storage.setHistory([]); setClearing(false); }, 450);
+  }
   const [me, setMe] = useState<LatLng | null>(null);
   const [meErr, setMeErr] = useState<string | null>(null);
   const [locating, setLocating] = useState(false);
@@ -91,7 +104,12 @@ export function HomeScreen({ name, history, onNavigate, onRateSaved }: Props) {
       </section>
 
       <section className="card">
-        <h3>Recent trips</h3>
+        <div className="trip-head">
+          <h3>Recent trips</h3>
+          {history.length > 0 && (
+            <BusyButton className="ghost small" busy={clearing} busyLabel="Clearing…" onClick={clearHistory}>Clear all</BusyButton>
+          )}
+        </div>
         {history.length === 0 ? (
           <p className="hint">No trips yet. Complete a ride to see it here.</p>
         ) : (
@@ -101,10 +119,12 @@ export function HomeScreen({ name, history, onNavigate, onRateSaved }: Props) {
                 <span>{t.pickup.label} → {t.drop.label}</span>
                 <span className="hint">{t.distanceKm.toFixed(1)} km · ₹{money(t.agreedRate ?? t.suggestedRate)}/km</span>
                 {t.finalFare && <strong>₹{money(t.finalFare.total)}</strong>}
+                <button type="button" className="btn ghost small" onClick={() => removeTrip(t.id)} aria-label="Remove trip from history"><XIcon size={13} /> Remove</button>
               </li>
             ))}
           </ul>
         )}
+        <p className="hint">Synced rides can also be deleted permanently from the Requests tab.</p>
       </section>
     </div>
   );

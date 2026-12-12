@@ -80,6 +80,9 @@ export function driverProfileFromRecord(record?: DriverRecord | null, current?: 
 }
 
 export function mergeBackendRide(trip: Trip, ride: BackendRideRecord, offers: BackendOfferRecord[] = [], driverRecord?: DriverRecord | null, config?: FareConfig): Trip {
+  // Terminal local states are final: a stale backend PENDING row must never
+  // resurrect a cancelled/expired ride over and over again.
+  if (trip.negotiation.state === 'CANCELLED' || trip.negotiation.state === 'EXPIRED') return trip;
   const mappedOffers = mapBackendOffers(offers);
   const status = str(ride.status).toUpperCase();
   const agreedRate = num(ride.agreedRate) || mappedOffers.slice().reverse().find((o) => o.actor)?.perKmRate || undefined;

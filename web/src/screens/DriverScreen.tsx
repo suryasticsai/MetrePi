@@ -265,6 +265,7 @@ export function DriverScreen() {
     let alive = true;
     const poll = async () => {
       if (!alive) return;
+      if (['CANCELLED', 'EXPIRED', 'COMPLETED'].includes(tripRef.current?.negotiation.state ?? '')) return;
       setSyncing(true);
       try {
         const cur = tripRef.current;
@@ -445,7 +446,20 @@ export function DriverScreen() {
         )}
 
         {(state === 'CANCELLED' || state === 'EXPIRED') && (
-          <button type="button" className="btn primary" onClick={() => { setTrip(null); setInvite(null); connectedRef.current = false; }}>Back</button>
+          <div className="row">
+            <button type="button" className="btn primary" onClick={() => { setTrip(null); setInvite(null); connectedRef.current = false; }}>Back</button>
+            <BusyButton className="danger" busy={ending} busyLabel="Deleting ride…" onClick={async () => {
+              const cur = tripRef.current;
+              setEnding(true);
+              try {
+                if (cur?.backendId && isConfigured()) await api.deleteRide(cur.backendId, cur.qrToken).catch(() => {});
+                pushNotification('Ride deleted', 'This ride was removed.', 'rides');
+              } finally {
+                setEnding(false);
+                setTrip(null); setInvite(null); connectedRef.current = false;
+              }
+            }}>Delete this ride</BusyButton>
+          </div>
         )}
 
         {!['CANCELLED', 'EXPIRED'].includes(state ?? '') && (

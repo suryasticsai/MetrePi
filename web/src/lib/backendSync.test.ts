@@ -36,6 +36,16 @@ describe('backendSync merges', () => {
     expect(merged.agreedRate).toBe(15);
   });
 
+  it('never resurrects a cancelled or expired local trip from a stale backend row', () => {
+    const cancelled = baseTrip({ negotiation: { state: 'CANCELLED', rounds: 1, offers: [] } });
+    const merged = mergeBackendRide(cancelled, { id: 'ride_1', status: 'PENDING', km: 10, rate: 14 }, [
+      { id: 'of1', role: 'driver', rate: 16, createdAt: 1500, expiresAt: 9000 },
+    ], null, DEFAULT_FARE_CONFIG);
+    expect(merged).toBe(cancelled);
+    const expired = baseTrip({ negotiation: { state: 'EXPIRED', rounds: 0, offers: [] } });
+    expect(mergeBackendRide(expired, { id: 'ride_1', status: 'AGREED', agreedRate: 15 }, []).negotiation.state).toBe('EXPIRED');
+  });
+
   it('dedupes chat by backend message id and keeps local messages', () => {
     const local = [{ id: 'local1', role: 'passenger' as const, name: 'Asha', text: 'Hello', ts: 100 }];
     const merged = mergeBackendMessages(local, [

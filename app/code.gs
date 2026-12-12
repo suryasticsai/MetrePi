@@ -711,6 +711,40 @@ function getLocations(params) {
   return readTab('LocationPings').filter(function (p) { return String(p.rideId) === String(params.rideId); }).slice(-40);
 }
 
+function deleteRowsWhere_(name, field, value) {
+  var sh = ensureSheet(name);
+  var vals = sh.getDataRange().getValues();
+  if (!vals.length) return 0;
+  var h = vals[0].map(function (x) { return String(x); });
+  var col = h.indexOf(field);
+  if (col < 0) return 0;
+  var n = 0;
+  for (var i = vals.length - 1; i >= 1; i--) {
+    if (String(vals[i][col]) === String(value)) { sh.deleteRow(i + 1); n++; }
+  }
+  return n;
+}
+
+function deleteRide(payload, params) {
+  var r = findRow('Rides', 'id', payload.rideId || '');
+  if (!r) return { deleted: false, reason: 'not found' };
+  var s = sessionOf(params);
+  var ok = false;
+  if (s && s.user) {
+    var dv = findRow('Drivers', 'userId', s.user.id);
+    ok = s.user.role === 'admin'
+      || (String(s.phone || '') !== '' && String(s.phone) === String(r.passengerPhone || ''))
+      || !!(dv && String(dv.id) === String(r.driverId || ''));
+  }
+  if (!ok && payload.qrToken && String(payload.qrToken) === String(r.qrToken || '')) ok = true;
+  if (!ok) throw new Error('Only the passenger, driver or admin can delete this ride');
+  deleteRowsWhere_('Offers', 'rideId', r.id);
+  deleteRowsWhere_('LocationPings', 'rideId', r.id);
+  deleteRowsWhere_('Rides', 'id', r.id);
+  appendObj('Events', { at: now(), kind: 'ride_deleted', phone: s ? s.phone : '', rideId: r.id, data: '' });
+  return { deleted: true, rideId: r.id };
+}
+
 function upiLink(params) {
   var pa = params.payee || '';
   var am = params.amount || '';
@@ -793,6 +827,7 @@ function route(action, p, params) {
     case 'startTrip': return startTrip(p, params);
     case 'getStartOtp': return getStartOtp(params);
     case 'endTrip': return endTrip(p, params);
+    case 'deleteRide': return deleteRide(p, params);
     case 'saveLocation': return saveLocation(p, params);
     case 'getLocations': return getLocations(params);
     case 'upiLink': return upiLink(params);

@@ -5,7 +5,8 @@ import { buildInvite } from '../lib/qr';
 import { money } from '../lib/fare';
 import { formatTime } from '../lib/chat';
 import { DEFAULT_FARE_CONFIG } from '../lib/constants';
-import { RefreshButton } from '../components/ui';
+import { BusyButton, RefreshButton } from '../components/ui';
+import { pushNotification } from '../lib/notifications';
 import { MapIcon, UserIcon } from '../components/Icons';
 import type { TripInvite } from '../lib/types';
 import type { Tab } from '../components/BottomNav';
@@ -57,6 +58,24 @@ export function RequestsScreen({ onJoin, onNavigate }: Props) {
     onJoin(buildInvite(trip));
   }
 
+  const [confirmDeleteId, setConfirmDeleteId] = useState('');
+  const [deletingId, setDeletingId] = useState('');
+  async function deleteRide(r: BackendRideRecord) {
+    setDeletingId(r.id);
+    setError('');
+    try {
+      await api.deleteRide(r.id, r.qrToken);
+      setMine((list) => list.filter((x) => x.id !== r.id));
+      setOpen((list) => list.filter((x) => x.id !== r.id));
+      pushNotification('Ride deleted', `${r.from || 'Pickup'} → ${r.to || 'Drop'} was removed.`, 'rides');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not delete ride');
+    } finally {
+      setDeletingId('');
+      setConfirmDeleteId('');
+    }
+  }
+
   if (!isConfigured()) {
     return (
       <div className="screen">
@@ -93,6 +112,16 @@ export function RequestsScreen({ onJoin, onNavigate }: Props) {
                     <span><b>{String(r.from || 'Pickup')}</b> → {String(r.to || 'Drop')}</span>
                     <span className="hint">{statusLabel(r.status)} · {Number(r.km || 0).toFixed(1)} km · ₹{money(Number(r.agreedRate || r.rate || 0))}/km{r.driverName ? ` · ${r.driverName}` : ''} · {r.createdAt ? formatTime(Number(r.createdAt)) : ''}</span>
                     {r.finalFare ? <strong>₹{money(Number(r.finalFare))}</strong> : null}
+                    <div className="row small" style={{ marginTop: 4 }}>
+                      {confirmDeleteId === r.id ? (
+                        <>
+                          <BusyButton className="danger small" busy={deletingId === r.id} busyLabel="Deleting…" onClick={() => void deleteRide(r)}>Confirm delete</BusyButton>
+                          <button type="button" className="btn ghost small" onClick={() => setConfirmDeleteId('')}>Keep</button>
+                        </>
+                      ) : (
+                        <button type="button" className="btn ghost small" onClick={() => setConfirmDeleteId(r.id)}>Delete ride</button>
+                      )}
+                    </div>
                   </li>
                 ))}
               </ul>

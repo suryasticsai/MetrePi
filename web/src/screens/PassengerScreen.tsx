@@ -81,7 +81,12 @@ export function PassengerScreen() {
   }, [trip?.negotiation.state, startOtp, trip?.backendId]);
 
   useEffect(() => storage.setEmergencyContact(emergencyContact), [emergencyContact]);
-  useEffect(() => { if (trip) storage.setTrip(trip); }, [trip]);
+  // Persist live rides for resume-after-reload; never resurrect cancelled/expired ones.
+  useEffect(() => {
+    if (!trip) return;
+    if (['CANCELLED', 'EXPIRED'].includes(trip.negotiation.state)) storage.setTrip(null);
+    else storage.setTrip(trip);
+  }, [trip]);
 
   // wire incoming P2P messages
   useEffect(() => {
@@ -171,6 +176,8 @@ export function PassengerScreen() {
     let alive = true;
     const poll = async () => {
       if (!alive) return;
+      // Stop syncing a finished ride — cancelled/expired/completed must stay finished.
+      if (['CANCELLED', 'EXPIRED', 'COMPLETED'].includes(tripRef.current?.negotiation.state ?? '')) return;
       setSyncing(true);
       try {
         const cur = tripRef.current;
@@ -338,6 +345,20 @@ export function PassengerScreen() {
     setNotice('New QR generated.');
   }
 
+  const [deletingRide, setDeletingRide] = useState(false);
+  async function deleteCurrentRide() {
+    const cur = tripRef.current;
+    setDeletingRide(true);
+    try {
+      if (cur?.backendId && isConfigured()) await api.deleteRide(cur.backendId, cur.qrToken).catch(() => {});
+      if (cur) storage.setHistory(storage.getHistory().filter((h) => h.id !== cur.id && h.id !== cur.backendId));
+      pushNotification('Ride deleted', 'This ride was removed from your device' + (cur?.backendId ? ' and the backend.' : '.'), 'rides');
+    } finally {
+      setDeletingRide(false);
+      resetRide();
+    }
+  }
+
   function resetRide() {
     storage.setTrip(null);
     setTrip(null);
@@ -444,7 +465,10 @@ export function PassengerScreen() {
         {(state === 'CANCELLED' || state === 'EXPIRED') && (
           <div className="card">
             <h3>{state === 'CANCELLED' ? 'Ride cancelled' : 'Request expired'}</h3>
-            <button type="button" className="btn primary" onClick={resetRide}>Start over</button>
+            <div className="row">
+              <button type="button" className="btn primary" onClick={resetRide}>Start over</button>
+              <BusyButton className="danger" busy={deletingRide} busyLabel="Deleting ride…" onClick={() => void deleteCurrentRide()}>Delete this ride</BusyButton>
+            </div>
           </div>
         )}
 
@@ -458,7 +482,10 @@ export function PassengerScreen() {
         )}
 
         {state === 'COMPLETED' && (
-          <button type="button" className="btn primary" onClick={resetRide}>New ride</button>
+          <div className="row">
+            <button type="button" className="btn primary" onClick={resetRide}>New ride</button>
+            <BusyButton className="danger" busy={deletingRide} busyLabel="Deleting ride…" onClick={() => void deleteCurrentRide()}>Delete this ride</BusyButton>
+          </div>
         )}
       </div>
     );
@@ -501,12 +528,14 @@ export function PassengerScreen() {
           onPick={async (p) => {
             const label = await reverseGeocode(p.lat, p.lng);
             if (activeTarget === 'pickup') setPickup({ ...p, label }); else setDrop({ ...p, label });
+            setNotice(`${activeTarget === 'pickup' ? 'Pickup' : 'Drop'} set from map: ${label}`);
           }}
         />
         <div className="row small">
-          <button type="button" className={`chip ${activeTarget === 'pickup' ? 'on' : ''}`} onClick={() => setActiveTarget('pickup')}>Tap map → pickup</button>
-          <button type="button" className={`chip ${activeTarget === 'drop' ? 'on' : ''}`} onClick={() => setActiveTarget('drop')}>Tap map → drop</button>
+          <button type="button" className={`chip ${activeTarget === 'pickup' ? 'on' : ''}`} onClick={() => setActiveTarget('pickup')}>Tap map → From (pickup)</button>
+          <button type="button" className={`chip ${activeTarget === 'drop' ? 'on' : ''}`} onClick={() => setActiveTarget('drop')}>Tap map → To (drop)</button>
         </div>
+        {notice && <p className="hint" role="status">{notice}</p>}
 
         <label className="field-label">Emergency contact (for SOS + trip share)</label>
         <input type="tel" value={emergencyContact} placeholder="e.g. +91…" onChange={(e) => setEmergencyContact(e.target.value)} />

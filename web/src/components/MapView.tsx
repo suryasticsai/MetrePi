@@ -46,6 +46,8 @@ export function MapView({
   const elRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layersRef = useRef<L.LayerGroup | null>(null);
+  const onPickRef = useRef(onPick);
+  onPickRef.current = onPick;
 
   // init once
   useEffect(() => {
@@ -56,6 +58,10 @@ export function MapView({
     );
     L.tileLayer(OSM_TILE_URL, { attribution: OSM_ATTRIBUTION, maxZoom: 19 }).addTo(map);
     const group = L.layerGroup().addTo(map);
+    // Tap-to-pick attached once at creation, always calling the latest handler.
+    map.on('click', (e: L.LeafletMouseEvent) => {
+      onPickRef.current?.({ lat: e.latlng.lat, lng: e.latlng.lng });
+    });
     mapRef.current = map;
     layersRef.current = group;
     return () => {
@@ -66,16 +72,7 @@ export function MapView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // click handler
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !onPick) return;
-    const handler = (e: L.LeafletMouseEvent) => onPick({ lat: e.latlng.lat, lng: e.latlng.lng });
-    map.on('click', handler);
-    return () => {
-      map.off('click', handler);
-    };
-  }, [onPick]);
+  // (click handling is attached once in the init effect via onPickRef)
 
   // re-center when center changes
   useEffect(() => {
@@ -137,5 +134,5 @@ export function MapView({
     }
   }, [markers, route, track, followDriver]);
 
-  return <div ref={elRef} className={`map ${className ?? ''}`} style={{ height }} />;
+  return <div ref={elRef} className={`map ${className ?? ''}`} style={{ height, cursor: onPick ? 'crosshair' : undefined }} />;
 }

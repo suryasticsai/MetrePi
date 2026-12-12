@@ -141,6 +141,7 @@ export const api = {
   createRide: (p: Record<string, unknown>) => call<{ id: string; qrToken: string; expiresAt: number }>('createRide', p),
   listRides: (phone?: string) => call<BackendRideRecord[]>('listRides', undefined, { phone: phone || getUser()?.phone || localStorage.getItem('mp2.phone') || '' }),
   listOpenRides: () => call<BackendRideRecord[]>('listOpenRides'),
+  deleteRide: (rideId: string, qrToken?: string) => call<{ deleted: boolean }>('deleteRide', { rideId, qrToken }),
   getRide: (id: string, qrToken?: string) => call<{ ride: BackendRideRecord; offers: Record<string, unknown>[]; driver?: DriverRecord }>('getRide', undefined, qrToken ? { id, qrToken } : { id }),
   sendOffer: (rideId: string, rate: number, kind: string, qrToken?: string) => call('sendOffer', { rideId, rate, kind, qrToken }),
   getRideOffers: (rideId: string) => call<Record<string, unknown>[]>('getRideOffers', undefined, { rideId }),
