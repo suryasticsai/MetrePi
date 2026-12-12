@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { backendNotificationToLocal, mergeBackendMessages, mergeBackendRide } from './backendSync';
+import { backendNotificationToLocal, driverProfileFromRecord, mergeBackendMessages, mergeBackendRide } from './backendSync';
+import type { DriverRecord } from './api';
 import type { Trip } from './types';
 import { DEFAULT_FARE_CONFIG } from './constants';
 
@@ -64,6 +65,14 @@ describe('backendSync merges', () => {
     ]);
     expect(merged).toHaveLength(2);
     expect(merged[1]?.text).toBe('Hi there');
+  });
+
+  it('masks a numeric Sheets phone without crashing (regression: phone.replace)', () => {
+    const rec = { id: 'drv1', name: 'Ravi', phone: 8341277188, vehicleNo: 'AP07X', licenseNo: 'DL1', status: 'APPROVED' } as unknown as DriverRecord;
+    const p = driverProfileFromRecord(rec);
+    expect(p?.phoneMasked).toBe('83•••••7188');
+    const rec2 = { ...rec, phone: '+91 83412 77188' } as unknown as DriverRecord;
+    expect(driverProfileFromRecord(rec2)?.phoneMasked).toBe('83•••••7188');
   });
 
   it('converts backend notifications without losing shape', () => {

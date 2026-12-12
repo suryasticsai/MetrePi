@@ -1,0 +1,74 @@
+import { useState } from 'react';
+import { MapView } from '../components/MapView';
+import { NearbyDrivers } from '../components/NearbyDrivers';
+import { usePresence } from '../hooks/usePresence';
+import { toPresenceMarkers } from '../lib/presence';
+import { getUser, isConfigured } from '../lib/api';
+import { DEFAULT_CENTER } from '../lib/constants';
+import { RadarIcon, UserIcon } from '../components/Icons';
+import type { LatLng } from '../lib/types';
+import type { Tab } from '../components/BottomNav';
+
+interface Props { onNavigate: (t: Tab) => void }
+
+/** Dedicated radar page: live map of everyone + nearby driver cards. */
+export function NearbyScreen({ onNavigate }: Props) {
+  const { entries, me } = usePresence();
+  const [focus, setFocus] = useState<LatLng | null>(null);
+  const myId = getUser()?.id;
+  const drivers = entries.filter((e) => e.role === 'driver' && e.userId !== myId);
+  const passengers = entries.filter((e) => e.role === 'passenger' && e.userId !== myId);
+  const center: LatLng = focus ?? (me ? { lat: me.lat, lng: me.lng } : DEFAULT_CENTER);
+
+  function requestDriver(d: { driverId?: string; name: string; vehicleNo?: string }) {
+    try { sessionStorage.setItem('mp.targetDriver', JSON.stringify({ driverId: d.driverId, name: d.name, vehicleNo: d.vehicleNo || '' })); } catch { /* ignore */ }
+    onNavigate('ride');
+  }
+
+  if (!getUser()) {
+    return (
+      <div className="screen">
+        <div className="card">
+          <h2><RadarIcon size={18} /> Nearby</h2>
+          <p className="hint">Sign in to see live drivers and passengers around you — and to let them see you.</p>
+          <button type="button" className="btn primary" onClick={() => onNavigate('account')}><UserIcon size={15} /> Sign in</button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="screen">
+      <div className="card">
+        <div className="trip-head">
+          <h2><RadarIcon size={18} /> Nearby right now</h2>
+          <span className="pill">{drivers.length} driver{drivers.length === 1 ? '' : 's'} · {passengers.length} passenger{passengers.length === 1 ? '' : 's'}</span>
+        </div>
+        {!isConfigured() && <p className="hint error">Backend is not configured in this build, so live discovery is unavailable.</p>}
+        <MapView
+          center={center}
+          markers={toPresenceMarkers(entries, { meId: myId, driverActionLabel: 'Request this driver' })}
+          height={320}
+          onMarkerAction={(driverId) => {
+            const d = entries.find((e) => e.driverId === driverId);
+            if (d) requestDriver(d);
+          }}
+        />
+        <p className="hint">Blue pins are drivers, green pins are passengers — all live within the last few minutes. Tap a blue pin (or a card below) to request that driver for your ride.</p>
+      </div>
+
+      <NearbyDrivers
+        drivers={drivers}
+        from={me ? { lat: me.lat, lng: me.lng } : null}
+        onPin={(d) => setFocus({ lat: d.lat, lng: d.lng })}
+        onRequest={requestDriver}
+      />
+      {drivers.length === 0 && (
+        <div className="card">
+          <p className="hint">No drivers are broadcasting right now. Keep this page open — pins appear live as drivers come online. You can also book a ride and the radar will search for you.</p>
+          <button type="button" className="btn primary" onClick={() => onNavigate('ride')}>Book a ride</button>
+        </div>
+      )}
+    </div>
+  );
+}

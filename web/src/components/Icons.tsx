@@ -48,3 +48,4 @@ export const ListIcon = (p: Props) => <Svg {...p}><path d="M8 6h13M8 12h13M8 18h
 export const UsersIcon = (p: Props) => <Svg {...p}><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5" /><path d="M16 5.2a3.5 3.5 0 0 1 0 5.9M21.5 20c-.5-2.2-1.9-3.8-3.9-4.5" /></Svg>;
 export const TruckIcon = (p: Props) => <Svg {...p}><path d="M2 6h12v10H2zM14 9h4l3 3v4h-7" /><circle cx="7" cy="18" r="1.8" /><circle cx="17" cy="18" r="1.8" /></Svg>;
 export const BikeIcon = (p: Props) => <Svg {...p}><circle cx="5.5" cy="17" r="3.5" /><circle cx="18.5" cy="17" r="3.5" /><path d="m5.5 17 4-7h4l5 7M9.5 10h5l2 4" /></Svg>;
+export const RadarIcon = (p: Props) => <Svg {...p}><circle cx="12" cy="12" r="2" /><path d="M12 12 18 6" /><circle cx="12" cy="12" r="6.5" /><circle cx="12" cy="12" r="10" /></Svg>;

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { canAccept, canCounter } from '../lib/negotiation';
 import { money } from '../lib/fare';
 import { ClockIcon } from './Icons';
@@ -32,9 +32,13 @@ export function NegotiationPanel({ negotiation, actor, onEvent, rateFloor, rateC
     setTimeout(() => setBusyAction(''), 1200);
   }
 
-  // Pre-fill counter field with a nudge from the other side's offer.
+  // Pre-fill the counter field ONCE per new offer (by offer id) — poll merges
+  // recreate offer objects every few seconds; identity-based prefill kept
+  // wiping whatever the user was typing ("price goes back to default").
+  const prefilledForRef = useRef<string>('');
   useEffect(() => {
-    if (currentOffer && currentOffer.actor !== actor) {
+    if (currentOffer && currentOffer.actor !== actor && currentOffer.id !== prefilledForRef.current) {
+      prefilledForRef.current = currentOffer.id;
       setCounterRate((currentOffer.perKmRate + (actor === 'driver' ? 1 : -1)).toFixed(0));
     }
   }, [currentOffer, actor]);

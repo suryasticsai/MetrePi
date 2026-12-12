@@ -60,9 +60,14 @@ export function mergePings(local: TripPing[] = [], remote: Array<{ lat: number |
 
 export function driverProfileFromRecord(record?: DriverRecord | null, current?: Trip['driver']): Trip['driver'] | undefined {
   if (!record) return current;
+  // Sheets often returns phone cells as NUMBERS — always coerce before string ops.
+  const digitsOnly = String(record.phone ?? '').replace(/\D/g, '');
+  const phoneMasked = digitsOnly.length >= 10
+    ? `${digitsOnly.slice(-10, -8)}•••••${digitsOnly.slice(-4)}`
+    : current?.phoneMasked;
   return {
     name: record.name || current?.name || 'Driver',
-    phoneMasked: record.phone ? record.phone.replace(/^(\d{2})\d+(\d{4})$/, '$1•••••$2') : current?.phoneMasked,
+    phoneMasked,
     vehicleNo: record.vehicleNo || current?.vehicleNo || '',
     vehicleModel: record.vehicleModel || current?.vehicleModel,
     vehicleType: record.vehicleType || current?.vehicleType,

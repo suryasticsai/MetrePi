@@ -4,6 +4,7 @@ import { DriverScreen } from './screens/DriverScreen';
 import { HomeScreen } from './screens/HomeScreen';
 import { ScanScreen } from './screens/ScanScreen';
 import { RequestsScreen } from './screens/RequestsScreen';
+import { NearbyScreen } from './screens/NearbyScreen';
 import { AdminScreen } from './screens/AdminScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { BottomNav, type Tab } from './components/BottomNav';
@@ -25,7 +26,7 @@ function initials(n?: string) {
   return t ? t.split(/\s+/).map((x) => x[0]).slice(0, 2).join('').toUpperCase() : 'MP';
 }
 
-const TABS: Tab[] = ['home', 'ride', 'scan', 'requests', 'account', 'settings', 'admin'];
+const TABS: Tab[] = ['home', 'ride', 'scan', 'nearby', 'requests', 'account', 'settings', 'admin'];
 
 function initialTab(): Tab {
   try {
@@ -187,6 +188,7 @@ export function App() {
           }} />}
           {tab === 'ride' && (role === 'driver' ? <DriverScreen /> : <PassengerScreen />)}
           {tab === 'scan' && <ScanScreen onJoin={joinInvite} initialDriver={scannedDriver} />}
+          {tab === 'nearby' && <NearbyScreen onNavigate={setTab} />}
           {tab === 'requests' && <RequestsScreen onJoin={joinInvite} onNavigate={setTab} />}
           {tab === 'settings' && <SettingsScreen user={user} onUser={setUser} onNavigate={setTab} />}
           {tab === 'admin' && <AdminScreen user={user} onNavigate={setTab} />}
