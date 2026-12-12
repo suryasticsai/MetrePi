@@ -42,7 +42,8 @@ var TABS = {
   LocationPings: ['rideId', 'driverId', 'lat', 'lng', 'ts'],
   SOS: ['at', 'rideId', 'phone', 'note', 'lat', 'lng'],
   Disputes: ['id', 'at', 'rideId', 'raisedBy', 'reason', 'status'],
-  Notifications: ['id', 'at', 'target', 'title', 'body', 'from', 'read']
+  Notifications: ['id', 'at', 'target', 'title', 'body', 'from', 'read'],
+  Presence: ['userId', 'phone', 'email', 'name', 'role', 'lat', 'lng', 'vehicleNo', 'vehicleType', 'preferredRate', 'updatedAt']
 };
 
 var CONFIG = {
@@ -510,10 +511,60 @@ function listNotifications(params) {
   return readTab('Notifications').filter(function (n) {
     var t = String(n.target || 'all');
     if (t === 'all') return true;
+    if (t.indexOf('driver:') === 0) return !!(driver && String(driver.id) === t.slice(7));
     if (t === 'drivers') return isDriver;
     if (t === 'users') return !isDriver;
     return true;
   }).sort(function (a, b) { return Number(b.at || 0) - Number(a.at || 0); }).slice(0, 50);
+}
+
+// Live presence (bitchat-style discovery): signed-in users broadcast position;
+// maps show nearby drivers/passengers. Phone/email are never exposed.
+function savePresence(payload, params) {
+  var s = requireAuth(params);
+  var lat = coord_(payload.lat, -90, 90);
+  var lng = coord_(payload.lng, -180, 180);
+  if (lat === '' || lng === '') throw new Error('Invalid location');
+  var drv = findRow('Drivers', 'userId', s.user.id);
+  var role = drv ? 'driver' : (s.user.role === 'admin' ? 'admin' : 'passenger');
+  upsert('Presence', 'email', s.email || s.user.email || '', {
+    userId: s.user.id, phone: s.phone || s.user.phone || '', email: s.email || s.user.email || '',
+    name: (drv && drv.name) || s.user.name || 'User', role: role,
+    lat: lat, lng: lng,
+    vehicleNo: drv ? drv.vehicleNo || '' : '', vehicleType: drv ? drv.vehicleType || '' : '',
+    preferredRate: drv ? (drv.preferredRate || '') : (s.user.preferredRate || ''),
+    updatedAt: now()
+  });
+  return { ok: true };
+}
+
+function listPresence(params) {
+  requireAuth(params);
+  var cutoff = now() - 3 * 60 * 1000;
+  return readTab('Presence').filter(function (p) {
+    return Number(p.updatedAt || 0) > cutoff && p.lat !== '' && p.lat !== undefined && p.lng !== '' && p.lng !== undefined;
+  }).map(function (p) {
+    var drv = p.userId ? findRow('Drivers', 'userId', p.userId) : null;
+    return {
+      userId: p.userId, driverId: drv ? drv.id : '', name: p.name || 'User', role: p.role || 'passenger',
+      lat: Number(p.lat), lng: Number(p.lng), vehicleNo: p.vehicleNo || '', vehicleType: p.vehicleType || '',
+      preferredRate: p.preferredRate || '', updatedAt: Number(p.updatedAt || 0)
+    };
+  });
+}
+
+// Passenger taps a nearby driver on the radar map → that driver gets pinged.
+function pingDriver(payload, params) {
+  var s = requireAuth(params);
+  var drv = findRow('Drivers', 'id', String(payload.driverId || ''));
+  if (!drv) throw new Error('Driver not found');
+  var body = 'New ride request: ' + (payload.from || 'Pickup') + ' → ' + (payload.to || 'Drop')
+    + (payload.km ? (' · ' + payload.km + ' km') : '') + (payload.rate ? (' · ₹' + payload.rate + '/km') : '')
+    + '. Open Requests to accept and negotiate.';
+  var id = uid('notif');
+  appendObj('Notifications', { id: id, at: now(), target: 'driver:' + drv.id, title: 'Ride requested you', body: body, from: s.email || s.phone || '', read: false });
+  appendObj('Events', { at: now(), kind: 'driver_pinged', phone: s.phone || '', rideId: payload.rideId || '', data: JSON.stringify({ driverId: drv.id }) });
+  return { ok: true, id: id };
 }
 
 function adminNotify(payload, params) {
@@ -645,6 +696,17 @@ function sendOffer(payload, params) {
     all.forEach(function (o) { upsert('Offers', 'id', o.id, { status: o.status === 'OPEN' ? 'CLOSED' : o.status }); });
     appendObj('Offers', { id: uid('of'), rideId: r.id, actor: actor, role: role, rate: agreed, status: 'ACCEPTED', createdAt: now(), expiresAt: now() });
     appendObj('Events', { at: now(), kind: 'ride_agreed', phone: actor, rideId: r.id, data: JSON.stringify({ rate: agreed }) });
+    return { ride: findRow('Rides', 'id', r.id) };
+  }
+  if (kind === 'decline') {
+    // Driver passes on this ride — the ride itself stays alive for other drivers.
+    if (r.status !== 'PENDING') throw new Error('Ride already agreed — cancel instead of declining');
+    var myDrv = s ? findRow('Drivers', 'userId', s.user.id) : null;
+    if (myDrv && String(myDrv.id) === String(r.driverId || '')) {
+      upsert('Rides', 'id', r.id, { driverId: '', driverName: '' });
+    }
+    appendObj('Offers', { id: uid('of'), rideId: r.id, actor: actor, role: role, rate: payload.rate || r.rate, status: 'DECLINED', createdAt: now(), expiresAt: now() });
+    appendObj('Events', { at: now(), kind: 'ride_declined', phone: actor, rideId: r.id, data: '' });
     return { ride: findRow('Rides', 'id', r.id) };
   }
   // counter: unlimited rounds, 60s TTL
@@ -857,6 +919,9 @@ function route(action, p, params) {
     case 'listMessages': return listMessages(params);
     case 'listNotifications': return listNotifications(params);
     case 'listOpenRides': return listOpenRides(params);
+    case 'savePresence': return savePresence(p, params);
+    case 'listPresence': return listPresence(params);
+    case 'pingDriver': return pingDriver(p, params);
 
     case 'createRide': return createRide(p);
     case 'getRide': return getRide(params);

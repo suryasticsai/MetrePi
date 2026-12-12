@@ -20,6 +20,9 @@ import { api, getUser, isConfigured } from '../lib/api';
 import { mergeBackendMessages, mergeBackendRide, mergePings } from '../lib/backendSync';
 import { pushNotification } from '../lib/notifications';
 import { BusyButton, RefreshButton } from '../components/ui';
+import { usePresence } from '../hooks/usePresence';
+import { nearbyDrivers, toPresenceMarkers } from '../lib/presence';
+import { RadarOverlay } from '../components/RadarOverlay';
 import { FareBreakdownView } from '../components/FareBreakdown';
 import { useTripPeer } from '../hooks/useTripPeer';
 import type { NegotiationEvent, Place, Trip } from '../lib/types';
@@ -63,6 +66,8 @@ export function PassengerScreen() {
   const lastOfferIdRef = useRef<string | null>(null);
 
   const passengerName = getUser()?.name || storage.getPassengerName() || 'Passenger';
+  const { entries: presenceEntries } = usePresence();
+  const [radarKm, setRadarKm] = useState(5);
   const buzz = () => { try { navigator.vibrate?.(60); } catch { /* unsupported */ } };
 
   const [bandMin, bandMax] = suggestedRateBand(config);
@@ -135,10 +140,22 @@ export function PassengerScreen() {
           pushNotification('Fare agreed', `${cur.driver?.name || 'Driver'} approved ₹${money(agreedRate)}/km. Share the start OTP to begin.`, 'ride');
           break;
         }
-        case 'cancel':
-          setTrip(applyEvent(cur, { type: 'CANCEL' }, config));
-          postAction('driver', cur.driver?.name || 'Driver', `${cur.driver?.name || 'Driver'} cancelled the ride`);
+        case 'cancel': {
+          // A driver declining before agreement does NOT cancel your ride —
+          // it stays open for the next driver. Only post-agreement cancels end it.
+          const preAgreement = !['AGREED', 'IN_PROGRESS', 'COMPLETED'].includes(cur.negotiation.state);
+          if (preAgreement) {
+            const who = cur.driver?.name || 'Driver';
+            setTrip((c) => (c ? { ...c, driver: undefined, negotiation: { ...c.negotiation, state: 'QR_GENERATED', currentOffer: undefined, agreedRate: undefined } } : c));
+            postAction('driver', who, `${who} declined — your ride is still open for other drivers`);
+            setNotice(`${who} declined this ride. Your request stays live — another driver can still accept.`);
+            pushNotification('Driver declined', 'Your ride is still open — waiting for the next driver.', 'ride');
+          } else {
+            setTrip(applyEvent(cur, { type: 'CANCEL' }, config));
+            postAction('driver', cur.driver?.name || 'Driver', `${cur.driver?.name || 'Driver'} cancelled the ride`);
+          }
           break;
+        }
         case 'location': {
           const pings = [...cur.pings, { lat: msg.lat, lng: msg.lng, ts: msg.ts, accuracy: msg.accuracy }];
           setTrip({ ...cur, pings });
@@ -199,12 +216,16 @@ export function PassengerScreen() {
         const { ride, offers, driver } = await api.getRide(bid, cur?.qrToken);
         if (!alive) return;
         const list = (offers || []) as Array<Record<string, unknown> & { id?: string; role?: string; rate?: number | string }>;
-        const latest = list[list.length - 1] as { id?: string; role?: string; rate?: number | string } | undefined;
+        const latest = list[list.length - 1] as { id?: string; role?: string; rate?: number | string; status?: string } | undefined;
         if (latest?.id && latest.id !== lastOfferIdRef.current) {
           const firstSeen = lastOfferIdRef.current !== null;
           lastOfferIdRef.current = String(latest.id);
           const actor = String(latest.role || '') === 'driver' ? 'driver' : 'passenger';
-          if (firstSeen && actor === 'driver') {
+          if (firstSeen && actor === 'driver' && String(latest.status || '') === 'DECLINED') {
+            const who = cur?.driver?.name || 'Driver';
+            postAction('driver', who, `${who} declined — your ride is still open for other drivers`);
+            pushNotification('Driver declined', 'Your ride stays live — waiting for the next driver.', 'ride');
+          } else if (firstSeen && actor === 'driver') {
             const rate = Number(latest.rate || 0);
             const who = cur?.driver?.name || 'Driver';
             const st = String(ride.status || '').toUpperCase();
@@ -283,9 +304,20 @@ export function PassengerScreen() {
     setCreateProgress(35);
     try {
       const u = getUser();
+      // Tapped a nearby driver on the radar/home map? This ride is for them.
+      let targetDriverId = '';
+      let targetDriverName = '';
+      try {
+        const td = JSON.parse(sessionStorage.getItem('mp.targetDriver') || 'null') as { driverId?: string; name?: string } | null;
+        targetDriverId = td?.driverId || '';
+        targetDriverName = td?.name || '';
+        sessionStorage.removeItem('mp.targetDriver');
+      } catch { /* no targeted driver */ }
       const r = await api.createRide({
         passengerName: u?.name || storage.getPassengerName() || 'Passenger',
         passengerPhone: u?.phone || '',
+        driverId: targetDriverId || undefined,
+        driverName: targetDriverName || undefined,
         from: pickup.label, to: drop.label,
         fromLat: pickup.lat, fromLng: pickup.lng, toLat: drop.lat, toLng: drop.lng,
         km: route.distanceKm, etaMin: Math.max(1, Math.round((route.durationSec || 0) / 60)),
@@ -295,7 +327,14 @@ export function PassengerScreen() {
       if (r.id) {
         // Adopt the backend ride id + token so QR, chat, OTP and GPS all sync.
         setTrip((c) => (c && c.id === t.id ? { ...c, id: r.id, backendId: r.id, qrToken: r.qrToken || c.qrToken, expiresAt: r.expiresAt || c.expiresAt } : c));
-        pushNotification('Ride request created', 'Share the QR — drivers nearby can scan and negotiate.', 'ride');
+        // Opening offer on the backend so drivers (even without PeerJS) can
+        // see your price and accept/counter immediately — no negotiation deadlock.
+        void api.sendOffer(r.id, perKmOffer, 'counter', r.qrToken).catch(() => {});
+        if (targetDriverId) {
+          void api.pingDriver({ driverId: targetDriverId, rideId: r.id, from: pickup.label, to: drop.label, km: route.distanceKm, rate: perKmOffer }).catch(() => {});
+        }
+        pushNotification('Ride request created', targetDriverId ? `Requested ${targetDriverName || 'driver'} specifically — waiting for them to accept.` : 'Share the QR — drivers nearby can scan and negotiate.', 'ride');
+        if (targetDriverId) setNotice(`Requested ${targetDriverName || 'the nearby driver'} — they can accept from Requests and negotiate here.`);
       }
     } catch (err) {
       setNotice(`Ride created on this device. Backend sync failed (${err instanceof Error ? err.message : 'unreachable'}); QR/link sharing still works.`);
@@ -435,6 +474,42 @@ export function PassengerScreen() {
 
         {!agreed && state !== 'CANCELLED' && state !== 'EXPIRED' && (
           <div className="card">
+            <div className="trip-head">
+              <h3>Radar · looking for a driver</h3>
+              <span className="row small" style={{ margin: 0 }}>
+                <button type="button" className={`chip ${radarKm === 5 ? 'on' : ''}`} onClick={() => setRadarKm(5)}>5 km</button>
+                <button type="button" className={`chip ${radarKm === 15 ? 'on' : ''}`} onClick={() => setRadarKm(15)}>15 km</button>
+              </span>
+            </div>
+            <div className="radar-wrap">
+              <MapView
+                center={trip.pickup}
+                markers={[
+                  { ...trip.pickup, kind: 'pickup' as const, label: `Pickup: ${trip.pickup.label}` },
+                  { ...trip.drop, kind: 'drop' as const, label: `Drop: ${trip.drop.label}` },
+                  ...toPresenceMarkers(presenceEntries, { meId: getUser()?.id, center: trip.pickup, radiusKm: radarKm, driverActionLabel: trip.backendId ? 'Request this driver' : undefined }),
+                ]}
+                route={trip.routeGeometry}
+                height={240}
+                onMarkerAction={(driverId) => {
+                  const d = presenceEntries.find((e) => e.driverId === driverId);
+                  if (!trip.backendId || !d?.driverId) return;
+                  void api.pingDriver({ driverId: d.driverId, rideId: trip.backendId, from: trip.pickup.label, to: trip.drop.label, km: trip.distanceKm, rate: trip.agreedRate ?? trip.suggestedRate })
+                    .then(() => { setNotice(`${d.name} requested specifically — they can accept from Requests.`); pushNotification('Driver requested', `${d.name} was pinged for this ride.`, 'ride'); })
+                    .catch(() => setNotice('Could not ping that driver. The QR/link still works for anyone.'));
+                }}
+              />
+              <RadarOverlay
+                label="Searching nearby drivers…"
+                sub={`${nearbyDrivers(presenceEntries, trip.pickup, radarKm, getUser()?.id).length} driver(s) within ${radarKm} km · tap a blue pin to request them`}
+              />
+            </div>
+            <p className="hint">Blue pins are drivers with the app open right now. Tap one to request them directly — they still see your QR, fare and route before accepting.</p>
+          </div>
+        )}
+
+        {!agreed && state !== 'CANCELLED' && state !== 'EXPIRED' && (
+          <div className="card">
             <div className="trip-head"><h3>Let a driver scan</h3><span className="pill warn">{qrLeft > 0 ? `${Math.floor(qrLeft / 60)}:${String(qrLeft % 60).padStart(2, '0')} left` : 'QR expired'}</span></div>
             {qrLeft > 0 ? <QrPanel value={qrValue} caption="Single-use QR · scan with any camera" size={220} /> : <p className="hint">Your QR expired for safety. Generate a new one to continue.</p>}
             <div className="row">
@@ -446,7 +521,7 @@ export function PassengerScreen() {
         )}
 
         {state !== 'CANCELLED' && state !== 'EXPIRED' && !agreed && (
-          <NegotiationPanel negotiation={trip.negotiation} actor="passenger" onEvent={onNegotiationEvent} rateFloor={config.rateFloor} rateCeiling={config.rateCeiling} />
+          <NegotiationPanel negotiation={trip.negotiation} actor="passenger" onEvent={onNegotiationEvent} rateFloor={config.rateFloor} rateCeiling={config.rateCeiling} suggestedRate={trip.suggestedRate} />
         )}
 
         {state === 'AGREED' && (

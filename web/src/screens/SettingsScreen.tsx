@@ -10,6 +10,7 @@ import { DriverQrCard } from '../components/DriverQrCard';
 import { BusyButton, RefreshButton } from '../components/ui';
 import { BellIcon, PinIcon, SettingsIcon, ShieldIcon } from '../components/Icons';
 import { pushNotification } from '../lib/notifications';
+import { presenceSettingOn, setPresenceSetting } from '../hooks/usePresence';
 import type { Tab } from '../components/BottomNav';
 
 interface Props {
@@ -30,6 +31,7 @@ export function SettingsScreen({ user, onUser, onNavigate }: Props) {
   const [placeError, setPlaceError] = useState('');
   const [pingState, setPingState] = useState<'idle' | 'busy' | 'ok' | 'err'>('idle');
   const [clearing, setClearing] = useState(false);
+  const [presenceOn, setPresenceOn] = useState(presenceSettingOn());
   const [driverApproved, setDriverApproved] = useState(false);
   const [driverRecord, setDriverRecord] = useState<import('../lib/api').DriverRecord | null>(null);
   const cfg = DEFAULT_FARE_CONFIG;
@@ -141,6 +143,19 @@ export function SettingsScreen({ user, onUser, onNavigate }: Props) {
             ))}
           </ul>
         )}
+      </div>
+
+      <div className="card">
+        <h3>Live discovery (radar)</h3>
+        <label className="checkbox">
+          <input
+            type="checkbox"
+            checked={presenceOn}
+            onChange={(e) => { setPresenceOn(e.target.checked); setPresenceSetting(e.target.checked); }}
+          />
+          Show my live location to other MetrePi users on the map
+        </label>
+        <p className="hint">Passengers can tap your pin to request you directly; drivers can spot nearby passengers. Only your name, vehicle and rate are shown — never phone or email. Turn off anytime for privacy.</p>
       </div>
 
       <div className="card">

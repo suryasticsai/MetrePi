@@ -46,6 +46,16 @@ describe('backendSync merges', () => {
     expect(mergeBackendRide(expired, { id: 'ride_1', status: 'AGREED', agreedRate: 15 }, []).negotiation.state).toBe('EXPIRED');
   });
 
+  it('ignores declined offers — the passenger ride stays pending, not cancelled', () => {
+    const merged = mergeBackendRide(baseTrip(), { id: 'ride_1', status: 'PENDING', km: 10, rate: 14 }, [
+      { id: 'of1', role: 'passenger', rate: 14, createdAt: 1400, expiresAt: 9000 },
+      { id: 'of2', role: 'driver', rate: 14, status: 'DECLINED', createdAt: 1500, expiresAt: 9000 },
+    ], null, DEFAULT_FARE_CONFIG);
+    expect(merged.negotiation.state).toBe('OFFERED');
+    expect(merged.negotiation.currentOffer?.actor).toBe('passenger');
+    expect(merged.negotiation.offers.map((o) => o.id)).toEqual(['of1']);
+  });
+
   it('dedupes chat by backend message id and keeps local messages', () => {
     const local = [{ id: 'local1', role: 'passenger' as const, name: 'Asha', text: 'Hello', ts: 100 }];
     const merged = mergeBackendMessages(local, [

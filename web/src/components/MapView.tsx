@@ -7,6 +7,15 @@ import type { LatLng } from '../lib/types';
 export interface MapMarker extends LatLng {
   label?: string;
   kind?: 'pickup' | 'drop' | 'driver' | 'track';
+  /** Custom pin HTML (presence badges). */
+  html?: string;
+  /** data-presence-action id for a popup action button. */
+  actionId?: string;
+  actionLabel?: string;
+}
+
+function esc(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
 }
 
 interface Props {
@@ -19,6 +28,8 @@ interface Props {
   track?: LatLng[];
   /** Called when user clicks the map. */
   onPick?: (p: LatLng) => void;
+  /** Called when a marker popup action button (data-presence-action) is tapped. */
+  onMarkerAction?: (id: string) => void;
   height?: number;
   /** Follow (re-center on) first marker of kind 'driver'. */
   followDriver?: boolean;
@@ -39,6 +50,7 @@ export function MapView({
   route,
   track,
   onPick,
+  onMarkerAction,
   height = 260,
   followDriver = false,
   className,
@@ -48,6 +60,8 @@ export function MapView({
   const layersRef = useRef<L.LayerGroup | null>(null);
   const onPickRef = useRef(onPick);
   onPickRef.current = onPick;
+  const onMarkerActionRef = useRef(onMarkerAction);
+  onMarkerActionRef.current = onMarkerAction;
 
   // init once
   useEffect(() => {
@@ -61,6 +75,14 @@ export function MapView({
     // Tap-to-pick attached once at creation, always calling the latest handler.
     map.on('click', (e: L.LeafletMouseEvent) => {
       onPickRef.current?.({ lat: e.latlng.lat, lng: e.latlng.lng });
+    });
+    map.on('popupopen', (ev: L.PopupEvent) => {
+      const el = ev.popup?.getElement() as HTMLElement | undefined;
+      const btn = el?.querySelector?.('[data-presence-action]');
+      btn?.addEventListener('click', () => {
+        const id = btn.getAttribute('data-presence-action');
+        if (id) onMarkerActionRef.current?.(id);
+      });
     });
     mapRef.current = map;
     layersRef.current = group;
@@ -88,13 +110,19 @@ export function MapView({
 
     for (const m of markers) {
       const color = KIND_COLOR[m.kind ?? 'pickup'] ?? '#0969da';
-      const icon = L.divIcon({
-        className: 'map-marker',
-        html: `<span style="background:${color}"></span>`,
-        iconSize: [16, 16],
-        iconAnchor: [8, 8],
-      });
-      L.marker([m.lat, m.lng], { icon }).bindPopup(m.label ?? m.kind ?? '').addTo(group);
+      const icon = m.html
+        ? L.divIcon({ className: 'presence-marker', html: m.html, iconSize: [30, 30], iconAnchor: [15, 15] })
+        : L.divIcon({
+            className: 'map-marker',
+            html: `<span style="background:${color}"></span>`,
+            iconSize: [16, 16],
+            iconAnchor: [8, 8],
+          });
+      const popup = esc(m.label ?? m.kind ?? '')
+        + (m.actionId && m.actionLabel
+          ? `<br/><button type="button" class="btn primary small" style="margin-top:6px" data-presence-action="${esc(m.actionId)}">${esc(m.actionLabel)}</button>`
+          : '');
+      L.marker([m.lat, m.lng], { icon }).bindPopup(popup).addTo(group);
     }
 
     if (route && route.length > 1) {

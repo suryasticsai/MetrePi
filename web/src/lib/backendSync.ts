@@ -83,7 +83,9 @@ export function mergeBackendRide(trip: Trip, ride: BackendRideRecord, offers: Ba
   // Terminal local states are final: a stale backend PENDING row must never
   // resurrect a cancelled/expired ride over and over again.
   if (trip.negotiation.state === 'CANCELLED' || trip.negotiation.state === 'EXPIRED') return trip;
-  const mappedOffers = mapBackendOffers(offers);
+  // Declined offers are a driver passing — never a negotiation round, and the
+  // passenger ride stays alive (PENDING) for the next driver.
+  const mappedOffers = mapBackendOffers((offers || []).filter((o) => String(o.status || '') !== 'DECLINED'));
   const status = str(ride.status).toUpperCase();
   const agreedRate = num(ride.agreedRate) || mappedOffers.slice().reverse().find((o) => o.actor)?.perKmRate || undefined;
   const latest = mappedOffers[mappedOffers.length - 1];

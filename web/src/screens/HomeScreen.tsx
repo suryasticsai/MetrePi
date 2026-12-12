@@ -5,6 +5,9 @@ import { CarIcon, MapIcon, ScanIcon, UserIcon } from '../components/Icons';
 import type { Trip } from '../lib/types';
 import { money } from '../lib/fare';
 import { DEFAULT_CENTER } from '../lib/constants';
+import { usePresence } from '../hooks/usePresence';
+import { toPresenceMarkers } from '../lib/presence';
+import { getUser } from '../lib/api';
 import { RateEditor } from '../components/RateEditor';
 import { BusyButton, RefreshButton } from '../components/ui';
 import { storage } from '../lib/storage';
@@ -38,6 +41,7 @@ export function HomeScreen({ name, history: historyProp, onNavigate, onRateSaved
     setClearing(true);
     setTimeout(() => { setHistory([]); storage.setHistory([]); setClearing(false); }, 450);
   }
+  const { entries: presenceEntries } = usePresence();
   const [me, setMe] = useState<LatLng | null>(null);
   const [meErr, setMeErr] = useState<string | null>(null);
   const [locating, setLocating] = useState(false);
@@ -97,9 +101,19 @@ export function HomeScreen({ name, history: historyProp, onNavigate, onRateSaved
         </div>
         <MapView
           center={me ?? DEFAULT_CENTER}
-          markers={me ? [{ ...me, kind: 'pickup' as const, label: 'You are here' }] : []}
-          height={220}
+          markers={[
+            ...(me ? [{ ...me, kind: 'pickup' as const, label: 'You are here' }] : []),
+            ...toPresenceMarkers(presenceEntries, { meId: getUser()?.id, driverActionLabel: 'Request this driver' }),
+          ]}
+          height={260}
+          onMarkerAction={(driverId) => {
+            const d = presenceEntries.find((e) => e.driverId === driverId);
+            if (!d) return;
+            try { sessionStorage.setItem('mp.targetDriver', JSON.stringify({ driverId: d.driverId, name: d.name, vehicleNo: d.vehicleNo || '' })); } catch { /* ignore */ }
+            onNavigate('ride');
+          }}
         />
+        <p className="hint">Blue pins = drivers live now — tap one to request them directly for your ride.</p>
         <p className="hint" style={{ marginTop: 8 }}>{meErr || (me ? 'Your live location is shown on the map.' : 'Allow location to centre the map on you.')}</p>
         <button type="button" className="btn primary" onClick={() => onNavigate('ride')}>Request a ride here</button>
       </section>

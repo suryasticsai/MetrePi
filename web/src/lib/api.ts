@@ -75,6 +75,20 @@ export interface BackendNotification {
   read?: boolean | string;
 }
 
+/** Public presence entry (no phone/email ever leaves the backend). */
+export interface PresenceEntry {
+  userId: string;
+  driverId?: string;
+  name: string;
+  role: 'driver' | 'passenger' | 'admin';
+  lat: number;
+  lng: number;
+  vehicleNo?: string;
+  vehicleType?: string;
+  preferredRate?: number | string;
+  updatedAt: number;
+}
+
 interface BackendPayload { ok?: boolean; data?: unknown; error?: string }
 declare global { interface Window { MP_BACKEND_URL?: string } }
 
@@ -159,6 +173,9 @@ export const api = {
   listMessages: (rideId: string) => call<Array<{ id?: string; at: number; by: string; name: string; text: string }>>('listMessages', undefined, { rideId }),
   logEvent: (kind: string, p: Record<string, unknown> = {}) => call('appendEvent', { kind, ...p }),
   listNotifications: () => call<BackendNotification[]>('listNotifications'),
+  savePresence: (p: { lat: number; lng: number }) => call('savePresence', p),
+  listPresence: () => call<PresenceEntry[]>('listPresence'),
+  pingDriver: (p: { driverId: string; rideId?: string; from?: string; to?: string; km?: number; rate?: number }) => call<{ ok: boolean; id?: string }>('pingDriver', p),
   saveLocation: (p: { rideId: string; lat: number; lng: number; ts?: number; qrToken?: string }) => call('saveLocation', p),
   getLocations: (rideId: string) => call<Array<{ lat: number; lng: number; ts: number }>>('getLocations', undefined, { rideId }),
   adminListDrivers: () => call<DriverRecord[]>('adminListDrivers'),

@@ -14,7 +14,10 @@ import { storage } from '../lib/storage';
 import { CameraIcon, AlertIcon } from '../components/Icons';
 import { useTripPeer } from '../hooks/useTripPeer';
 import { api, getToken, getUser, isConfigured } from '../lib/api';
-import { parseScannedQr } from '../lib/sharelink';
+import { buildCompactInviteLink, parseScannedQr } from '../lib/sharelink';
+import { shareOrCopy } from '../lib/share';
+import { usePresence } from '../hooks/usePresence';
+import { toPresenceMarkers } from '../lib/presence';
 import { getRoute } from '../lib/osrm';
 import { mergeBackendMessages, mergeBackendRide, mergePings } from '../lib/backendSync';
 import { pushNotification } from '../lib/notifications';
@@ -53,6 +56,7 @@ export function DriverScreen() {
   const lastPingSaveRef = useRef(0);
 
   const driverName = profile.name || getUser()?.name || 'Driver';
+  const { entries: presenceEntries, me: presenceMe } = usePresence();
   const buzz = () => { try { navigator.vibrate?.(60); } catch { /* unsupported */ } };
 
   // persist profile
@@ -249,7 +253,11 @@ export function DriverScreen() {
       void api.sendOffer(bid, offerRate, kind, cur.qrToken).catch(() => {});
       void api.logEvent('negotiation_' + kind, { rideId: bid, rate: offerRate, by: 'driver', name: driverName }).catch(() => {});
     };
-    if (e.type === 'COUNTER') {
+    if (e.type === 'OFFER') {
+      peer.send({ type: 'offer', perKmRate: e.perKmRate, round: next.negotiation.offers.length, tripId: cur.id });
+      postAction('driver', driverName, `${driverName} (Driver) offered ₹${money(e.perKmRate)}/km`);
+      backendOffer('counter', e.perKmRate);
+    } else if (e.type === 'COUNTER') {
       peer.send({ type: 'counter', perKmRate: e.perKmRate, round: next.negotiation.offers.length, tripId: cur.id });
       postAction('driver', driverName, `${driverName} (Driver) countered ₹${money(e.perKmRate)}/km`);
       backendOffer('counter', e.perKmRate);
@@ -260,9 +268,18 @@ export function DriverScreen() {
       postAction('driver', driverName, `${driverName} (Driver) approved ₹${money(agreed)}/km`);
       backendOffer('approve', agreed);
     } else if (e.type === 'CANCEL') {
+      const preAgreement = !['AGREED', 'IN_PROGRESS', 'COMPLETED'].includes(cur.negotiation.state);
       peer.send({ type: 'cancel', tripId: cur.id });
-      postAction('driver', driverName, `${driverName} (Driver) cancelled the ride`);
-      backendOffer('reject', cur.agreedRate ?? cur.suggestedRate);
+      if (preAgreement) {
+        // Declining only passes the ride to other drivers — passenger stays live.
+        postAction('driver', driverName, `${driverName} (Driver) declined — ride passed to other drivers`);
+        backendOffer('decline', cur.agreedRate ?? cur.suggestedRate);
+        setNotice('You declined. The passenger can still get another driver — refer this ride to a nearby friend from the trip card, or scan another QR.');
+        setTimeout(() => { setTrip(null); setInvite(null); connectedRef.current = false; }, 900);
+      } else {
+        postAction('driver', driverName, `${driverName} (Driver) cancelled the ride`);
+        backendOffer('reject', cur.agreedRate ?? cur.suggestedRate);
+      }
     }
   }
 
@@ -420,13 +437,25 @@ export function DriverScreen() {
         </div>
 
         {!agreed && state !== 'CANCELLED' && state !== 'EXPIRED' && (
+          <>
           <NegotiationPanel
             negotiation={trip.negotiation}
             actor="driver"
             onEvent={onNegotiationEvent}
             rateFloor={config.rateFloor}
             rateCeiling={config.rateCeiling}
+            suggestedRate={trip.suggestedRate}
           />
+          {!agreed && (
+            <div className="card">
+              <h3>Can't take this ride?</h3>
+              <p className="hint">Pass it to a nearby driver friend — they can scan/open the same link and negotiate. The passenger's ride stays live either way.</p>
+              <button type="button" className="btn" onClick={() => shareOrCopy({ title: 'MetrePi ride referral', text: `Can you take this ride? Pickup ${trip.pickup.label} → Drop ${trip.drop.label} (${trip.distanceKm.toFixed(1)} km). Open to negotiate:`, url: buildCompactInviteLink(trip, invite?.peerId) })}>
+                Refer this ride to a driver friend
+              </button>
+            </div>
+          )}
+          </>
         )}
 
         {state === 'AGREED' && (
@@ -497,9 +526,20 @@ export function DriverScreen() {
   }
 
   // ------------------------------ scan ------------------------------
+  const passengerPresence = presenceEntries.filter((e) => e.role === 'passenger');
   return (
     <div className="screen">
       {profileCard}
+
+      <div className="card">
+        <h3>Passengers nearby right now</h3>
+        <p className="hint">Green pins are passengers with the app open. Scan a QR — or check Requests — to grab a ride and negotiate.</p>
+        <MapView
+          center={passengerPresence[0] ?? presenceMe ?? { lat: 17.3299, lng: 78.467 }}
+          markers={toPresenceMarkers(passengerPresence, { meId: getUser()?.id })}
+          height={220}
+        />
+      </div>
 
       <div className="card">
         <h3>Scan passenger QR</h3>

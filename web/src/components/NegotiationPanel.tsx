@@ -14,6 +14,8 @@ interface Props {
   rateCeiling: number;
   /** Disable manual controls (e.g. when driving a local demo). */
   disabled?: boolean;
+  /** Starting rate for a first offer (no offers yet). */
+  suggestedRate?: number;
 }
 
 /** README: 60s per offer. Re-render countdown. */
@@ -28,7 +30,7 @@ function useCountdown(expiresAt?: number): number {
   return Math.max(0, Math.round((expiresAt - Date.now()) / 1000));
 }
 
-export function NegotiationPanel({ negotiation, actor, onEvent, rateFloor, rateCeiling, disabled }: Props) {
+export function NegotiationPanel({ negotiation, actor, onEvent, rateFloor, rateCeiling, disabled, suggestedRate }: Props) {
   const { state, currentOffer, offers } = negotiation;
   const [counterRate, setCounterRate] = useState<string>('');
   const [busyAction, setBusyAction] = useState<'accept' | 'counter' | 'cancel' | ''>('');
@@ -128,9 +130,40 @@ export function NegotiationPanel({ negotiation, actor, onEvent, rateFloor, rateC
         <p className="hint">Waiting for {actor === 'passenger' ? 'driver' : 'passenger'} to respond…</p>
       )}
 
+      {state === 'DRIVER_JOINED' && (
+        <div className="neg-actions">
+          <p className="hint">No offer yet — {actor === 'driver' ? 'send your per-km price to start the negotiation' : 'send your per-km offer to the driver'}.</p>
+          <div className="counter-row">
+            <label className="rate-label">
+              {actor === 'driver' ? 'Your price' : 'Your offer'} ₹/km ({rateFloor}–{rateCeiling})
+              <input
+                type="number"
+                inputMode="decimal"
+                min={rateFloor}
+                max={rateCeiling}
+                step={0.5}
+                value={counterRate || (suggestedRate ? String(suggestedRate) : '')}
+                disabled={disabled}
+                onChange={(e) => setCounterRate(e.target.value)}
+                placeholder={suggestedRate ? String(suggestedRate) : 'e.g. 14'}
+              />
+            </label>
+            <BusyButton
+              className="primary"
+              busy={busyAction === 'counter'}
+              busyLabel="Sending…"
+              disabled={disabled || !(Number(counterRate || suggestedRate) >= rateFloor && Number(counterRate || suggestedRate) <= rateCeiling)}
+              onClick={() => fire('counter', { type: 'OFFER', actor, perKmRate: Number(counterRate || suggestedRate) })}
+            >
+              Send offer
+            </BusyButton>
+          </div>
+        </div>
+      )}
+
       {state !== 'COMPLETED' && state !== 'CANCELLED' && state !== 'EXPIRED' && (
-        <BusyButton className="danger" busy={busyAction === 'cancel'} busyLabel="Cancelling…" disabled={disabled} onClick={() => fire('cancel', { type: 'CANCEL' })}>
-          Cancel ride
+        <BusyButton className="danger" busy={busyAction === 'cancel'} busyLabel={actor === 'driver' ? 'Declining…' : 'Cancelling…'} disabled={disabled} onClick={() => fire('cancel', { type: 'CANCEL' })}>
+          {actor === 'driver' && state !== 'AGREED' && state !== 'IN_PROGRESS' ? 'Decline this ride' : 'Cancel ride'}
         </BusyButton>
       )}
 
