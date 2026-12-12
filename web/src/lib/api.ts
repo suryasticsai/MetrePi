@@ -99,10 +99,17 @@ export async function call<T = unknown>(action: string, payload?: unknown, param
   Object.entries(params || {}).forEach(([k, v]) => q.set(k, String(v)));
   const token = getToken();
   if (token) q.set('token', token);
-  const init: RequestInit = { method: payload ? 'POST' : 'GET' };
-  if (payload) {
+  // Small payloads travel as a GET `data=` query param: POST bodies can be
+  // lost across the Apps Script redirect in some browsers (empty email/PIN
+  // errors). The backend parses `data` in both doGet and doPost. Large
+  // payloads (file uploads) still POST as before.
+  const body = payload ? JSON.stringify(payload) : '';
+  const viaQuery = !!payload && body.length <= 6000;
+  if (viaQuery) q.set('data', body);
+  const init: RequestInit = { method: payload && !viaQuery ? 'POST' : 'GET' };
+  if (payload && !viaQuery) {
     init.headers = { 'Content-Type': 'text/plain;charset=utf-8' };
-    init.body = JSON.stringify(payload);
+    init.body = body;
   }
   let text = '';
   try {

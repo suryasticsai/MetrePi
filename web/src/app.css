@@ -499,14 +499,17 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* ---------- PIN / OTP inputs: comfy digit spacing ---------- */
 .pin-input {
-  letter-spacing: .45em;
-  text-indent: .45em;
+  letter-spacing: .55em;
+  text-indent: .55em;
   text-align: center;
-  font-size: 19px;
+  font-size: 20px;
   font-weight: 800;
-  padding: 13px 12px;
+  padding: 14px 12px;
 }
-.otp-input { letter-spacing: .3em; text-indent: .3em; }
+.otp-input { letter-spacing: .35em; text-indent: .35em; }
+/* breathing room after PIN fields, before action buttons (e.g. Send OTP) */
+.auth-card .btn { margin-top: 14px; }
+.auth-card .field-row { margin-bottom: 4px; }
 
 /* ---------- Ride summary addresses: one tidy line ---------- */
 .route-line { min-width: 0; }

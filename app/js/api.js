@@ -27,8 +27,13 @@
     const q = new URLSearchParams(Object.assign({ action }, params || {}));
     const token = getToken();
     if (token) q.set('token', token);
-    const init = { method: payload ? 'POST' : 'GET' };
-    if (payload) { init.headers = { 'Content-Type': 'text/plain;charset=utf-8' }; init.body = JSON.stringify(payload); }
+    // Small payloads via GET `data=` (backend parses it in doGet/doPost):
+    // POST bodies can be lost across the Apps Script redirect in some browsers.
+    const body = payload ? JSON.stringify(payload) : '';
+    const viaQuery = !!payload && body.length <= 6000;
+    if (viaQuery) q.set('data', body);
+    const init = { method: payload && !viaQuery ? 'POST' : 'GET' };
+    if (payload && !viaQuery) { init.headers = { 'Content-Type': 'text/plain;charset=utf-8' }; init.body = body; }
     let res, text;
     try {
       res = await fetch(base + (base.includes('?') ? '&' : '?') + q.toString(), init);

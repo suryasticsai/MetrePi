@@ -172,17 +172,39 @@ function emailLayout_(heading, inner) {
 }
 
 function logoBlob_() {
-  try {
-    var r = UrlFetchApp.fetch(EMAIL_LOGO, { muteHttpExceptions: true });
-    if (r.getResponseCode() === 200) return r.getBlob().setName('metrepi-logo.png');
-  } catch (e) {}
+  // Small resized logo first (reliable inline CID in Gmail), then the full logo
+  // from two CDNs. Remote <img> alone is blocked by Gmail by default, which is
+  // why the logo previously appeared missing.
+  var candidates = [
+    'https://images.weserv.nl/?url=cdn.jsdelivr.net/gh/suryasticsai/MetrePi@main/metrepi-logo.png&w=160&output=png',
+    'https://cdn.jsdelivr.net/gh/suryasticsai/MetrePi@main/metrepi-logo.png',
+    EMAIL_LOGO
+  ];
+  for (var i = 0; i < candidates.length; i++) {
+    try {
+      var r = UrlFetchApp.fetch(candidates[i], { muteHttpExceptions: true, followRedirects: true });
+      if (r.getResponseCode() === 200) {
+        var blob = r.getBlob();
+        var ct = '';
+        try { ct = r.getHeaders()['Content-Type'] || ''; } catch (e2) {}
+        if (!ct || ct.indexOf('image/') === 0) return blob.setName('metrepi-logo.png').setContentType('image/png');
+      }
+    } catch (e) {}
+  }
   return null;
 }
 
 function sendMail_(to, subject, text, html) {
   // Inline the logo as a CID attachment so it shows even when remote images are blocked.
   var logo = logoBlob_();
-  var htmlBody = logo ? String(html).split(EMAIL_LOGO).join('cid:logo') : html;
+  var htmlBody;
+  if (logo) {
+    htmlBody = String(html).split(EMAIL_LOGO).join('cid:logo');
+  } else {
+    // Never show a broken image: swap the <img> for a styled monogram.
+    var monogram = '<div style="width:64px;height:64px;margin:0 auto 10px;border-radius:50%;background:#f5a524;color:#0f6b5c;font-size:26px;font-weight:900;line-height:64px;border:3px solid rgba(255,255,255,.35)">M</div>';
+    htmlBody = String(html).replace(/<img[^>]*>/, monogram);
+  }
   var opts = { to: to, subject: subject, body: text, htmlBody: htmlBody, name: 'MetrePi' };
   if (logo) opts.inlineImages = { logo: logo };
   try {
@@ -754,7 +776,24 @@ function upiLink(params) {
 }
 
 /* ------------------------- HTTP ------------------------- */
-function doGet(e) { return handle((e && e.parameter) || {}); }
+// Payload can also arrive as a `data` query parameter (JSON). Browsers may drop
+// POST bodies across the Apps Script redirect in some environments, which made
+// every write arrive empty ("Enter email or phone number", invalid email…).
+// Clients now send small payloads via GET `data=`; large ones still use POST.
+function payloadFrom_(params) {
+  var payload = {};
+  try {
+    if (params.data) payload = JSON.parse(String(params.data));
+    if (!params.action && payload.action) params.action = payload.action;
+    if (!params.token && payload.token) params.token = payload.token;
+  } catch (err) {}
+  return payload;
+}
+
+function doGet(e) {
+  var params = (e && e.parameter) || {};
+  return handle(params, payloadFrom_(params));
+}
 function doPost(e) {
   var params = (e && e.parameter) || {};
   var payload = {};
@@ -763,6 +802,7 @@ function doPost(e) {
     if (!params.action && payload.action) params.action = payload.action;
     if (!params.token && payload.token) params.token = payload.token;
   } catch (err) {}
+  if (!Object.keys(payload).length) payload = payloadFrom_(params);
   return handle(params, payload);
 }
 
