@@ -1,5 +1,6 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
+import { CompressIcon, ExpandIcon, LocateIcon } from './Icons';
 import 'leaflet/dist/leaflet.css';
 import { OSM_ATTRIBUTION, OSM_TILE_URL } from '../lib/constants';
 import type { LatLng } from '../lib/types';
@@ -42,6 +43,8 @@ interface Props {
   /** Follow (re-center on) first marker of kind 'driver'. */
   followDriver?: boolean;
   className?: string;
+  /** Show recenter + fullscreen controls. */
+  controls?: boolean;
 }
 
 const KIND_COLOR: Record<string, string> = {
@@ -53,7 +56,7 @@ const KIND_COLOR: Record<string, string> = {
 
 export function MapView({
   center,
-  zoom = 15,
+  zoom = 16,
   markers = [],
   route,
   track,
@@ -62,7 +65,10 @@ export function MapView({
   height = 260,
   followDriver = false,
   className,
+  controls = false,
 }: Props) {
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [isFs, setIsFs] = useState(false);
   const elRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layersRef = useRef<L.LayerGroup | null>(null);
@@ -178,5 +184,40 @@ export function MapView({
     }
   }, [markers, route, track, followDriver]);
 
-  return <div ref={elRef} className={`map ${className ?? ''}`} style={{ height, cursor: onPick ? 'crosshair' : undefined }} />;
+  useEffect(() => {
+    if (!controls) return;
+    const onFs = () => {
+      setIsFs(!!document.fullscreenElement);
+      setTimeout(() => mapRef.current?.invalidateSize(), 350);
+    };
+    document.addEventListener('fullscreenchange', onFs);
+    return () => document.removeEventListener('fullscreenchange', onFs);
+  }, [controls]);
+
+  function toggleFullscreen() {
+    const wrap = wrapRef.current;
+    if (!wrap) return;
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+    else void wrap.requestFullscreen?.().catch(() => {});
+  }
+  function recenter() {
+    const map = mapRef.current;
+    if (!map) return;
+    map.setView([safeCenter.lat, safeCenter.lng], Math.max(map.getZoom(), 16), { animate: true });
+    setTimeout(() => map.invalidateSize(), 300);
+  }
+
+  return (
+    <div ref={wrapRef} className={`map-wrap ${className ?? ''}`}>
+      <div ref={elRef} className="map" style={{ height, cursor: onPick ? 'crosshair' : undefined }} />
+      {controls && (
+        <div className="map-controls">
+          <button type="button" className="map-ctl" onClick={recenter} aria-label="Recenter map" title="Recenter"><LocateIcon size={17} /></button>
+          <button type="button" className="map-ctl" onClick={toggleFullscreen} aria-label={isFs ? 'Minimize map' : 'Fullscreen map'} title={isFs ? 'Minimize' : 'Fullscreen'}>
+            {isFs ? <CompressIcon size={17} /> : <ExpandIcon size={17} />}
+          </button>
+        </div>
+      )}
+    </div>
+  );
 }

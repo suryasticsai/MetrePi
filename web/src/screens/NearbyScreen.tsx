@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { MapView } from '../components/MapView';
 import { NearbyDrivers } from '../components/NearbyDrivers';
 import { usePresence } from '../hooks/usePresence';
@@ -15,6 +15,15 @@ interface Props { onNavigate: (t: Tab) => void }
 export function NearbyScreen({ onNavigate }: Props) {
   const { entries, me } = usePresence();
   const [focus, setFocus] = useState<LatLng | null>(null);
+  const [gpsFrom, setGpsFrom] = useState<LatLng | null>(null);
+  useEffect(() => {
+    if (!navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition(
+      (p) => setGpsFrom({ lat: p.coords.latitude, lng: p.coords.longitude }),
+      () => { /* distances fall back to presence self-position */ },
+      { timeout: 8000 },
+    );
+  }, []);
   const myId = getUser()?.id;
   const drivers = entries.filter((e) => e.role === 'driver' && e.userId !== myId);
   const passengers = entries.filter((e) => e.role === 'passenger' && e.userId !== myId);
@@ -37,6 +46,8 @@ export function NearbyScreen({ onNavigate }: Props) {
     );
   }
 
+  const myGps: LatLng | null = gpsFrom ?? (me ? { lat: me.lat, lng: me.lng } : null);
+
   return (
     <div className="screen">
       <div className="card">
@@ -45,24 +56,29 @@ export function NearbyScreen({ onNavigate }: Props) {
           <span className="pill">{drivers.length} driver{drivers.length === 1 ? '' : 's'} · {passengers.length} passenger{passengers.length === 1 ? '' : 's'}</span>
         </div>
         {!isConfigured() && <p className="hint error">Backend is not configured in this build, so live discovery is unavailable.</p>}
-        <MapView
+        <p className="hint">Drivers near you, nearest first — distance is from your current GPS. Tap <b>Pin</b> to jump the map below to them.</p>
+      </div>
+
+      <NearbyDrivers
+        drivers={drivers}
+        from={myGps}
+        onPin={(d) => setFocus({ lat: d.lat, lng: d.lng })}
+        onRequest={requestDriver}
+      />
+
+      <div className="card">
+        <h3>Live map</h3>
+        <MapView controls
           center={center}
           markers={toPresenceMarkers(entries, { meId: myId, driverActionLabel: 'Request this driver' })}
-          height={320}
+          height={300}
           onMarkerAction={(driverId) => {
             const d = entries.find((e) => e.driverId === driverId);
             if (d) requestDriver(d);
           }}
         />
-        <p className="hint">Blue pins are drivers, green pins are passengers — all live within the last few minutes. Tap a blue pin (or a card below) to request that driver for your ride.</p>
+        <p className="hint">Blue pins are drivers, green pins are passengers — updated live as people move.</p>
       </div>
-
-      <NearbyDrivers
-        drivers={drivers}
-        from={me ? { lat: me.lat, lng: me.lng } : null}
-        onPin={(d) => setFocus({ lat: d.lat, lng: d.lng })}
-        onRequest={requestDriver}
-      />
       {drivers.length === 0 && (
         <div className="card">
           <p className="hint">No drivers are broadcasting right now. Keep this page open — pins appear live as drivers come online. You can also book a ride and the radar will search for you.</p>

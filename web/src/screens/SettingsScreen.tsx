@@ -8,7 +8,7 @@ import { randomId } from '../lib/ids';
 import { RateEditor } from '../components/RateEditor';
 import { DriverQrCard } from '../components/DriverQrCard';
 import { BusyButton, RefreshButton } from '../components/ui';
-import { BellIcon, PinIcon, SettingsIcon, ShieldIcon } from '../components/Icons';
+import { BellIcon, CameraIcon, PinIcon, SettingsIcon, ShieldIcon } from '../components/Icons';
 import { pushNotification } from '../lib/notifications';
 import { presenceSettingOn, setPresenceSetting } from '../hooks/usePresence';
 import type { Tab } from '../components/BottomNav';
@@ -20,6 +20,26 @@ interface Props {
 }
 
 interface SavedPlace { id: string; label: string; lat: number; lng: number }
+
+function resizeImage(file: File, max = 256): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const scale = Math.min(1, max / Math.max(img.width, img.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
+      const ctx = canvas.getContext('2d');
+      URL.revokeObjectURL(url);
+      if (!ctx) { reject(new Error('Could not read image')); return; }
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      resolve(canvas.toDataURL('image/jpeg', 0.85));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Not an image')); };
+    img.src = url;
+  });
+}
 
 /** Settings: rate, saved places, emergency contact, backend health, account. */
 export function SettingsScreen({ user, onUser, onNavigate }: Props) {
@@ -35,6 +55,39 @@ export function SettingsScreen({ user, onUser, onNavigate }: Props) {
   const [driverApproved, setDriverApproved] = useState(false);
   const [driverRecord, setDriverRecord] = useState<import('../lib/api').DriverRecord | null>(null);
   const cfg = DEFAULT_FARE_CONFIG;
+  const [editName, setEditName] = useState(user?.name || '');
+  const [editUpi, setEditUpi] = useState(user?.upiId || '');
+  const [avatar, setAvatar] = useState(localStorage.getItem('mp2.avatar') || '');
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileNote, setProfileNote] = useState('');
+  useEffect(() => { setEditName(user?.name || ''); setEditUpi(user?.upiId || ''); }, [user?.name, user?.upiId]);
+
+  async function saveProfile() {
+    if (!user) return;
+    setSavingProfile(true);
+    setProfileNote('');
+    try {
+      const u = await api.registerUser({ name: editName.trim(), upiId: editUpi.trim(), preferredRate: user.preferredRate || 12 });
+      setUser(u);
+      onUser(u);
+      setProfileNote('Profile saved.');
+      pushNotification('Profile updated', 'Your details were saved.', 'profile');
+    } catch (e) {
+      setProfileNote(e instanceof Error ? e.message : 'Could not save profile');
+    } finally { setSavingProfile(false); }
+  }
+  async function pickAvatar(e: React.ChangeEvent<HTMLInputElement>) {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    try {
+      const data = await resizeImage(f);
+      setAvatar(data);
+      localStorage.setItem('mp2.avatar', data);
+      setProfileNote('Photo updated on this device.');
+    } catch (err) {
+      setProfileNote(err instanceof Error ? err.message : 'Not an image');
+    }
+  }
 
   useEffect(() => { storage.setEmergencyContact(emergency); }, [emergency]);
   useEffect(() => { storage.setSavedPlaces(places); }, [places]);
@@ -118,6 +171,25 @@ export function SettingsScreen({ user, onUser, onNavigate }: Props) {
         </div>
         {!user && <p className="hint">Sign in from the Account tab to sync your rate, KYC and rides.</p>}
       </div>
+
+      {user && (
+        <div className="card">
+          <h3>Edit profile</h3>
+          <div className="avatar-edit">
+            {avatar ? <img className="avatar-lg" src={avatar} alt="Avatar" /> : <div className="avatar-lg">{(user.name || 'MP').slice(0, 2).toUpperCase()}</div>}
+            <label className="btn ghost small"><CameraIcon size={14} /> Change photo<input type="file" accept="image/*" onChange={pickAvatar} hidden /></label>
+          </div>
+          <label className="field-label">Name</label>
+          <input value={editName} onChange={(e) => setEditName(e.target.value)} />
+          <label className="field-label">UPI ID (for payouts / receiving fare)</label>
+          <input value={editUpi} onChange={(e) => setEditUpi(e.target.value)} placeholder="name@upi" />
+          <div className="row small">
+            <BusyButton className="primary" busy={savingProfile} busyLabel="Saving…" onClick={saveProfile}>Save profile</BusyButton>
+            <button type="button" className="btn ghost" onClick={() => onNavigate('account')}>View profile card</button>
+          </div>
+          {profileNote && <p className="hint" role="status">{profileNote}</p>}
+        </div>
+      )}
 
       <div className="card">
         <h3>Price per km</h3>

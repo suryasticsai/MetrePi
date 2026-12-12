@@ -39,7 +39,8 @@ export function NearbyDrivers({ drivers, from, onPin, onRequest }: Props) {
                 {d.preferredRate ? ` · ₹${money(Number(d.preferredRate))}/km` : ''}
               </div>
               <div className="hint" style={{ margin: 0 }}>
-                <PinIcon size={11} /> {km !== null ? `${km.toFixed(1)} km from you` : 'nearby'}
+                <PinIcon size={11} /> {km !== null ? `${km.toFixed(1)} km from your GPS` : 'nearby right now'}
+                <span className="coords"> · {d.lat.toFixed(4)}, {d.lng.toFixed(4)}</span>
               </div>
             </div>
             <div className="nearby-actions">

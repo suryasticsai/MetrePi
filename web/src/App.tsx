@@ -194,7 +194,7 @@ export function App() {
           {tab === 'admin' && <AdminScreen user={user} onNavigate={setTab} />}
           {tab === 'account' && (
             user ? (
-              <ProfileCard user={user} onUser={setUser} onLogout={signOut} onOpenAdmin={() => setTab('admin')} />
+              <ProfileCard user={user} onUser={setUser} onLogout={signOut} onOpenAdmin={() => setTab('admin')} onOpenSettings={() => setTab('settings')} />
             ) : (
               <AuthCard onAuth={(u) => setUser(u)} />
             )

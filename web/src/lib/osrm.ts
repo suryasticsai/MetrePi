@@ -2,8 +2,16 @@ import { OSRM_BASE_URL } from './constants';
 import { fallbackRoadDistanceKm, haversineKm, isValidLatLng } from './geo';
 import type { LatLng } from './types';
 
+export interface RouteOption {
+  distanceKm: number;
+  durationSec?: number;
+  geometry?: number[][];
+  /** OSRM summary (main roads on this route), when available. */
+  label?: string;
+}
+
 export interface RouteResult {
-  /** Road distance in km. */
+  /** Road distance in km (shortest route). */
   distanceKm: number;
   /** Route duration in seconds. */
   durationSec?: number;
@@ -11,6 +19,8 @@ export interface RouteResult {
   geometry?: number[][];
   /** 'osrm' = real routed distance; 'straight-line' = haversine fallback. */
   source: 'osrm' | 'straight-line';
+  /** Alternative routes (excluding the shortest, which is the main result). */
+  alternatives?: RouteOption[];
 }
 
 /**
@@ -30,13 +40,20 @@ export async function getRoute(from: LatLng, to: LatLng, signal?: AbortSignal): 
     if (!res.ok) throw new Error(`OSRM ${res.status}`);
     const data = (await res.json()) as OsrmResponse;
     // prefer the shortest route by distance for a fair per-km price
-    const route = (data.routes || []).slice().sort((a, b) => a.distance - b.distance)[0];
+    const routes = (data.routes || []).slice().sort((a, b) => a.distance - b.distance);
+    const route = routes[0];
     if (!route || typeof route.distance !== 'number') throw new Error('OSRM no route');
+    const toOption = (r: NonNullable<OsrmResponse['routes']>[number]): RouteOption => ({
+      distanceKm: r.distance / 1000,
+      durationSec: typeof r.duration === 'number' ? r.duration : undefined,
+      geometry: r.geometry?.coordinates,
+      label: (r as { summary?: string }).summary || undefined,
+    });
+    const alternatives = routes.slice(1, 3).filter((r) => typeof r.distance === 'number').map(toOption);
     return {
-      distanceKm: route.distance / 1000,
-      durationSec: typeof route.duration === 'number' ? route.duration : undefined,
-      geometry: route.geometry?.coordinates,
+      ...toOption(route),
       source: 'osrm',
+      ...(alternatives.length ? { alternatives } : {}),
     };
   } catch (err) {
     if ((err as Error).name === 'AbortError') throw err;

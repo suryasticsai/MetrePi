@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, getUser, isConfigured, type BackendRideRecord } from '../lib/api';
+import { api, getToken, getUser, isConfigured, type BackendRideRecord } from '../lib/api';
 import { backendRideToTrip } from '../lib/backendSync';
 import { buildInvite } from '../lib/qr';
 import { money } from '../lib/fare';
@@ -35,6 +35,7 @@ export function RequestsScreen({ onJoin, onNavigate }: Props) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
+  const [myDriverId, setMyDriverId] = useState('');
   const user = getUser();
 
   const load = useCallback(async (isRefresh = false) => {
@@ -49,6 +50,9 @@ export function RequestsScreen({ onJoin, onNavigate }: Props) {
       const o = await api.listOpenRides();
       setOpen(o);
     } catch { setOpen([]); }
+    if (getToken()) {
+      try { const me = await api.me(); if (me.driver?.id) setMyDriverId(me.driver.id); } catch { /* passenger-only */ }
+    }
     setLoading(false);
     setRefreshing(false);
   }, []);
@@ -128,6 +132,7 @@ export function RequestsScreen({ onJoin, onNavigate }: Props) {
                   <li key={r.id}>
                     <span><b>{String(r.from || 'Pickup')}</b> → {String(r.to || 'Drop')}</span>
                     <span className="hint">{statusLabel(r.status)} · {Number(r.km || 0).toFixed(1)} km · ₹{money(Number(r.agreedRate || r.rate || 0))}/km{r.driverName ? ` · ${r.driverName}` : ''} · {r.createdAt ? formatTime(Number(r.createdAt)) : ''}</span>
+                    {myDriverId && r.driverId === myDriverId && <span className="badge">Requested for you</span>}
                     {r.finalFare ? <strong>₹{money(Number(r.finalFare))}</strong> : null}
                     <div className="row small" style={{ marginTop: 4 }}>
                       <button type="button" className="btn ghost small" onClick={() => void toggleDetail(r)} aria-expanded={expandedId === r.id}>{expandedId === r.id ? 'Hide details' : 'View details'}</button>

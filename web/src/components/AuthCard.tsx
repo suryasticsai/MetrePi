@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api, isConfigured, setToken, setUser, type AccountUser } from '../lib/api';
 import { MailIcon, LockIcon, UserIcon, PhoneIcon, CheckIcon, UsersIcon, TruckIcon } from './Icons';
 import { BusyButton } from './ui';
@@ -20,6 +20,18 @@ export function AuthCard({ onAuth }: Props) {
   const [pin, setPin] = useState('');
   const [pin2, setPin2] = useState('');
   const [otp, setOtp] = useState('');
+  const [otpDeadline, setOtpDeadline] = useState(0);
+  const [otpNow, setOtpNow] = useState(Date.now());
+  useEffect(() => {
+    if (!otpDeadline) return;
+    const t = setInterval(() => setOtpNow(Date.now()), 500);
+    return () => clearInterval(t);
+  }, [otpDeadline]);
+  const otpSecsLeft = otpDeadline ? Math.max(0, Math.ceil((otpDeadline - otpNow) / 1000)) : 0;
+  const otpExpired = otpDeadline > 0 && otpSecsLeft === 0;
+  const otpTimerText = otpDeadline
+    ? (otpExpired ? 'OTP expired — tap Resend for a fresh code.' : `Code expires in ${Math.floor(otpSecsLeft / 60)}:${String(otpSecsLeft % 60).padStart(2, '0')}`)
+    : '';
   const [name, setName] = useState('');
   const [intent, setIntent] = useState<'passenger' | 'driver' | 'both'>('passenger');
 
@@ -61,6 +73,12 @@ export function AuthCard({ onAuth }: Props) {
     setError('');
     setOtp('');
     setOtpSent(false);
+    setOtpDeadline(0);
+  }
+  function markOtpSent() {
+    markOtpSent();
+    setOtpDeadline(Date.now() + 5 * 60 * 1000);
+    setOtpNow(Date.now());
   }
 
   const loginPin = () => run('login', async () => {
@@ -72,7 +90,7 @@ export function AuthCard({ onAuth }: Props) {
   const sendLoginOtp = () => run('otp', async () => {
     const e = loginIdError(); if (e) throw new Error(e);
     await api.sendOtp(idIsEmail ? { email: idTrim, purpose: 'login' } : { phone: digits(idTrim), purpose: 'login' });
-    setOtpSent(true);
+    markOtpSent();
   });
   const verifyLoginOtp = () => run('verify', async () => {
     const e = loginIdError(); if (e) throw new Error(e);
@@ -82,7 +100,7 @@ export function AuthCard({ onAuth }: Props) {
   const sendSignupOtp = () => run('otp', async () => {
     const e = signupError(); if (e) throw new Error(e);
     await api.sendOtp({ email: email.trim(), purpose: 'signup' });
-    setOtpSent(true);
+    markOtpSent();
   });
   const signup = () => run('signup', async () => {
     const e = signupError(); if (e) throw new Error(e);
@@ -129,7 +147,9 @@ export function AuthCard({ onAuth }: Props) {
             <>
               <label className="field-label">OTP sent to your mail</label>
               <input inputMode="numeric" maxLength={6} className="pin-input otp-input" value={otp} onChange={(e) => { setOtp(e.target.value.replace(/\D/g, '')); setError(''); }} placeholder="6-digit OTP" autoComplete="one-time-code" />
-              <BusyButton className="primary" busy={busy === 'verify'} busyLabel="Verifying…" disabled={otp.length !== 6} progress={busy === 'verify' ? 65 : undefined} onClick={verifyLoginOtp}>Verify &amp; login</BusyButton>
+              {otpTimerText && <p className={`hint ${otpExpired ? 'error' : ''}`} role="status">{otpTimerText}</p>}
+              <BusyButton className="primary" busy={busy === 'verify'} busyLabel="Verifying…" disabled={otp.length !== 6 || otpExpired} progress={busy === 'verify' ? 65 : undefined} onClick={verifyLoginOtp}>Verify &amp; login</BusyButton>
+              <BusyButton className="ghost small" busy={busy === 'otp'} busyLabel="Resending…" progress={busy === 'otp' ? 55 : undefined} onClick={sendLoginOtp}>Resend OTP</BusyButton>
             </>
           )}
           <p className="hint">New here? <a href="#signup" onClick={(e) => { e.preventDefault(); switchMode('signup'); }}>Create an account</a></p>
@@ -164,7 +184,9 @@ export function AuthCard({ onAuth }: Props) {
             <>
               <label className="field-label">Email verification OTP</label>
               <input inputMode="numeric" maxLength={6} className="pin-input otp-input" value={otp} onChange={(e) => { setOtp(e.target.value.replace(/\D/g, '')); setError(''); }} placeholder="6-digit OTP" autoComplete="one-time-code" />
-              <BusyButton className="primary" busy={busy === 'signup'} busyLabel="Creating account…" disabled={otp.length !== 6} progress={busy === 'signup' ? 70 : undefined} onClick={signup}>Sign up</BusyButton>
+              {otpTimerText && <p className={`hint ${otpExpired ? 'error' : ''}`} role="status">{otpTimerText}</p>}
+              <BusyButton className="primary" busy={busy === 'signup'} busyLabel="Creating account…" disabled={otp.length !== 6 || otpExpired} progress={busy === 'signup' ? 70 : undefined} onClick={signup}>Sign up</BusyButton>
+              <BusyButton className="ghost small" busy={busy === 'otp'} busyLabel="Resending…" progress={busy === 'otp' ? 55 : undefined} onClick={sendSignupOtp}>Resend OTP</BusyButton>
             </>
           )}
           <p className="hint">Already registered? <a href="#login" onClick={(e) => { e.preventDefault(); switchMode('login'); }}>Login</a></p>

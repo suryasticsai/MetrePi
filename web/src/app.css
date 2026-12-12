@@ -572,6 +572,35 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .nearby-main { flex: 1; min-width: 0; }
 .nearby-actions { display: grid; gap: 6px; flex-shrink: 0; }
 
+/* ---------- Map controls (recenter / fullscreen) ---------- */
+.map-wrap { position: relative; }
+.map-wrap .map { margin: 10px 0; }
+.map-controls {
+  position: absolute; top: 18px; right: 18px; z-index: 1000;
+  display: flex; flex-direction: column; gap: 6px;
+}
+.map-ctl {
+  width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--border);
+  background: var(--card); color: var(--fg); display: grid; place-items: center; cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0,0,0,.18);
+}
+.map-ctl:hover { color: var(--primary); border-color: var(--primary); }
+.map-wrap:fullscreen { background: var(--bg); padding: 8px; height: 100%; }
+.map-wrap:fullscreen .map { height: 100% !important; margin: 0; }
+
+/* ---------- Receipt (PDF export) ---------- */
+.receipt { border: 1px solid var(--border); border-radius: 14px; padding: 14px; background: var(--card); display: grid; gap: 6px; }
+.receipt-head { display: flex; align-items: center; gap: 10px; }
+.receipt-logo { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; }
+.receipt-driver { display: flex; align-items: center; gap: 10px; }
+.receipt-photo { width: 52px; height: 52px; border-radius: 50%; object-fit: cover; }
+
+/* ---------- Profile header tidiness ---------- */
+.profile-id { min-width: 0; }
+.profile-id h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profile-vehicle { margin: 0; font-weight: 800; color: var(--primary); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profile-email { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+
 /* ---------- Ride summary addresses: one tidy line ---------- */
 .route-line { min-width: 0; }
 .route-line > span:last-child {

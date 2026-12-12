@@ -85,6 +85,8 @@ export interface Trip {
   distanceKm: number;
   routeGeometry?: number[][];
   routeDurationSec?: number;
+  /** Alternative routes (driver/passenger can switch the green line to a shortcut). */
+  routeAlternatives?: Array<{ distanceKm: number; durationSec?: number; geometry?: number[][]; label?: string }>;
   suggestedRate: number;
   agreedRate?: number;
   negotiation: Negotiation;
@@ -133,6 +135,7 @@ export type PeerMessage =
   | { type: 'end'; tripId: string; ts: number }
   | { type: 'sos'; tripId: string; ts: number; lat?: number; lng?: number }
   | { type: 'chat'; tripId: string; role: Role; name: string; text: string; ts: number; id?: string }
+  | { type: 'route'; tripId: string; distanceKm: number; geometry?: number[][]; durationSec?: number }
   | { type: 'startRequest'; tripId: string; otp: string }
   | { type: 'startError'; tripId: string; reason: string };
 

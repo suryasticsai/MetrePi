@@ -12,7 +12,8 @@ import { calculateFare, clampRate, money, suggestedRateBand } from '../lib/fare'
 import { buildCompactInviteLink } from '../lib/sharelink';
 import { getRoute, type RouteResult } from '../lib/osrm';
 import { shareOrCopy } from '../lib/share';
-import { reverseGeocode } from '../lib/geocode';
+import { currentLocation, reverseGeocode } from '../lib/geocode';
+import { haversineKm } from '../lib/geo';
 import { applyEvent, createTrip, openingOffer } from '../lib/trip';
 import { storage } from '../lib/storage';
 import { randomId } from '../lib/ids';
@@ -70,6 +71,16 @@ export function PassengerScreen() {
   const passengerName = getUser()?.name || storage.getPassengerName() || 'Passenger';
   const { entries: presenceEntries } = usePresence();
   const [radarKm, setRadarKm] = useState(5);
+  const [targetDriverName, setTargetDriverName] = useState<string>(() => {
+    try { return (JSON.parse(sessionStorage.getItem('mp.targetDriver') || 'null') as { name?: string } | null)?.name || ''; } catch { return ''; }
+  });
+  const [autoSearching, setAutoSearching] = useState(false);
+  const [routeIdx, setRouteIdx] = useState(0);
+
+  // The "Requested <driver>…" banner must not linger once the ride is agreed/live.
+  useEffect(() => {
+    if (['AGREED', 'IN_PROGRESS', 'COMPLETED'].includes(trip?.negotiation.state ?? '')) setNotice(null);
+  }, [trip?.negotiation.state]);
   const buzz = () => { try { navigator.vibrate?.(60); } catch { /* unsupported */ } };
 
   const [bandMin, bandMax] = suggestedRateBand(config);
@@ -176,6 +187,11 @@ export function PassengerScreen() {
           } else {
             peer.send({ type: 'startError', tripId: cur.id, reason: 'Wrong OTP. Ask the passenger again.' });
           }
+          break;
+        }
+        case 'route': {
+          setTrip((c) => (c ? { ...c, distanceKm: msg.distanceKm, routeGeometry: msg.geometry ?? c.routeGeometry, routeDurationSec: msg.durationSec ?? c.routeDurationSec } : c));
+          postAction('driver', cur.driver?.name || 'Driver', `Driver adjusted the route to ${msg.distanceKm.toFixed(1)} km`);
           break;
         }
         case 'chat': {
@@ -285,20 +301,56 @@ export function PassengerScreen() {
   async function calculateRoute() {
     if (!pickup || !drop) { setRouteError('Choose both pickup and drop locations.'); return; }
     setRouting(true); setRouteError(null);
-    try { setRoute(await getRoute(pickup, drop)); }
+    try { setRoute(await getRoute(pickup, drop)); setRouteIdx(0); }
     catch (e) { setRouteError(e instanceof Error ? e.message : 'Routing failed'); }
     finally { setRouting(false); }
   }
 
+  const routeOptions = route
+    ? [{ distanceKm: route.distanceKm, durationSec: route.durationSec, geometry: route.geometry }, ...(route.alternatives ?? [])]
+    : [];
+  const effRoute = routeOptions[routeIdx] ?? routeOptions[0] ?? null;
+
+  async function autoSearchDrivers() {
+    setAutoSearching(true);
+    setNotice(null);
+    let from = pickup;
+    if (!from) {
+      try {
+        const loc = await currentLocation();
+        const label = await reverseGeocode(loc.lat, loc.lng);
+        from = { ...loc, label };
+        setPickup(from);
+      } catch {
+        setNotice('Set your pickup first — or allow location — then Auto Search finds the nearest driver.');
+        setAutoSearching(false);
+        return;
+      }
+    }
+    const near = nearbyDrivers(presenceEntries, from, 25, getUser()?.id)
+      .map((d) => ({ d, km: haversineKm(from!, d) }))
+      .sort((a, b) => a.km - b.km);
+    const best = near[0];
+    if (!best) {
+      setNotice('No drivers are online within 25 km right now. Your radar stays on — drivers appear live as they open the app.');
+    } else {
+      try { sessionStorage.setItem('mp.targetDriver', JSON.stringify({ driverId: best.d.driverId, name: best.d.name, vehicleNo: best.d.vehicleNo || '' })); } catch { /* ignore */ }
+      setTargetDriverName(best.d.name);
+      setNotice(`Auto Search found ${best.d.name} · ${best.km.toFixed(1)} km away — set your drop, calculate the route, and send them the request.`);
+    }
+    setAutoSearching(false);
+  }
+
   async function createRide() {
-    if (!pickup || !drop || !route) return;
+    if (!pickup || !drop || !effRoute) return;
     const perKmOffer = clampRate(Number(rate) || bandMax, config);
     const t = createTrip({
       pickup,
       drop,
-      distanceKm: route.distanceKm,
-      routeGeometry: route.geometry,
-      routeDurationSec: route.durationSec,
+      distanceKm: effRoute.distanceKm,
+      routeGeometry: effRoute.geometry,
+      routeDurationSec: effRoute.durationSec,
+      routeAlternatives: routeOptions.length > 1 ? routeOptions : undefined,
       perKmOffer,
       suggestedRate: perKmOffer,
       emergencyContact,
@@ -327,8 +379,8 @@ export function PassengerScreen() {
         driverName: targetDriverName || undefined,
         from: pickup.label, to: drop.label,
         fromLat: pickup.lat, fromLng: pickup.lng, toLat: drop.lat, toLng: drop.lng,
-        km: route.distanceKm, etaMin: Math.max(1, Math.round((route.durationSec || 0) / 60)),
-        rate: perKmOffer, fare: +(route.distanceKm * perKmOffer).toFixed(2), mode: `passenger:${vehiclePref}`,
+        km: effRoute.distanceKm, etaMin: Math.max(1, Math.round((effRoute.durationSec || 0) / 60)),
+        rate: perKmOffer, fare: +(effRoute.distanceKm * perKmOffer).toFixed(2), mode: `passenger:${vehiclePref}`,
       });
       setCreateProgress(100);
       if (r.id) {
@@ -343,7 +395,7 @@ export function PassengerScreen() {
           void api.sendMessage({ rideId: r.id, text: noteMsg.text, by: 'passenger', name: noteMsg.name, id: noteMsg.id }).catch(() => {});
         }
         if (targetDriverId) {
-          void api.pingDriver({ driverId: targetDriverId, rideId: r.id, from: pickup.label, to: drop.label, km: route.distanceKm, rate: perKmOffer }).catch(() => {});
+          void api.pingDriver({ driverId: targetDriverId, rideId: r.id, from: pickup.label, to: drop.label, km: effRoute.distanceKm, rate: perKmOffer }).catch(() => {});
         }
         pushNotification('Ride request created', targetDriverId ? `Requested ${targetDriverName || 'driver'} specifically — waiting for them to accept.` : 'Share the QR — drivers nearby can scan and negotiate.', 'ride');
         if (targetDriverId) setNotice(`Requested ${targetDriverName || 'the nearby driver'} — they can accept from Requests and negotiate here.`);
@@ -495,7 +547,7 @@ export function PassengerScreen() {
               </span>
             </div>
             <div className="radar-wrap">
-              <MapView
+              <MapView controls
                 center={trip.pickup}
                 markers={[
                   { ...trip.pickup, kind: 'pickup' as const, label: `Pickup: ${trip.pickup.label}` },
@@ -539,9 +591,9 @@ export function PassengerScreen() {
 
         {state === 'AGREED' && (
           <div className="card">
-            <h3>Fare agreed · ₹{money(trip.agreedRate ?? 0)}/km</h3>
+            <h3>Fare agreed · ₹{money(trip.agreedRate ?? trip.negotiation.agreedRate ?? trip.suggestedRate)}/km</h3>
             {trip.driver && <p className="hint">Driver: {trip.driver.name} · {trip.driver.vehicleNo}</p>}
-            <MapView
+            <MapView controls
               center={trip.pickup}
               markers={[
                 { ...trip.pickup, kind: 'pickup' as const, label: `Pickup: ${trip.pickup.label}` },
@@ -607,7 +659,7 @@ export function PassengerScreen() {
   }
 
   // ----------------------- setup (no ride yet) -----------------------
-  const preview = route ? calculateFare(route.distanceKm, Number(rate) || bandMax, config) : null;
+  const preview = effRoute ? calculateFare(effRoute.distanceKm, Number(rate) || bandMax, config) : null;
   return (
     <div className="screen">
       {notice && <div className="banner">{notice}</div>}
@@ -636,11 +688,12 @@ export function PassengerScreen() {
           </div>
         )}
 
-        <MapView
+        <MapView controls
           center={pickup ?? drop ?? DEFAULT_CENTER}
           markers={mapMarkers}
-          route={route?.geometry}
+          route={effRoute?.geometry}
           height={380}
+          zoom={17}
           onPick={async (p) => {
             const label = await reverseGeocode(p.lat, p.lng);
             if (activeTarget === 'pickup') setPickup({ ...p, label }); else setDrop({ ...p, label });
@@ -672,20 +725,50 @@ export function PassengerScreen() {
           <p className="hint">Used only by the SOS button during a live trip.</p>
         </details>
 
-        <BusyButton className="primary" busy={routing} busyLabel="Calculating route…" disabled={!pickup || !drop} progress={routing ? 65 : undefined} onClick={calculateRoute}>
-          Calculate route
-        </BusyButton>
+        {targetDriverName && (
+          <div className="banner" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+            <span style={{ fontSize: 13 }}>Sending your request to <b>{targetDriverName}</b> — no QR needed for them.</span>
+            <button type="button" className="btn small" style={{ background: '#fff', color: 'var(--primary)' }} onClick={() => { setTargetDriverName(''); try { sessionStorage.removeItem('mp.targetDriver'); } catch { /* ignore */ } }}>Change</button>
+          </div>
+        )}
+
+        <div className="row">
+          <BusyButton className="primary" busy={routing} busyLabel="Calculating route…" disabled={!pickup || !drop} progress={routing ? 65 : undefined} onClick={calculateRoute}>
+            Calculate route
+          </BusyButton>
+          <BusyButton busy={autoSearching} busyLabel="Searching radar…" progress={autoSearching ? 55 : undefined} onClick={() => void autoSearchDrivers()}>
+            Auto Search drivers
+          </BusyButton>
+        </div>
         {routing && <div className="progress-bar" aria-label="Calculating route"><i style={{ width: '65%' }} /></div>}
         {routeError && <p className="hint error">{routeError}</p>}
       </div>
 
-      {route && preview && (
+      {route && preview && effRoute && (
         <div className="card">
           <h3>Fare estimate</h3>
           <p className="hint">
-            {route.distanceKm.toFixed(2)} km{route.durationSec ? ` · ~${Math.round(route.durationSec / 60)} min` : ''}
+            {effRoute.distanceKm.toFixed(2)} km{effRoute.durationSec ? ` · ~${Math.round(effRoute.durationSec / 60)} min` : ''}
             {route.source === 'straight-line' && ' (straight-line estimate; routing unavailable)'}
           </p>
+          {routeOptions.length > 1 && (
+            <>
+              <label className="field-label">Route options — tap a green route to switch (shorter can save money)</label>
+              <div className="saved-chips" role="group" aria-label="Route options">
+                {routeOptions.map((o, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    className={`saved-chip ${routeIdx === i ? 'on' : ''}`}
+                    style={routeIdx === i ? { background: 'var(--primary)', color: '#fff' } : undefined}
+                    onClick={() => setRouteIdx(i)}
+                  >
+                    {i === 0 ? 'Shortest' : o.label ? `Via ${o.label}` : `Option ${i + 1}`} · {o.distanceKm.toFixed(1)} km
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
 
           <label className="field-label">Your per-km offer · ₹{money(config.rateFloor)}–₹{money(config.rateCeiling)}</label>
           <div className="rate-adjust">
@@ -720,7 +803,9 @@ export function PassengerScreen() {
 
           <FareBreakdownView fare={preview} />
 
-          <BusyButton className="primary" busy={creating} progress={createProgress} busyLabel="Creating ride…" onClick={createRide}>Create ride + QR</BusyButton>
+          <BusyButton className="primary" busy={creating} progress={createProgress} busyLabel="Sending request…" onClick={createRide}>
+            {targetDriverName ? `Send request to ${targetDriverName}` : 'Create ride + QR'}
+          </BusyButton>
         </div>
       )}
 

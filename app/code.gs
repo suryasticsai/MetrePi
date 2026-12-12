@@ -678,6 +678,14 @@ function sendOffer(payload, params) {
   var s = sessionOf(params);
   var r = findRow('Rides', 'id', payload.rideId);
   if (!r) throw new Error('Ride not found');
+  // One driver per ride: once agreed/started, only that driver (or the
+  // passenger) may act — everyone else is told it was taken.
+  if (['AGREED', 'IN_PROGRESS', 'COMPLETED', 'REJECTED'].indexOf(String(r.status || '').toUpperCase()) !== -1) {
+    var myDrv0 = s ? findRow('Drivers', 'userId', s.user.id) : null;
+    var isRideDriver = !!(myDrv0 && String(myDrv0.id) === String(r.driverId || ''));
+    var isPassenger0 = !!(s && s.phone && String(s.phone) === String(r.passengerPhone || ''));
+    if (!isRideDriver && !isPassenger0) throw new Error('This ride was just taken by another driver');
+  }
   // Guests may negotiate if they hold the ride's QR token (passengers don't need to register).
   if (!s && String(payload.qrToken || '') !== String(r.qrToken || '')) throw new Error('Login or rescan the QR');
   var actor = s ? s.phone : (r.passengerPhone || 'guest');
@@ -691,7 +699,8 @@ function sendOffer(payload, params) {
   }
   if (kind === 'approve') {
     var agreed = Number(payload.rate || r.rate);
-    upsert('Rides', 'id', r.id, { status: 'AGREED', agreedRate: agreed, agreedAt: now(), rate: agreed, fare: +(r.km * agreed).toFixed(2), startOtp: newStartOtp_(), startOtpAt: now() });
+    var myDrv = s ? findRow('Drivers', 'userId', s.user.id) : null;
+    upsert('Rides', 'id', r.id, { status: 'AGREED', agreedRate: agreed, agreedAt: now(), rate: agreed, fare: +(r.km * agreed).toFixed(2), startOtp: newStartOtp_(), startOtpAt: now(), driverId: (myDrv && myDrv.id) || r.driverId || '', driverName: (myDrv && myDrv.name) || r.driverName || '' });
     var all = readTab('Offers').filter(function (o) { return String(o.rideId) === String(r.id); });
     all.forEach(function (o) { upsert('Offers', 'id', o.id, { status: o.status === 'OPEN' ? 'CLOSED' : o.status }); });
     appendObj('Offers', { id: uid('of'), rideId: r.id, actor: actor, role: role, rate: agreed, status: 'ACCEPTED', createdAt: now(), expiresAt: now() });

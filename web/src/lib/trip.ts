@@ -111,6 +111,7 @@ export function applyEvent(cur: Trip, e: NegotiationEvent, config: FareConfig): 
 
 export function createTrip(opts: {
   pickup: Place; drop: Place; distanceKm: number; routeGeometry?: number[][]; routeDurationSec?: number;
+  routeAlternatives?: Trip['routeAlternatives'];
   perKmOffer: number; suggestedRate: number; emergencyContact?: string; config: FareConfig;
 }): Trip {
   const now = Date.now();
@@ -124,6 +125,7 @@ export function createTrip(opts: {
     distanceKm: opts.distanceKm,
     routeGeometry: opts.routeGeometry,
     routeDurationSec: opts.routeDurationSec,
+    routeAlternatives: opts.routeAlternatives,
     suggestedRate: clampRate(opts.suggestedRate, opts.config),
     negotiation: { state: 'QR_GENERATED', rounds: 0, offers: [], qrToken: randomId(12), qrExpiresAt: now + QR_TTL_MS },
     pings: [],

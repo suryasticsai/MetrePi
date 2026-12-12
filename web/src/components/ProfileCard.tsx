@@ -5,7 +5,7 @@ import { CameraIcon, ShieldIcon } from './Icons';
 import { BusyButton, RefreshButton } from './ui';
 import { DriverQrCard } from './DriverQrCard';
 
-interface Props { user: AccountUser; onUser: (u: AccountUser) => void; onLogout: () => void; onOpenAdmin?: () => void }
+interface Props { user: AccountUser; onUser: (u: AccountUser) => void; onLogout: () => void; onOpenAdmin?: () => void; onOpenSettings?: () => void }
 
 function initials(n: string) { const t = (n || '').trim(); return t ? t.split(/\s+/).map((x) => x[0]).slice(0, 2).join('').toUpperCase() : 'MP'; }
 
@@ -16,36 +16,15 @@ function cleanStatus(s?: string) {
   return t;
 }
 
-function resizeImage(file: File, max = 256): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    const url = URL.createObjectURL(file);
-    img.onload = () => {
-      const scale = Math.min(1, max / Math.max(img.width, img.height));
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.round(img.width * scale);
-      canvas.height = Math.round(img.height * scale);
-      const ctx = canvas.getContext('2d');
-      URL.revokeObjectURL(url);
-      if (!ctx) { reject(new Error('Could not read image')); return; }
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      resolve(canvas.toDataURL('image/jpeg', 0.85));
-    };
-    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Not an image')); };
-    img.src = url;
-  });
-}
-
 /** Account, driver KYC submission and admin approvals. */
-export function ProfileCard({ user, onUser, onLogout, onOpenAdmin }: Props) {
+export function ProfileCard({ user, onUser, onLogout, onOpenAdmin, onOpenSettings }: Props) {
   const [driver, setDriver] = useState<DriverRecord | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [progress, setProgress] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [avatar, setAvatar] = useState(localStorage.getItem('mp2.avatar') || '');
+  const [avatar] = useState(localStorage.getItem('mp2.avatar') || '');
   const [editingKyc, setEditingKyc] = useState(false);
-  const [editProfile, setEditProfile] = useState({ name: user.name, upiId: user.upiId || '', preferredRate: String(user.preferredRate || 12) });
 
   // KYC form
   const [form, setForm] = useState({ name: user.name, vehicleNo: '', vehicleModel: '', vehicleType: 'Auto', licenseNo: '', idProofType: 'Aadhaar', idProofNo: '', route: '', mileage: '', preferredRate: '12' });
@@ -128,22 +107,6 @@ export function ProfileCard({ user, onUser, onLogout, onOpenAdmin }: Props) {
     } finally { setBusy(false); setTimeout(() => setProgress(0), 900); }
   }
 
-  async function saveProfile() {
-    setBusy(true); setError('');
-    try {
-      const u = await api.registerUser({ name: editProfile.name, upiId: editProfile.upiId, preferredRate: Number(editProfile.preferredRate) || 12 });
-      setUser(u); onUser(u);
-    } catch (e) { setError(e instanceof Error ? e.message : 'Could not save'); }
-    finally { setBusy(false); }
-  }
-
-  async function pickAvatar(e: React.ChangeEvent<HTMLInputElement>) {
-    const f = e.target.files?.[0];
-    if (!f) return;
-    try { const data = await resizeImage(f); setAvatar(data); localStorage.setItem('mp2.avatar', data); }
-    catch (err) { setError(err instanceof Error ? err.message : 'Not an image'); }
-  }
-
   const docRow = (label: string, url?: string) => url ? (
     <a className="doc-link" href={url} target="_blank" rel="noreferrer">
       <img src={`https://drive.google.com/thumbnail?id=${(url.match(/[-\w]{25,}/) || [''])[0]}&sz=w400`} alt={label} loading="lazy" />
@@ -162,7 +125,8 @@ export function ProfileCard({ user, onUser, onLogout, onOpenAdmin }: Props) {
           <div className="big-av">{avatarSrc ? <img className="avatar-xl" src={avatarSrc} alt="Profile" /> : <div className="avatar-xl">{initials(user.name)}</div>}</div>
           <div className="profile-id">
             <h2>{user.name}</h2>
-            <p className="muted">{user.email || user.phone}</p>
+            {driver?.vehicleNo && <p className="profile-vehicle">{driver.vehicleNo}{driver.vehicleType ? ` · ${driver.vehicleType}` : ''}</p>}
+            <p className="muted profile-email">{user.email || user.phone}</p>
             <span className="badge">{roleLabel}</span>
             <span className="badge" style={{ marginLeft: 6 }}>{cleanStatus(user.status)}</span>
           </div>
@@ -256,20 +220,16 @@ export function ProfileCard({ user, onUser, onLogout, onOpenAdmin }: Props) {
           )}
 
           <div className="card">
-            <h3>Update profile</h3>
-            <div className="profile-edit">
-              <div className="avatar-edit">
-                {avatarSrc ? <img className="avatar-lg" src={avatarSrc} alt="Avatar" /> : <div className="avatar-lg">{initials(user.name)}</div>}
-                <label className="btn ghost small"><CameraIcon size={14} /> Change photo<input type="file" accept="image/*" onChange={pickAvatar} hidden /></label>
-              </div>
-              <label className="field-label">Name</label>
-              <input value={editProfile.name} onChange={(e) => setEditProfile((p) => ({ ...p, name: e.target.value }))} />
-              <label className="field-label">UPI ID (for payouts)</label>
-              <input value={editProfile.upiId} onChange={(e) => setEditProfile((p) => ({ ...p, upiId: e.target.value }))} placeholder="name@upi" />
-              <label className="field-label">Preferred ₹/km</label>
-              <input value={editProfile.preferredRate} onChange={(e) => setEditProfile((p) => ({ ...p, preferredRate: e.target.value }))} inputMode="decimal" />
-              <BusyButton className="primary" busy={busy} busyLabel="Saving profile…" onClick={saveProfile}>Save profile</BusyButton>
+            <h3>Profile</h3>
+            <div className="fare-rows">
+              <div><span>Name</span><b>{user.name}</b></div>
+              <div><span>Email</span><b className="profile-email">{user.email || '—'}</b></div>
+              <div><span>Phone</span><b>{user.phone || '—'}</b></div>
+              {driver?.vehicleNo && <div><span>Vehicle</span><b>{driver.vehicleNo}{driver.vehicleModel ? ` · ${driver.vehicleModel}` : ''}</b></div>}
+              <div><span>UPI ID</span><b>{user.upiId || 'Not added'}</b></div>
+              <div><span>Preferred rate</span><b>₹{Number(user.preferredRate || driver?.preferredRate || 12).toFixed(1)}/km</b></div>
             </div>
+            <button type="button" className="btn ghost" style={{ marginTop: 8 }} onClick={() => onOpenSettings?.()}>Edit profile — open Settings</button>
           </div>
         </>
       )}

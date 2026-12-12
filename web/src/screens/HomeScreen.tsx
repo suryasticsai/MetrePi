@@ -106,7 +106,7 @@ export function HomeScreen({ name, history: historyProp, onNavigate, onRateSaved
           <h3>Near you</h3>
           <RefreshButton onRefresh={locate} refreshing={locating} label="Refresh my location" />
         </div>
-        <MapView
+        <MapView controls
           center={mapFocus ?? me ?? DEFAULT_CENTER}
           markers={[
             ...(me ? [{ ...me, kind: 'pickup' as const, label: 'You are here' }] : []),

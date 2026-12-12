@@ -62,6 +62,7 @@ export function DriverScreen() {
   const endLoggedRef = useRef<string | null>(null);
   const lastOfferIdRef = useRef<string | null>(null);
   const lastPingSaveRef = useRef(0);
+  const myDriverIdRef = useRef<string>('');
 
   const driverName = profile.name || getUser()?.name || 'Driver';
   const { entries: presenceEntries, me: presenceMe } = usePresence();
@@ -92,6 +93,7 @@ export function DriverScreen() {
     api.me().then((me) => {
       if (!alive || !me.driver) return;
       const d = me.driver;
+      myDriverIdRef.current = d.id || '';
       setProfile((p) => ({
         ...p,
         name: p.name || d.name || '',
@@ -153,7 +155,13 @@ export function DriverScreen() {
     if (!inv.routeGeometry && pickup.lat && drop.lat) {
       void getRoute(pickup, drop).then((r) => {
         setTrip((cur) => (cur && cur.id === inv.tripId && !cur.routeGeometry
-          ? { ...cur, routeGeometry: r.geometry, routeDurationSec: r.durationSec, distanceKm: cur.distanceKm || r.distanceKm }
+          ? {
+              ...cur,
+              routeGeometry: r.geometry,
+              routeDurationSec: r.durationSec,
+              distanceKm: cur.distanceKm || r.distanceKm,
+              routeAlternatives: [{ distanceKm: r.distanceKm, durationSec: r.durationSec, geometry: r.geometry }, ...(r.alternatives ?? [])],
+            }
           : cur));
       }).catch(() => { /* dashed connector fallback remains */ });
     }
@@ -235,6 +243,11 @@ export function DriverScreen() {
           // driver-side: passenger wants to start. They need to enter OTP.
           setNotice(`OTP ${msg.otp} from passenger`);
           setOtpError('');
+          break;
+        }
+        case 'route': {
+          setTrip((c) => (c ? { ...c, distanceKm: msg.distanceKm, routeGeometry: msg.geometry ?? c.routeGeometry, routeDurationSec: msg.durationSec ?? c.routeDurationSec } : c));
+          postAction('passenger', 'Passenger', `Passenger adjusted the route to ${msg.distanceKm.toFixed(1)} km`);
           break;
         }
         case 'chat': {
@@ -319,6 +332,14 @@ export function DriverScreen() {
         const cur = tripRef.current;
         const { ride, offers, driver } = await api.getRide(bid, cur?.qrToken);
         if (!alive) return;
+        // Another driver won this ride — step aside gracefully (no chaos).
+        if (ride.driverId && myDriverIdRef.current && ride.driverId !== myDriverIdRef.current
+          && ['AGREED', 'IN_PROGRESS'].includes(String(ride.status || '').toUpperCase())) {
+          setNotice('This ride was just taken by another driver. You are back to scanning — open rides appear in Requests.');
+          pushNotification('Ride taken', 'Another driver accepted this ride first.', 'ride');
+          setTimeout(() => { setTrip(null); setInvite(null); connectedRef.current = false; }, 1200);
+          return;
+        }
         const list = (offers || []) as Array<{ id?: string; role?: string; rate?: number | string }>;
         const latest = list[list.length - 1];
         if (latest?.id && latest.id !== lastOfferIdRef.current) {
@@ -453,7 +474,29 @@ export function DriverScreen() {
           </div>
           <p className="hint">{trip.pickup.label} → {trip.drop.label}</p>
           <p className="hint">{trip.distanceKm.toFixed(2)} km · suggested ₹{money(trip.suggestedRate)}/km</p>
-          <MapView center={trip.pickup} markers={driverMarkers} route={trip.routeGeometry} height={220} />
+          <MapView controls center={trip.pickup} markers={driverMarkers} route={trip.routeGeometry} height={220} />
+          {trip.routeAlternatives && trip.routeAlternatives.length > 1 && !agreed && (
+            <>
+              <label className="field-label">Route options — tap the green line option to switch</label>
+              <div className="saved-chips" role="group" aria-label="Route options">
+                {trip.routeAlternatives.map((o, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    className={`saved-chip ${Math.abs(o.distanceKm - trip.distanceKm) < 0.05 ? 'on' : ''}`}
+                    style={Math.abs(o.distanceKm - trip.distanceKm) < 0.05 ? { background: 'var(--primary)', color: '#fff' } : undefined}
+                    onClick={() => {
+                      setTrip((c) => (c ? { ...c, distanceKm: o.distanceKm, routeGeometry: o.geometry ?? c.routeGeometry, routeDurationSec: o.durationSec ?? c.routeDurationSec } : c));
+                      peer.send({ type: 'route', tripId: trip.id, distanceKm: o.distanceKm, geometry: o.geometry, durationSec: o.durationSec });
+                      postAction('driver', driverName, `${driverName} (Driver) adjusted the route to ${o.distanceKm.toFixed(1)} km`);
+                    }}
+                  >
+                    {i === 0 ? 'Shortest' : o.label ? `Via ${o.label}` : `Option ${i + 1}`} · {o.distanceKm.toFixed(1)} km
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
           {!peer.ready && !trip.backendId && <p className="hint">Local mode — offers still travel over the shared link.</p>}
         </div>
 
@@ -481,8 +524,8 @@ export function DriverScreen() {
 
         {state === 'AGREED' && (
           <div className="card">
-            <h3>Agreed ₹{money(trip.agreedRate ?? 0)}/km</h3>
-            <MapView
+            <h3>Agreed ₹{money(trip.agreedRate ?? trip.negotiation.agreedRate ?? trip.suggestedRate)}/km</h3>
+            <MapView controls
               center={trip.pickup}
               markers={[
                 { ...trip.pickup, kind: 'pickup' as const, label: `Pickup: ${trip.pickup.label}` },
@@ -566,7 +609,7 @@ export function DriverScreen() {
       <div className="card">
         <h3>Passengers nearby right now</h3>
         <p className="hint">Green pins are passengers with the app open. Scan a QR — or check Requests — to grab a ride and negotiate.</p>
-        <MapView
+        <MapView controls
           center={passengerPresence[0] ?? presenceMe ?? { lat: 17.3299, lng: 78.467 }}
           markers={toPresenceMarkers(passengerPresence, { meId: getUser()?.id })}
           height={220}
