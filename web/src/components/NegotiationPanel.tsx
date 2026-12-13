@@ -85,6 +85,17 @@ export function NegotiationPanel({ negotiation, actor, onEvent, rateFloor, rateC
                   </>
                 )}
               </div>
+              <input
+                type="range"
+                min={rateFloor}
+                max={rateCeiling}
+                step={0.5}
+                value={Math.min(rateCeiling, Math.max(rateFloor, myCounterValid ? myCounter : (currentOffer?.perKmRate ?? rateFloor)))}
+                disabled={disabled}
+                onChange={(e) => setCounterRate(e.target.value)}
+                aria-label="Counter rate slider"
+                style={{ width: '100%', accentColor: 'var(--primary)' }}
+              />
               <div className="counter-row">
                 <label className="rate-label">
                   Counter ₹/km ({rateFloor}–{rateCeiling})

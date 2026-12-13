@@ -24,6 +24,7 @@ import { BusyButton, RefreshButton } from '../components/ui';
 import { usePresence } from '../hooks/usePresence';
 import { nearbyDrivers, toPresenceMarkers } from '../lib/presence';
 import { RadarOverlay } from '../components/RadarOverlay';
+import { ClockIcon, SwapIcon } from '../components/Icons';
 import { FareBreakdownView } from '../components/FareBreakdown';
 import { useTripPeer } from '../hooks/useTripPeer';
 import type { NegotiationEvent, Place, Trip } from '../lib/types';
@@ -343,6 +344,8 @@ export function PassengerScreen() {
 
   async function createRide() {
     if (!pickup || !drop || !effRoute) return;
+    storage.addRecentPlace(drop);
+    storage.addRecentPlace(pickup);
     const perKmOffer = clampRate(Number(rate) || bandMax, config);
     const t = createTrip({
       pickup,
@@ -668,7 +671,37 @@ export function PassengerScreen() {
         <p className="hint">Agree a fair per-km rate with a nearby auto driver. No commission. Cash or UPI direct.</p>
 
         <LocationField label="From · Pickup" value={pickup} allowGps placeholder="Your location" onChange={(p) => setPickup(p)} />
+        <div className="swap-row">
+          <button
+            type="button"
+            className="icon-btn swap-btn"
+            aria-label="Swap pickup and drop"
+            title="Swap From/To"
+            onClick={() => { const a = pickup; setPickup(drop); setDrop(a); }}
+          >
+            <SwapIcon size={17} />
+          </button>
+        </div>
         <LocationField label="To · Drop" value={drop} placeholder="Destination" onChange={(p) => setDrop(p)} />
+
+        {storage.getRecentPlaces().length > 0 && (
+          <div className="saved-chips" aria-label="Recent places">
+            <span className="hint" style={{ margin: 0 }}><ClockIcon size={12} /> Recent:</span>
+            {storage.getRecentPlaces().map((sp, i) => (
+              <button
+                key={`${sp.lat}-${sp.lng}-${i}`}
+                type="button"
+                className="saved-chip"
+                onClick={() => {
+                  const place = { lat: sp.lat, lng: sp.lng, label: sp.label };
+                  if (activeTarget === 'pickup') setPickup(place); else setDrop(place);
+                }}
+              >
+                {sp.label} → {activeTarget}
+              </button>
+            ))}
+          </div>
+        )}
 
         {storage.getSavedPlaces().length > 0 && (
           <div className="saved-chips" aria-label="Saved places">

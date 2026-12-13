@@ -294,6 +294,11 @@ export function TripPanel({ trip, role, config, onUpdate, send, shareUrl, onPing
             <button type="button" className="btn" onClick={() => shareOrCopy({ title: 'MetrePi trip', text: 'Track my MetrePi trip live (view only):', url: viewLink })}>
               Share trip link (view only)
             </button>
+            {driverPos && (
+              <a className="btn" href={`https://www.google.com/maps/search/?api=1&query=${driverPos.lat},${driverPos.lng}`} target="_blank" rel="noreferrer">
+                Open driver in Maps
+              </a>
+            )}
           </div>
         </>
       )}

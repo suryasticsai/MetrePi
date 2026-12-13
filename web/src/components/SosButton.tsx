@@ -17,6 +17,7 @@ export function SosButton({ tripShareUrl, tripId, emergencyContact, onSos }: Pro
   const [progress, setProgress] = useState(0);
 
   async function trigger() {
+    try { navigator.vibrate?.([80, 40, 80]); } catch { /* unsupported */ }
     setBusy(true);
     setProgress(45);
     try {

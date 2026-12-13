@@ -97,6 +97,9 @@ export function HomeScreen({ name, history: historyProp, onNavigate, onRateSaved
         <img className="hero-logo-img" src="./metrepi-logo.png" alt="MetrePi" />
         <h1>{name ? `${timeGreeting()}, ${name.split(' ')[0]}` : 'Your ride, your rate'}</h1>
         <p>Agree a fair per-km fare with a nearby auto driver. No commission. Cash or UPI direct.</p>
+        {presenceEntries.filter((e) => e.role === 'driver').length > 0 && (
+          <span className="hero-online"><i /> {presenceEntries.filter((e) => e.role === 'driver').length} driver{presenceEntries.filter((e) => e.role === 'driver').length === 1 ? '' : 's'} live now</span>
+        )}
         <div className="row">
           <button type="button" className="btn primary" onClick={() => onNavigate('ride')}>Request a ride</button>
           <button type="button" className="btn" onClick={() => onNavigate('scan')}>Scan QR</button>

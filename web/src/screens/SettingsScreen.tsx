@@ -245,6 +245,11 @@ export function SettingsScreen({ user, onUser, onNavigate }: Props) {
       </div>
 
       {driverRecord && driverApproved && <DriverQrCard driver={driverRecord} />}
+
+      <div className="card" style={{ textAlign: 'center' }}>
+        <p className="hint" style={{ margin: '0 0 8px' }}>MetrePi web · Dec 2026 build · zero commission, always</p>
+        <button type="button" className="btn ghost small" onClick={() => window.location.reload()}>Check for updates</button>
+      </div>
     </div>
   );
 }

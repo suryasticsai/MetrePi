@@ -44,8 +44,24 @@ export function App() {
   const setTab = (t: Tab) => {
     setTabState(t);
     try { localStorage.setItem('mp2.tab', t); } catch { /* ignore */ }
+    try { window.scrollTo(0, 0); } catch { /* ignore */ }
   };
+  const [openRidesCount, setOpenRidesCount] = useState(0);
   const [user, setUser] = useState<AccountUser | null>(getUser());
+  // Requests badge for drivers: count of open rides waiting.
+  useEffect(() => {
+    if (!user || !isConfigured()) { setOpenRidesCount(0); return; }
+    let alive = true;
+    const poll = async () => {
+      try {
+        const list = await api.listOpenRides();
+        if (alive) setOpenRidesCount(list.length);
+      } catch { if (alive) setOpenRidesCount(0); }
+    };
+    void poll();
+    const t = setInterval(() => void poll(), 30000);
+    return () => { alive = false; clearInterval(t); };
+  }, [user]);
   const [history, setHistory] = useState<Trip[]>([]);
   const [invite, setInvite] = useState<TripInvite | null>(null);
   const [viewerInvite, setViewerInvite] = useState<TripInvite | null>(null);
@@ -263,7 +279,7 @@ export function App() {
         <footer className="app-footer">MetrePi · agree a per-km fare · zero commission · pay the driver directly</footer>
       </div>
 
-      <BottomNav tab={tab} onChange={setTab} />
+      <BottomNav tab={tab} onChange={setTab} requestsBadge={openRidesCount} />
     </div>
   );
 }

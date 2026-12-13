@@ -11,13 +11,14 @@ const TABS = [
   { id: 'account' as const, label: 'Account', Icon: UserIcon },
 ];
 
-export function BottomNav({ tab, onChange }: { tab: Tab; onChange: (t: Tab) => void }) {
+export function BottomNav({ tab, onChange, requestsBadge = 0 }: { tab: Tab; onChange: (t: Tab) => void; requestsBadge?: number }) {
   return (
     <nav className="bottom-nav" aria-label="Main">
       {TABS.map(({ id, label, Icon }) => (
         <button key={id} type="button" className={tab === id ? 'on' : ''} onClick={() => onChange(id)} aria-current={tab === id ? 'page' : undefined}>
           <Icon size={20} />
           <span>{label}</span>
+          {id === 'requests' && requestsBadge > 0 && <span className="nav-badge" aria-label={`${requestsBadge} open rides`}>{requestsBadge > 9 ? '9+' : requestsBadge}</span>}
         </button>
       ))}
     </nav>

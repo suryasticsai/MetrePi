@@ -98,6 +98,20 @@ export const storage = {
   clearChat: (tripId: string): void => {
     try { localStorage.removeItem(`metrepi.chat.${tripId}`); } catch { /* ignore */ }
   },
+  getRecentPlaces: (): Array<{ label: string; lat: number; lng: number }> => {
+    try {
+      const raw = localStorage.getItem('metrepi.recentPlaces');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch { return []; }
+  },
+  addRecentPlace: (p: { label: string; lat: number; lng: number }): void => {
+    try {
+      const key = `${p.lat.toFixed(4)},${p.lng.toFixed(4)}`;
+      const next = [{ label: p.label, lat: p.lat, lng: p.lng }, ...storage.getRecentPlaces().filter((x) => `${x.lat.toFixed(4)},${x.lng.toFixed(4)}` !== key)].slice(0, 4);
+      localStorage.setItem('metrepi.recentPlaces', JSON.stringify(next));
+    } catch { /* ignore */ }
+  },
   getSavedPlaces: (): Array<{ id: string; label: string; lat: number; lng: number }> => {
     try {
       const raw = localStorage.getItem('metrepi.savedPlaces');

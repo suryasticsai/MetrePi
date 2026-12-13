@@ -423,6 +423,7 @@ export function DriverScreen() {
     if (bid && isConfigured() && getToken()) {
       try {
         await api.startTrip(bid, otpInput);
+        buzz();
         setTrip((c) => (c ? applyEvent(c, { type: 'START_TRIP' }, config) : c));
         peer.send({ type: 'start', tripId: cur.id, ts: Date.now() });
         postAction('driver', driverName, `${driverName} (Driver) started the trip`);
