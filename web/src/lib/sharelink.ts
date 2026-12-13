@@ -147,38 +147,37 @@ export function parseScannedQr(rawInput: string): ScannedQr {
   return { kind: 'unknown', raw };
 }
 
-function trimLabel(s: string, max = 48): string {
+function trimLabel(s: string, max = 26): string {
   const t = String(s || '').trim();
   return t.length > max ? `${t.slice(0, max - 1)}…` : t;
 }
 
 /**
- * The passenger QR/share link. Deliberately tiny (~300 chars): short keys,
- * no route geometry (the driver refetches the route from coordinates),
- * truncated labels and rounded numbers — so the QR stays a low-density,
- * easily scannable code instead of overflowing QR capacity.
+ * The passenger QR/share link — deliberately tiny (~330 chars total):
+ * short keys, no route geometry (driver refetches from coordinates),
+ * short labels (26 chars), 4dp coordinates, and no derivable fields
+ * (createdAt / fare / etaMin / mode are dropped; the receiver recomputes
+ * them). PeerJS id is only included for local-only trips — backend rides
+ * sync over the server, so the code stays small and easy to scan.
  */
 export function buildCompactInviteLink(trip: Trip, peerId?: string): string {
   const rate = Math.round((trip.agreedRate ?? trip.suggestedRate) * 10) / 10;
   const km = Math.round(trip.distanceKm * 100) / 100;
-  const r5 = (n: number) => Math.round(n * 1e5) / 1e5;
+  const r4 = (n: number) => Math.round(n * 1e4) / 1e4;
+  const isBackendRide = !!trip.backendId || trip.id.startsWith('ride_');
   return makeCompactLink('invite', {
     kind: 'ride',
     rideId: trip.id,
     qrToken: trip.qrToken,
-    peerId: peerId ?? trip.peerId ?? '',
+    peerId: isBackendRide ? '' : (peerId ?? trip.peerId ?? ''),
     from: trimLabel(trip.pickup.label),
     to: trimLabel(trip.drop.label),
-    fromLat: r5(trip.pickup.lat),
-    fromLng: r5(trip.pickup.lng),
-    toLat: r5(trip.drop.lat),
-    toLng: r5(trip.drop.lng),
+    fromLat: r4(trip.pickup.lat),
+    fromLng: r4(trip.pickup.lng),
+    toLat: r4(trip.drop.lat),
+    toLng: r4(trip.drop.lng),
     km,
     rate,
-    etaMin: trip.routeDurationSec ? Math.round(trip.routeDurationSec / 60) : '',
-    fare: Math.round(km * rate * 100) / 100,
-    mode: 'passenger',
-    createdAt: trip.createdAt,
     expiresAt: trip.expiresAt,
   });
 }

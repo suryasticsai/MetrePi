@@ -14,27 +14,22 @@ export function DriverQrCard({ driver }: Props) {
   const [shared, setShared] = useState(false);
   const approved = driver.status === 'APPROVED';
 
+  // Lean QR payload: document URLs + ID numbers are fetched live via
+  // getPublicDriver when online (and shouldn't be broadcast in a QR anyway),
+  // which keeps the code small and scannable.
   const link = useMemo(() => makeCompactLink('driver', {
     kind: 'driver',
     driverId: driver.id,
     name: driver.name,
-    phone: driver.phone || '',
     vehicleNo: driver.vehicleNo,
     vehicleModel: driver.vehicleModel || '',
     vehicleType: driver.vehicleType || 'Auto',
     licenseNo: driver.licenseNo || driver.licenceNo || '',
-    idProofType: driver.idProofType || '',
-    idProofNo: driver.idProofNo || '',
     route: driver.route || '',
     mileage: driver.mileage || '',
     preferredRate: driver.preferredRate || 0,
-    upiId: driver.upiId || '',
     status: driver.status,
     approved,
-    photoUrl: driver.photoUrl || '',
-    licenseUrl: driver.licenseUrl || '',
-    idUrl: driver.idUrl || '',
-    vehicleUrl: driver.vehicleUrl || '',
   }), [driver, approved]);
 
   async function share() {

@@ -73,17 +73,27 @@ describe('compact share links', () => {
     };
     const link = buildCompactInviteLink(trip, 'peer_abc');
     // Old payload (with geometry) would be tens of KB and overflow QR capacity.
-    expect(link.length).toBeLessThan(700);
+    // Lean payload: backend rides omit peerId/derived fields entirely.
+    expect(link.length).toBeLessThan(420);
     const parsed = parseScannedQr(link);
     expect(parsed.kind).toBe('request');
     if (parsed.kind === 'request') {
       expect(parsed.invite.tripId).toBe('ride_big1');
       expect(parsed.invite.backendId).toBe('ride_big1');
-      expect(parsed.invite.peerId).toBe('peer_abc');
+      expect(parsed.invite.peerId).toBeUndefined(); // backend ride: server sync instead
       expect(parsed.invite.distanceKm).toBe(42.37);
       expect(parsed.invite.perKmRate).toBe(15);
       expect(parsed.invite.routeGeometry).toBeUndefined();
-      expect(parsed.invite.pickup.label.length).toBeLessThanOrEqual(48);
+      expect(parsed.invite.pickup.label.length).toBeLessThanOrEqual(26);
+    }
+    // Local-only trips keep peerId (PeerJS is their only channel).
+    const local = buildCompactInviteLink({ ...trip, id: 'trip_local9', backendId: undefined }, 'peer_abc');
+    const lp = parseScannedQr(local);
+    if (lp.kind === 'request') {
+      expect(lp.invite.peerId).toBe('peer_abc');
+      expect(lp.invite.backendId).toBeUndefined();
+    } else {
+      throw new Error('expected request parse');
     }
   });
 

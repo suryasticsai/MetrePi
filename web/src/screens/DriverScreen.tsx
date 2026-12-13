@@ -19,6 +19,7 @@ import { shareOrCopy } from '../lib/share';
 import { usePresence } from '../hooks/usePresence';
 import { toPresenceMarkers } from '../lib/presence';
 import { getRoute } from '../lib/osrm';
+import { reverseGeocode } from '../lib/geocode';
 import { mergeBackendMessages, mergeBackendRide, mergePings } from '../lib/backendSync';
 import { pushNotification } from '../lib/notifications';
 import { BusyButton, RefreshButton } from '../components/ui';
@@ -152,6 +153,18 @@ export function DriverScreen() {
     setNotice(null);
     // Compact QRs carry no route geometry (keeps the code scannable) — refetch
     // the shortest route from coordinates so the map still draws the real road.
+    // Compact QRs truncate long labels — complete them from coordinates.
+    if ((pickup.label.endsWith('…') || drop.label.endsWith('…')) && pickup.lat && drop.lat) {
+      void (async () => {
+        const [pl, dl] = await Promise.all([
+          pickup.label.endsWith('…') ? reverseGeocode(pickup.lat, pickup.lng).catch(() => pickup.label) : pickup.label,
+          drop.label.endsWith('…') ? reverseGeocode(drop.lat, drop.lng).catch(() => drop.label) : drop.label,
+        ]);
+        setTrip((cur) => (cur && cur.id === inv.tripId
+          ? { ...cur, pickup: { ...cur.pickup, label: pl }, drop: { ...cur.drop, label: dl } }
+          : cur));
+      })();
+    }
     if (!inv.routeGeometry && pickup.lat && drop.lat) {
       void getRoute(pickup, drop).then((r) => {
         setTrip((cur) => (cur && cur.id === inv.tripId && !cur.routeGeometry
