@@ -12,10 +12,12 @@ interface Props {
   onClose: () => void;
   onRefresh: () => void;
   refreshing?: boolean;
+  /** Tap a notification → open what it points to (ride/requests/account…). */
+  onOpen?: (n: AppNotification) => void;
 }
 
 /** Top-right notifications sheet. Close (X) lives at the top-right, per spec. */
-export function NotificationsPanel({ open, onClose, onRefresh, refreshing }: Props) {
+export function NotificationsPanel({ open, onClose, onRefresh, refreshing, onOpen }: Props) {
   const [items, setItems] = useState<AppNotification[]>(() => loadNotifications());
 
   useEffect(() => {
@@ -58,7 +60,14 @@ export function NotificationsPanel({ open, onClose, onRefresh, refreshing }: Pro
           ) : items.map((n) => (
             <article key={n.id} className={`notif-item ${n.read ? 'read' : 'unread'}`}>
               <div className="notif-main">
-                <button type="button" className="notif-title" onClick={() => act(() => markRead(n.id))}>{n.title}</button>
+                <button
+                  type="button"
+                  className="notif-title"
+                  onClick={() => { act(() => markRead(n.id)); onOpen?.(n); }}
+                  title="Open"
+                >
+                  {n.title} <span aria-hidden="true">›</span>
+                </button>
                 {n.body && <p>{n.body}</p>}
                 <small>{formatTime(n.at)} · {new Date(n.at).toLocaleDateString()}</small>
               </div>

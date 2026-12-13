@@ -146,7 +146,7 @@ export function PassengerScreen() {
         case 'counter': {
           setTrip(applyEvent(cur, { type: 'COUNTER', actor: 'driver', perKmRate: msg.perKmRate }, config));
           postAction('driver', cur.driver?.name || 'Driver', `${cur.driver?.name || 'Driver'} countered ₹${money(msg.perKmRate)}/km`);
-          pushNotification('Driver countered', `${cur.driver?.name || 'Driver'} offered ₹${money(msg.perKmRate)}/km.`, 'ride');
+          pushNotification('Driver countered', `${cur.driver?.name || 'Driver'} offered ₹${money(msg.perKmRate)}/km.`, 'ride', cur.backendId || cur.id);
           break;
         }
         case 'accept': {
@@ -155,7 +155,7 @@ export function PassengerScreen() {
           setTrip({ ...next, agreedRate: next.negotiation.agreedRate ?? agreedRate });
           buzz();
           postAction('driver', cur.driver?.name || 'Driver', `${cur.driver?.name || 'Driver'} approved ₹${money(agreedRate)}/km`);
-          pushNotification('Fare agreed', `${cur.driver?.name || 'Driver'} approved ₹${money(agreedRate)}/km. Share the start OTP to begin.`, 'ride');
+          pushNotification('Fare agreed', `${cur.driver?.name || 'Driver'} approved ₹${money(agreedRate)}/km. Share the start OTP to begin.`, 'ride', cur.backendId || cur.id);
           break;
         }
         case 'cancel': {
@@ -167,7 +167,7 @@ export function PassengerScreen() {
             setTrip((c) => (c ? { ...c, driver: undefined, negotiation: { ...c.negotiation, state: 'QR_GENERATED', currentOffer: undefined, agreedRate: undefined } } : c));
             postAction('driver', who, `${who} declined — your ride is still open for other drivers`);
             setNotice(`${who} declined this ride. Your request stays live — another driver can still accept.`);
-            pushNotification('Driver declined', 'Your ride is still open — waiting for the next driver.', 'ride');
+            pushNotification('Driver declined', 'Your ride is still open — waiting for the next driver.', 'ride', cur.backendId || cur.id);
           } else {
             setTrip(applyEvent(cur, { type: 'CANCEL' }, config));
             postAction('driver', cur.driver?.name || 'Driver', `${cur.driver?.name || 'Driver'} cancelled the ride`);
@@ -247,14 +247,14 @@ export function PassengerScreen() {
           if (firstSeen && actor === 'driver' && String(latest.status || '') === 'DECLINED') {
             const who = cur?.driver?.name || 'Driver';
             postAction('driver', who, `${who} declined — your ride is still open for other drivers`);
-            pushNotification('Driver declined', 'Your ride stays live — waiting for the next driver.', 'ride');
+            pushNotification('Driver declined', 'Your ride stays live — waiting for the next driver.', 'ride', bid);
           } else if (firstSeen && actor === 'driver') {
             const rate = Number(latest.rate || 0);
             const who = cur?.driver?.name || 'Driver';
             const st = String(ride.status || '').toUpperCase();
             const text = st === 'AGREED' ? `${who} approved ₹${money(rate)}/km` : st === 'REJECTED' ? `${who} rejected the ride` : `${who} countered ₹${money(rate)}/km`;
             postAction('driver', who, text);
-            pushNotification(st === 'AGREED' ? 'Fare agreed' : 'Driver responded', text, 'ride');
+            pushNotification(st === 'AGREED' ? 'Fare agreed' : 'Driver responded', text, 'ride', bid);
           }
         } else if (latest?.id) {
           lastOfferIdRef.current = String(latest.id);
@@ -293,7 +293,7 @@ export function PassengerScreen() {
     if (t.driverRating && ratingLoggedRef.current !== ratingKey) {
       ratingLoggedRef.current = ratingKey;
       void api.logEvent('driver_rated', { rideId: t.backendId, rating: t.driverRating, driverName: t.driver?.name || '', phone: getUser()?.phone || '' }).catch(() => {});
-      pushNotification('Thanks for rating', `You rated ${t.driver?.name || 'your driver'} ${t.driverRating} star${t.driverRating === 1 ? '' : 's'}.`, 'ride');
+      pushNotification('Thanks for rating', `You rated ${t.driver?.name || 'your driver'} ${t.driverRating} star${t.driverRating === 1 ? '' : 's'}.`, 'ride', t.backendId || t.id);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [trip?.backendId, trip?.negotiation.state, trip?.driverRating]);
@@ -560,7 +560,7 @@ export function PassengerScreen() {
                   const d = presenceEntries.find((e) => e.driverId === driverId);
                   if (!trip.backendId || !d?.driverId) return;
                   void api.pingDriver({ driverId: d.driverId, rideId: trip.backendId, from: trip.pickup.label, to: trip.drop.label, km: trip.distanceKm, rate: trip.agreedRate ?? trip.suggestedRate })
-                    .then(() => { setNotice(`${d.name} requested specifically — they can accept from Requests.`); pushNotification('Driver requested', `${d.name} was pinged for this ride.`, 'ride'); })
+                    .then(() => { setNotice(`${d.name} requested specifically — they can accept from Requests.`); pushNotification('Driver requested', `${d.name} was pinged for this ride.`, 'ride', trip.backendId || trip.id); })
                     .catch(() => setNotice('Could not ping that driver. The QR/link still works for anyone.'));
                 }}
               />
@@ -624,7 +624,7 @@ export function PassengerScreen() {
             ending={ending}
             onSos={() => {
               if (trip.backendId && isConfigured()) void api.logEvent('sos', { rideId: trip.backendId, phone: getUser()?.phone || '', lat: trip.pings[trip.pings.length - 1]?.lat ?? '', lng: trip.pings[trip.pings.length - 1]?.lng ?? '' }).catch(() => {});
-              pushNotification('SOS sent', 'Your emergency contact and driver were alerted with your trip link.', 'sos');
+              pushNotification('SOS sent', 'Your emergency contact and driver were alerted with your trip link.', 'sos', trip.backendId || trip.id);
             }}
           />
         )}

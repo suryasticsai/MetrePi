@@ -42,7 +42,7 @@ var TABS = {
   LocationPings: ['rideId', 'driverId', 'lat', 'lng', 'ts'],
   SOS: ['at', 'rideId', 'phone', 'note', 'lat', 'lng'],
   Disputes: ['id', 'at', 'rideId', 'raisedBy', 'reason', 'status'],
-  Notifications: ['id', 'at', 'target', 'title', 'body', 'from', 'read'],
+  Notifications: ['id', 'at', 'target', 'title', 'body', 'from', 'read', 'rideId'],
   Presence: ['userId', 'phone', 'email', 'name', 'role', 'lat', 'lng', 'vehicleNo', 'vehicleType', 'preferredRate', 'updatedAt']
 };
 
@@ -562,7 +562,7 @@ function pingDriver(payload, params) {
     + (payload.km ? (' · ' + payload.km + ' km') : '') + (payload.rate ? (' · ₹' + payload.rate + '/km') : '')
     + '. Open Requests to accept and negotiate.';
   var id = uid('notif');
-  appendObj('Notifications', { id: id, at: now(), target: 'driver:' + drv.id, title: 'Ride requested you', body: body, from: s.email || s.phone || '', read: false });
+  appendObj('Notifications', { id: id, at: now(), target: 'driver:' + drv.id, title: 'Ride requested you', body: body, from: s.email || s.phone || '', read: false, rideId: payload.rideId || '' });
   appendObj('Events', { at: now(), kind: 'driver_pinged', phone: s.phone || '', rideId: payload.rideId || '', data: JSON.stringify({ driverId: drv.id }) });
   return { ok: true, id: id };
 }
@@ -575,7 +575,7 @@ function adminNotify(payload, params) {
   var recipients = [];
   if (target === 'all' || target === 'users') recipients = recipients.concat(readTab('Users').map(function(u){ return { email: u.email, name: u.name }; }));
   if (target === 'all' || target === 'drivers') recipients = recipients.concat(readTab('Drivers').map(function(d){ return { email: d.email || '', name: d.name }; }));
-  appendObj('Notifications', { id: uid('notif'), at: now(), target: target, title: title, body: body, from: sessionOf(params).email || 'admin', read: false });
+  appendObj('Notifications', { id: uid('notif'), at: now(), target: target, title: title, body: body, from: sessionOf(params).email || 'admin', read: false, rideId: payload.rideId || '' });
   // email recipients with a real address
   recipients.forEach(function(r){ if (r.email && isEmail(r.email)) { try { emailAdminNotice_(r.email, title, body); } catch(e){} } });
   appendObj('Events', { at: now(), kind: 'admin_notification', phone: sessionOf(params).phone || '', rideId: '', data: JSON.stringify({ title: title, target: target }) });

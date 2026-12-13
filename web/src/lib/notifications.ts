@@ -5,6 +5,8 @@ export interface AppNotification {
   at: number;
   read: boolean;
   kind?: string;
+  /** Ride this notification belongs to (tap opens it). */
+  rideId?: string;
 }
 
 const KEY = 'metrepi.notifications.v1';
@@ -25,8 +27,8 @@ function save(list: AppNotification[]) {
   window.dispatchEvent(new CustomEvent(NOTIFICATION_EVENT));
 }
 
-export function pushNotification(title: string, body: string, kind = 'local'): AppNotification {
-  const item: AppNotification = { id: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`, title, body, at: Date.now(), read: false, kind };
+export function pushNotification(title: string, body: string, kind = 'local', rideId?: string): AppNotification {
+  const item: AppNotification = { id: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`, title, body, at: Date.now(), read: false, kind, rideId: rideId || undefined };
   save([item, ...loadNotifications()]);
   return item;
 }

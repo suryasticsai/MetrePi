@@ -16,8 +16,10 @@ import { NotificationsPanel } from './components/NotificationsPanel';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { DriverAlerts } from './components/DriverAlerts';
 import { api, getToken, getUser, isConfigured, logout as apiLogout, type AccountUser, type DriverRecord } from './lib/api';
-import { backendNotificationToLocal } from './lib/backendSync';
-import { NOTIFICATION_EVENT, loadNotifications, mergeNotifications, persistNotifications, unreadCount } from './lib/notifications';
+import { backendNotificationToLocal, backendRideToTrip } from './lib/backendSync';
+import { buildInvite } from './lib/qr';
+import { DEFAULT_FARE_CONFIG } from './lib/constants';
+import { NOTIFICATION_EVENT, loadNotifications, mergeNotifications, persistNotifications, unreadCount, type AppNotification } from './lib/notifications';
 import { parseScannedQr } from './lib/sharelink';
 import { base64urlEncode } from './lib/ids';
 import { storage } from './lib/storage';
@@ -143,6 +145,31 @@ export function App() {
 
   const role: 'passenger' | 'driver' = invite || user?.role === 'driver' ? 'driver' : 'passenger';
 
+  async function handleNotificationOpen(n: AppNotification) {
+    setNotifOpen(false);
+    if (n.rideId && isConfigured()) {
+      try {
+        const d = await api.getRide(n.rideId);
+        const ride = d.ride;
+        const status = String(ride.status || '').toUpperCase();
+        // Drivers open the ride directly to negotiate; passengers land on Requests.
+        if (userRef.current?.role === 'driver' && status === 'PENDING') {
+          joinInvite(buildInvite(backendRideToTrip(ride, (d.offers || []) as never[], d.driver, DEFAULT_FARE_CONFIG)));
+          return;
+        }
+      } catch { /* fall through to Requests */ }
+      setTab('requests');
+      return;
+    }
+    switch (n.kind) {
+      case 'kyc': setTab('account'); break;
+      case 'settings': case 'profile': setTab('settings'); break;
+      case 'receipt': setTab('requests'); break;
+      case 'ride': case 'rides': case 'sos': case 'backend': setTab('requests'); break;
+      default: break;
+    }
+  }
+
   function joinInvite(inv: TripInvite) {
     window.location.hash = `#trip=${base64urlEncode(JSON.stringify(inv))}`;
     setInvite(inv); setTab('ride');
@@ -203,7 +230,7 @@ export function App() {
         </div>
       )}
 
-      <NotificationsPanel open={notifOpen} onClose={() => setNotifOpen(false)} onRefresh={() => void refreshBackendNotifications()} refreshing={notifRefreshing} />
+      <NotificationsPanel open={notifOpen} onClose={() => setNotifOpen(false)} onRefresh={() => void refreshBackendNotifications()} refreshing={notifRefreshing} onOpen={(n) => void handleNotificationOpen(n)} />
       {user && <DriverAlerts onOpenRide={joinInvite} />}
 
       <div className="app has-bottom-nav">

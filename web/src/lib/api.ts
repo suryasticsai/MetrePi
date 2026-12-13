@@ -73,6 +73,7 @@ export interface BackendNotification {
   body: string;
   from?: string;
   read?: boolean | string;
+  rideId?: string;
 }
 
 /** Public presence entry (no phone/email ever leaves the backend). */

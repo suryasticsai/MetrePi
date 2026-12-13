@@ -543,13 +543,13 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .radar-label span { font-size: 11px; color: var(--muted); }
 .presence-marker { background: transparent; border: 0; }
 .presence-pin {
-  width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
-  font-size: 13px; font-weight: 900; color: #fff; border: 2px solid #fff;
+  width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 17px; line-height: 1; background: #ffffff; border: 2px solid #0969da;
   box-shadow: 0 2px 8px rgba(0,0,0,.35);
 }
-.presence-pin.driver { background: var(--accent); }
-.presence-pin.passenger { background: var(--primary); }
-.presence-pin.me { background: #f5a524; color: #5b3a00; }
+.presence-pin.driver { border-color: #0969da; }
+.presence-pin.passenger { border-color: #0b6b3a; }
+.presence-pin.me { border-color: #f5a524; }
 @media (prefers-reduced-motion: reduce) { .radar-rings span { animation: none; opacity: .4; } }
 
 /* ---------- Full-width primary actions inside cards (no more half buttons) ---------- */

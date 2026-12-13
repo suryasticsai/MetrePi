@@ -122,7 +122,7 @@ export function TripPanel({ trip, role, config, onUpdate, send, shareUrl, onPing
         rating: trip.driverRating || 0,
       });
       setEmailNote(`Receipt sent to ${to}.`);
-      pushNotification('Receipt emailed', `HTML receipt sent to ${to}.`, 'receipt');
+      pushNotification('Receipt emailed', `HTML receipt sent to ${to}.`, 'receipt', trip.backendId || trip.id);
     } catch (e) {
       setEmailNote(e instanceof Error ? e.message : 'Could not email receipt');
     } finally { setEmailBusy(false); }
@@ -201,7 +201,13 @@ export function TripPanel({ trip, role, config, onUpdate, send, shareUrl, onPing
   const markers = [
     { ...trip.pickup, kind: 'pickup' as const, label: `Pickup: ${trip.pickup.label}` },
     { ...trip.drop, kind: 'drop' as const, label: `Drop: ${trip.drop.label}` },
-    ...(driverPos ? [{ lat: driverPos.lat, lng: driverPos.lng, kind: 'driver' as const, label: 'Driver (live)' }] : []),
+    ...(driverPos ? [{
+      lat: driverPos.lat,
+      lng: driverPos.lng,
+      kind: 'driver' as const,
+      label: `Driver (live)${trip.driver?.vehicleNo ? ` · ${trip.driver.vehicleNo}` : ''}`,
+      html: `<span class="presence-pin driver">${String(trip.driver?.vehicleType || '').toLowerCase().includes('auto') || String(trip.driver?.vehicleType || '').toLowerCase().includes('shared') ? '🛺' : '🚙'}</span>`,
+    }] : []),
   ];
 
   const link = shareUrl ?? buildCompactInviteLink(trip);

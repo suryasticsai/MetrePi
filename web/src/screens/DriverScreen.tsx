@@ -210,7 +210,7 @@ export function DriverScreen() {
         case 'counter': {
           setTrip(applyEvent(cur, { type: 'COUNTER', actor: 'passenger', perKmRate: msg.perKmRate }, config));
           postAction('passenger', 'Passenger', `Passenger countered ₹${money(msg.perKmRate)}/km`);
-          pushNotification('Passenger countered', `Passenger offered ₹${money(msg.perKmRate)}/km.`, 'ride');
+          pushNotification('Passenger countered', `Passenger offered ₹${money(msg.perKmRate)}/km.`, 'ride', cur.backendId || cur.id);
           break;
         }
         case 'accept': {
@@ -219,7 +219,7 @@ export function DriverScreen() {
           setTrip({ ...next, agreedRate: next.negotiation.agreedRate ?? agreedRate });
           buzz();
           postAction('passenger', 'Passenger', `Passenger approved ₹${money(agreedRate)}/km`);
-          pushNotification('Fare agreed', `Passenger approved ₹${money(agreedRate)}/km. Enter the start OTP to begin.`, 'ride');
+          pushNotification('Fare agreed', `Passenger approved ₹${money(agreedRate)}/km. Enter the start OTP to begin.`, 'ride', cur.backendId || cur.id);
           break;
         }
         case 'cancel':
@@ -340,7 +340,7 @@ export function DriverScreen() {
         if (ride.driverId && myDriverIdRef.current && ride.driverId !== myDriverIdRef.current
           && ['AGREED', 'IN_PROGRESS'].includes(String(ride.status || '').toUpperCase())) {
           setNotice('This ride was just taken by another driver. You are back to scanning — open rides appear in Requests.');
-          pushNotification('Ride taken', 'Another driver accepted this ride first.', 'ride');
+          pushNotification('Ride taken', 'Another driver accepted this ride first.', 'ride', bid);
           setTimeout(() => { setTrip(null); setInvite(null); connectedRef.current = false; }, 1200);
           return;
         }
@@ -355,7 +355,7 @@ export function DriverScreen() {
             const st = String(ride.status || '').toUpperCase();
             const text = st === 'AGREED' ? `Passenger approved ₹${money(rate)}/km` : st === 'REJECTED' ? 'Passenger rejected the ride' : `Passenger countered ₹${money(rate)}/km`;
             postAction('passenger', 'Passenger', text);
-            pushNotification(st === 'AGREED' ? 'Fare agreed' : 'Passenger responded', text, 'ride');
+            pushNotification(st === 'AGREED' ? 'Fare agreed' : 'Passenger responded', text, 'ride', bid);
           }
         } else if (latest?.id) {
           lastOfferIdRef.current = String(latest.id);
@@ -570,7 +570,7 @@ export function DriverScreen() {
             onSos={() => {
               const bid = tripRef.current?.backendId;
               if (bid && isConfigured()) void api.logEvent('sos', { rideId: bid, phone: getUser()?.phone || '' }).catch(() => {});
-              pushNotification('SOS sent', 'Alert sent to the passenger with your trip link.', 'sos');
+              pushNotification('SOS sent', 'Alert sent to the passenger with your trip link.', 'sos', trip.backendId || trip.id);
             }}
           />
         )}

@@ -176,5 +176,5 @@ export function backendRideToTrip(ride: BackendRideRecord, offers: BackendOfferR
 }
 
 export function backendNotificationToLocal(n: BackendNotification) {
-  return { id: n.id, title: n.title || 'MetrePi notice', body: n.body || '', at: num(n.at), read: false, kind: 'backend' as const };
+  return { id: n.id, title: n.title || 'MetrePi notice', body: n.body || '', at: num(n.at), read: false, kind: 'backend' as const, rideId: n.rideId || undefined };
 }

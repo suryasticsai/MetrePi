@@ -22,7 +22,8 @@ export function toPresenceMarkers(entries: PresenceEntry[], opts: Opts = {}): Ma
     })
     .map((e) => {
       const isDriver = e.role === 'driver';
-      const letter = (e.name || (isDriver ? 'D' : 'P')).trim().charAt(0).toUpperCase() || (isDriver ? 'D' : 'P');
+      const vt = String(e.vehicleType || '').toLowerCase();
+      const glyph = !isDriver ? '👤' : vt.includes('auto') || vt.includes('shared') ? '🛺' : vt.includes('truck') ? '🚚' : '🚙';
       const bits = [e.name || (isDriver ? 'Driver' : 'Passenger')];
       if (isDriver && e.vehicleNo) bits.push(e.vehicleNo);
       if (e.preferredRate) bits.push(`₹${money(Number(e.preferredRate))}/km`);
@@ -31,7 +32,7 @@ export function toPresenceMarkers(entries: PresenceEntry[], opts: Opts = {}): Ma
         lng: e.lng,
         kind: isDriver ? 'driver' as const : 'pickup' as const,
         label: bits.join(' · '),
-        html: `<span class="presence-pin ${isDriver ? 'driver' : 'passenger'}">${letter}</span>`,
+        html: `<span class="presence-pin ${isDriver ? 'driver' : 'passenger'}" title="${isDriver ? 'Driver' : 'Passenger'}">${glyph}</span>`,
         actionId: isDriver && opts.driverActionLabel && e.driverId ? e.driverId : undefined,
         actionLabel: isDriver && opts.driverActionLabel && e.driverId ? opts.driverActionLabel : undefined,
       };
