@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { MapView } from './MapView';
-import { FareBreakdownView } from './FareBreakdown';
 import { SosButton } from './SosButton';
 import { StarIcon } from './Icons';
 import { calculateFare, money } from '../lib/fare';
@@ -12,6 +11,8 @@ import { applyEvent } from '../lib/trip';
 import { BusyButton } from './ui';
 import { UsersIcon } from './Icons';
 import type { FareConfig, PeerMessage, Role, Trip, TripPing } from '../lib/types';
+import { api, getUser } from '../lib/api';
+import { pushNotification } from '../lib/notifications';
 
 declare global {
   interface Window {
@@ -57,25 +58,74 @@ export function TripPanel({ trip, role, config, onUpdate, send, shareUrl, onPing
     send({ type: 'route', tripId: cur.id, distanceKm: o.distanceKm, geometry: o.geometry, durationSec: o.durationSec });
   }
 
+  // HTML receipt → PDF via html2pdf (one file only, single-flight).
+  // The receipt subtree uses plain inline styles (no CSS vars/color-mix/
+  // animations) so html2canvas renders it faithfully instead of blank pages.
   async function downloadReceiptPdf() {
     const el = receiptRef.current;
-    if (!el) return;
+    if (!el || pdfBusy) return;
     setPdfBusy(true);
+    const filename = `metrepi-receipt-${trip.id}.pdf`;
     try {
-      if (window.html2pdf) {
-        await window.html2pdf(el, {
+      const worker = (window as unknown as { html2pdf?: () => { set: (o: Record<string, unknown>) => { from: (e: HTMLElement) => { save: (n?: string) => Promise<unknown> } } } }).html2pdf;
+      if (worker) {
+        await worker().set({
           margin: 10,
-          filename: `metrepi-receipt-${trip.id}.pdf`,
-          image: { type: 'jpeg', quality: 0.95 },
-          html2canvas: { scale: 2, backgroundColor: '#ffffff' },
+          filename,
+          image: { type: 'jpeg', quality: 0.96 },
+          html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff', logging: false },
           jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
-        }).save();
-      } else {
-        window.print();
+        }).from(el).save(filename);
+        return;
       }
+      throw new Error('PDF library unavailable');
     } catch {
-      window.print();
+      // Fallback: download the same receipt as a standalone HTML file.
+      const html = `<!doctype html><html><head><meta charset="utf-8"><title>MetrePi receipt ${trip.id}</title></head><body>${el.innerHTML}</body></html>`;
+      const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `metrepi-receipt-${trip.id}.html`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
     } finally { setPdfBusy(false); }
+  }
+
+  const [receiptEmail, setReceiptEmail] = useState(getUser()?.email || '');
+  const [emailBusy, setEmailBusy] = useState(false);
+  const [emailNote, setEmailNote] = useState('');
+  async function emailReceipt() {
+    const to = receiptEmail.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) { setEmailNote('Enter a valid email for the receipt.'); return; }
+    if (!trip.finalFare) return;
+    setEmailBusy(true);
+    setEmailNote('');
+    try {
+      await api.emailReceipt({
+        email: to,
+        rideId: trip.backendId || trip.id,
+        qrToken: trip.qrToken,
+        tripId: trip.id,
+        driverName: trip.driver?.name || '',
+        vehicleNo: trip.driver?.vehicleNo || '',
+        licenceNo: trip.driver?.licenceNo || '',
+        photoUrl: trip.driver?.photoUrl || '',
+        from: trip.pickup.label,
+        to: trip.drop.label,
+        km: trip.finalFare.distanceKm,
+        rate: trip.finalFare.agreedRate,
+        baseFare: trip.finalFare.baseFare,
+        distanceFare: trip.finalFare.distanceFare,
+        nightSurcharge: trip.finalFare.nightSurcharge,
+        total: trip.finalFare.total,
+        endedAt: trip.endedAt || Date.now(),
+        rating: trip.driverRating || 0,
+      });
+      setEmailNote(`Receipt sent to ${to}.`);
+      pushNotification('Receipt emailed', `HTML receipt sent to ${to}.`, 'receipt');
+    } catch (e) {
+      setEmailNote(e instanceof Error ? e.message : 'Could not email receipt');
+    } finally { setEmailBusy(false); }
   }
 
   // Live meters: current speed from the last two GPS pings, fare ticking with tracked km.
@@ -155,6 +205,8 @@ export function TripPanel({ trip, role, config, onUpdate, send, shareUrl, onPing
   ];
 
   const link = shareUrl ?? buildCompactInviteLink(trip);
+  // Tracking shares open view-only (no chat/cancel/negotiation for viewers).
+  const viewLink = link.includes('view=1') ? link : `${link}&view=1`;
   const upi = trip.driver?.upiId
     ? buildUpiLink({ payeeVpa: trip.driver.upiId, payeeName: trip.driver.name, amount: trip.finalFare?.total ?? 0, note: `MetrePi trip ${trip.id}` })
     : null;
@@ -186,7 +238,7 @@ export function TripPanel({ trip, role, config, onUpdate, send, shareUrl, onPing
       {inProgress && (
         <>
           <div className="live-fare" aria-live="polite">
-            <div className="lf-amt">₹{money(liveFare.total)}</div>
+            <div className="lf-amt pop" key={Math.round(liveFare.total)}>₹{money(liveFare.total)}</div>
             <div className="lf-sub">Live fare so far · {tracked.toFixed(2)} km travelled</div>
           </div>
           <div className="trip-progress" role="progressbar" aria-valuenow={progressPct} aria-valuemin={0} aria-valuemax={100} aria-label="Progress to drop">
@@ -233,8 +285,8 @@ export function TripPanel({ trip, role, config, onUpdate, send, shareUrl, onPing
           {locError && <p className="hint error">{locError}</p>}
           <div className="row">
             <BusyButton className="primary" busy={!!ending} busyLabel="Ending trip…" onClick={endTrip}>End trip → final fare</BusyButton>
-            <button type="button" className="btn" onClick={() => shareOrCopy({ title: 'MetrePi trip', text: `Track my trip: ${link}`, url: link })}>
-              Share trip link
+            <button type="button" className="btn" onClick={() => shareOrCopy({ title: 'MetrePi trip', text: 'Track my MetrePi trip live (view only):', url: viewLink })}>
+              Share trip link (view only)
             </button>
           </div>
         </>
@@ -242,35 +294,44 @@ export function TripPanel({ trip, role, config, onUpdate, send, shareUrl, onPing
 
       {completed && trip.finalFare && (
         <>
-          <div className="receipt" ref={receiptRef}>
-            <div className="receipt-head">
-              <img className="receipt-logo" src="./metrepi-logo.png" alt="MetrePi" />
+          {/* Plain inline styles only inside the receipt: reliable for PDF conversion. */}
+          <div
+            ref={receiptRef}
+            style={{ border: '1px solid #d0d7de', borderRadius: 14, padding: 16, background: '#ffffff', color: '#1f2328', fontFamily: 'Arial, Helvetica, sans-serif', display: 'grid', gap: 10, opacity: 1, transform: 'none' }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <img src="./metrepi-logo.png" alt="MetrePi" style={{ width: 44, height: 44, borderRadius: '50%', objectFit: 'cover' }} />
               <div>
-                <b>MetrePi receipt</b>
-                <div className="hint" style={{ margin: 0 }}>One commitment for your ride · zero commission</div>
+                <div style={{ fontWeight: 800, fontSize: 17, color: '#0b6b3a' }}>MetrePi receipt</div>
+                <div style={{ fontSize: 12, color: '#636c76' }}>One commitment for your ride · zero commission</div>
               </div>
             </div>
             {trip.driver && (
-              <div className="receipt-driver">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, borderTop: '1px solid #d0d7de', paddingTop: 10 }}>
                 {trip.driver.photoUrl ? (
-                  <img className="receipt-photo" src={`https://drive.google.com/thumbnail?id=${(trip.driver.photoUrl.match(/[-\w]{25,}/) || [''])[0]}&sz=w300`} alt={trip.driver.name} />
+                  <img src={`https://drive.google.com/thumbnail?id=${(trip.driver.photoUrl.match(/[-\w]{25,}/) || [''])[0]}&sz=w300`} alt={trip.driver.name} crossOrigin="anonymous" style={{ width: 52, height: 52, borderRadius: '50%', objectFit: 'cover' }} />
                 ) : (
-                  <span className="receipt-photo nearby-av" aria-hidden="true">{(trip.driver.name || 'D').slice(0, 2).toUpperCase()}</span>
+                  <div style={{ width: 52, height: 52, borderRadius: '50%', background: '#0b6b3a', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800 }}>{(trip.driver.name || 'D').slice(0, 2).toUpperCase()}</div>
                 )}
                 <div>
-                  <b>{trip.driver.name}</b>
-                  <div className="hint" style={{ margin: 0 }}>{trip.driver.vehicleNo}{trip.driver.vehicleModel ? ` · ${trip.driver.vehicleModel}` : ''}{trip.driver.licenceNo ? ` · ${trip.driver.licenceNo}` : ''}</div>
+                  <div style={{ fontWeight: 800 }}>{trip.driver.name}</div>
+                  <div style={{ fontSize: 12, color: '#636c76' }}>{trip.driver.vehicleNo}{trip.driver.vehicleModel ? ` · ${trip.driver.vehicleModel}` : ''}{trip.driver.licenceNo ? ` · ${trip.driver.licenceNo}` : ''}</div>
                 </div>
               </div>
             )}
-            <div className="fare-rows">
-              <div><span>Route</span><b>{trip.pickup.label} → {trip.drop.label}</b></div>
-              <div><span>Distance</span><b>{trip.finalFare.distanceKm.toFixed(2)} km</b></div>
-              {trip.endedAt ? <div><span>Ended</span><b>{new Date(trip.endedAt).toLocaleString()}</b></div> : null}
-              {trip.driverRating ? <div><span>Passenger rating</span><b>{'★'.repeat(trip.driverRating)}{'☆'.repeat(5 - trip.driverRating)}</b></div> : null}
+            <div style={{ fontSize: 13, borderTop: '1px solid #d0d7de', paddingTop: 8 }}>
+              <div><b>Route:</b> {trip.pickup.label} → {trip.drop.label}</div>
+              <div><b>Distance:</b> {trip.finalFare.distanceKm.toFixed(2)} km</div>
+              {trip.endedAt ? <div><b>Ended:</b> {new Date(trip.endedAt).toLocaleString()}</div> : null}
+              {trip.driverRating ? <div><b>Passenger rating:</b> {'★'.repeat(trip.driverRating)}{'☆'.repeat(5 - trip.driverRating)}</div> : null}
             </div>
-            <FareBreakdownView fare={trip.finalFare} />
-            <p className="hint" style={{ margin: 0 }}>Trip {trip.id} · Paid directly to the driver (cash/UPI) · MetrePi never holds money.</p>
+            <div style={{ fontSize: 13, borderTop: '1px solid #d0d7de', paddingTop: 8 }}>
+              <div>Base fare — ₹{money(trip.finalFare.baseFare)}</div>
+              <div>{trip.finalFare.distanceKm.toFixed(2)} km × ₹{money(trip.finalFare.agreedRate)}/km — ₹{money(trip.finalFare.distanceFare)}</div>
+              {trip.finalFare.nightSurcharge ? <div>Night surcharge — ₹{money(trip.finalFare.nightSurcharge)}</div> : null}
+              <div style={{ fontWeight: 900, fontSize: 16, color: '#0b6b3a', marginTop: 4 }}>Total paid to driver: ₹{money(trip.finalFare.total)}</div>
+            </div>
+            <div style={{ fontSize: 11, color: '#636c76' }}>Trip {trip.id} · Paid directly to the driver (cash/UPI) · MetrePi never holds money.</div>
           </div>
           <div className="split-box">
             <div className="split-row">
@@ -304,6 +365,11 @@ export function TripPanel({ trip, role, config, onUpdate, send, shareUrl, onPing
             </button>
             <BusyButton busy={pdfBusy} busyLabel="Preparing PDF…" onClick={() => void downloadReceiptPdf()}>Download PDF receipt</BusyButton>
           </div>
+          <div className="field-row single">
+            <input type="email" value={receiptEmail} onChange={(e) => { setReceiptEmail(e.target.value); setEmailNote(''); }} placeholder="Email for HTML receipt" aria-label="Email for receipt" />
+            <BusyButton busy={emailBusy} busyLabel="Sending receipt…" onClick={() => void emailReceipt()}>Email receipt</BusyButton>
+          </div>
+          {emailNote && <p className="hint" role="status">{emailNote}</p>}
         </>
       )}
 

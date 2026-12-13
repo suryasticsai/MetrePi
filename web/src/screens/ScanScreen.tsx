@@ -11,11 +11,12 @@ type DriverView = DriverRecord & { approved?: boolean };
 
 interface Props {
   onJoin: (invite: TripInvite) => void;
+  onView?: (invite: TripInvite) => void;
   initialDriver?: DriverView | null;
 }
 
 /** Scan a MetrePi QR (trip invite or driver profile) or paste the link. */
-export function ScanScreen({ onJoin, initialDriver }: Props) {
+export function ScanScreen({ onJoin, onView, initialDriver }: Props) {
   const [scanning, setScanning] = useState(false);
   const [paste, setPaste] = useState('');
   const [error, setError] = useState('');
@@ -42,7 +43,8 @@ export function ScanScreen({ onJoin, initialDriver }: Props) {
       setError('');
       setDriver(null);
       setScanning(false);
-      onJoin(parsed.invite);
+      if (/[?&]view=1/.test(raw) && onView) onView(parsed.invite);
+      else onJoin(parsed.invite);
       return;
     }
     if (parsed.kind === 'driver') {

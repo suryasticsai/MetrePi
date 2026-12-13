@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { MapView } from '../components/MapView';
 import type { LatLng } from '../lib/types';
 import { CarIcon, MapIcon, ScanIcon, UserIcon } from '../components/Icons';
@@ -72,9 +72,28 @@ export function HomeScreen({ name, history: historyProp, onNavigate, onRateSaved
     { tab: 'account', title: 'Account', sub: 'Profile and KYC', Icon: UserIcon },
   ];
 
+  const blob1Ref = useRef<HTMLDivElement | null>(null);
+  const blob2Ref = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    let raf = 0;
+    const onScroll = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        const y = window.scrollY || 0;
+        if (blob1Ref.current) blob1Ref.current.style.transform = `translateY(${y * 0.18}px)`;
+        if (blob2Ref.current) blob2Ref.current.style.transform = `translateY(${y * -0.1}px)`;
+      });
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => { window.removeEventListener('scroll', onScroll); cancelAnimationFrame(raf); };
+  }, []);
+
   return (
     <div className="screen home">
       <section className="hero-home">
+        <div className="hero-blob b1" ref={blob1Ref} aria-hidden="true" />
+        <div className="hero-blob b2" ref={blob2Ref} aria-hidden="true" />
         <img className="hero-logo-img" src="./metrepi-logo.png" alt="MetrePi" />
         <h1>{name ? `${timeGreeting()}, ${name.split(' ')[0]}` : 'Your ride, your rate'}</h1>
         <p>Agree a fair per-km fare with a nearby auto driver. No commission. Cash or UPI direct.</p>

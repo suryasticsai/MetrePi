@@ -838,6 +838,35 @@ function deleteRide(payload, params) {
   return { deleted: true, rideId: r.id };
 }
 
+// HTML receipt by email (driver photo + fare breakdown, branded template).
+function emailReceipt(payload, params) {
+  var to = normEmail(payload.email || '');
+  if (!isEmail(to)) throw new Error('Enter a valid email for the receipt');
+  var r = findRow('Rides', 'id', payload.rideId || '');
+  var s = sessionOf(params);
+  var authorized = !!s;
+  if (!authorized && r && payload.qrToken && String(payload.qrToken) === String(r.qrToken || '')) authorized = true;
+  if (!authorized) throw new Error('Sign in or open the shared ride link to email this receipt');
+  var money2 = function (n) { return Number(n || 0).toFixed(2); };
+  var photo = payload.photoUrl ? '<img src="https://drive.google.com/thumbnail?id=' + (String(payload.photoUrl).match(/[-\w]{25,}/) || [''])[0] + '&sz=w300" width="72" height="72" alt="" style="border-radius:50%;object-fit:cover" />' : '';
+  var inner = '<p style="margin:0 0 12px;font-size:14px;color:#3d4d49">Thanks for riding with MetrePi. Here is your trip receipt.</p>'
+    + (photo ? '<p style="margin:0 0 10px">' + photo + '</p>' : '')
+    + '<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;font-size:14px">'
+    + '<tr><td style="padding:7px 0;color:#5f716c">Driver</td><td style="padding:7px 0;text-align:right"><b>' + (payload.driverName || '—') + '</b></td></tr>'
+    + '<tr><td style="padding:7px 0;color:#5f716c">Vehicle</td><td style="padding:7px 0;text-align:right"><b>' + (payload.vehicleNo || '') + (payload.licenceNo ? ' · ' + payload.licenceNo : '') + '</b></td></tr>'
+    + '<tr><td style="padding:7px 0;color:#5f716c">Route</td><td style="padding:7px 0;text-align:right"><b>' + (payload.from || '') + ' → ' + (payload.to || '') + '</b></td></tr>'
+    + '<tr><td style="padding:7px 0;color:#5f716c">Distance</td><td style="padding:7px 0;text-align:right"><b>' + money2(payload.km) + ' km</b></td></tr>'
+    + '<tr><td style="padding:7px 0;color:#5f716c">Fare</td><td style="padding:7px 0;text-align:right">Base ₹' + money2(payload.baseFare) + ' + ' + money2(payload.km) + ' km × ₹' + money2(payload.rate) + (Number(payload.nightSurcharge || 0) ? ' + night ₹' + money2(payload.nightSurcharge) : '') + '</td></tr>'
+    + '<tr><td style="padding:10px 0;color:#0f6b5c;font-weight:900;font-size:16px">Total paid to driver</td><td style="padding:10px 0;text-align:right;color:#0f6b5c;font-weight:900;font-size:16px">₹' + money2(payload.total) + '</td></tr>'
+    + (payload.rating ? '<tr><td style="padding:7px 0;color:#5f716c">Your rating</td><td style="padding:7px 0;text-align:right"><b>' + payload.rating + ' / 5</b></td></tr>' : '')
+    + '</table>'
+    + '<p style="margin:12px 0 0;font-size:12px;color:#8fa8a0">Trip ' + (payload.tripId || (r ? r.id : '')) + ' · Paid directly to the driver (cash/UPI) · MetrePi never holds money.</p>';
+  var sent = sendMail_(to, 'MetrePi receipt — trip ' + (payload.tripId || '') , 'MetrePi trip receipt. Total paid to driver: Rs ' + money2(payload.total) + '. Trip ' + (payload.tripId || ''), emailLayout_('Trip receipt', inner));
+  if (!sent) throw new Error('Could not send email right now. Try the PDF download instead.');
+  appendObj('Events', { at: now(), kind: 'receipt_emailed', phone: s ? s.phone : '', rideId: payload.rideId || '', data: JSON.stringify({ to: to }) });
+  return { sent: true, email: to };
+}
+
 function upiLink(params) {
   var pa = params.payee || '';
   var am = params.amount || '';
@@ -931,6 +960,7 @@ function route(action, p, params) {
     case 'savePresence': return savePresence(p, params);
     case 'listPresence': return listPresence(params);
     case 'pingDriver': return pingDriver(p, params);
+    case 'emailReceipt': return emailReceipt(p, params);
 
     case 'createRide': return createRide(p);
     case 'getRide': return getRide(params);

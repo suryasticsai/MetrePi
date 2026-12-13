@@ -170,6 +170,10 @@ export function DriverScreen() {
   function onScan(raw: string) {
     const parsed = parseScannedQr(raw);
     if (parsed.kind === 'trip' || parsed.kind === 'request') {
+      if (/[?&]view=1/.test(raw)) {
+        setScanError('That is a view-only tracking link. Ask the passenger for the ride QR to negotiate.');
+        return;
+      }
       acceptInvite(parsed.invite);
       return;
     }

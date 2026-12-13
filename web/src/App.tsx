@@ -5,6 +5,7 @@ import { HomeScreen } from './screens/HomeScreen';
 import { ScanScreen } from './screens/ScanScreen';
 import { RequestsScreen } from './screens/RequestsScreen';
 import { NearbyScreen } from './screens/NearbyScreen';
+import { ViewerScreen } from './screens/ViewerScreen';
 import { AdminScreen } from './screens/AdminScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { BottomNav, type Tab } from './components/BottomNav';
@@ -13,6 +14,7 @@ import { AuthCard } from './components/AuthCard';
 import { ProfileCard } from './components/ProfileCard';
 import { NotificationsPanel } from './components/NotificationsPanel';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { DriverAlerts } from './components/DriverAlerts';
 import { api, getToken, getUser, isConfigured, logout as apiLogout, type AccountUser, type DriverRecord } from './lib/api';
 import { backendNotificationToLocal } from './lib/backendSync';
 import { NOTIFICATION_EVENT, loadNotifications, mergeNotifications, persistNotifications, unreadCount } from './lib/notifications';
@@ -44,6 +46,7 @@ export function App() {
   const [user, setUser] = useState<AccountUser | null>(getUser());
   const [history, setHistory] = useState<Trip[]>([]);
   const [invite, setInvite] = useState<TripInvite | null>(null);
+  const [viewerInvite, setViewerInvite] = useState<TripInvite | null>(null);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => (localStorage.getItem('mp2.theme') as 'light' | 'dark') || 'light');
   const [notifOpen, setNotifOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -57,6 +60,25 @@ export function App() {
     document.documentElement.setAttribute('data-theme', theme);
     localStorage.setItem('mp2.theme', theme);
   }, [theme]);
+
+  // Scroll-reveal: cards rise/fade as they enter the viewport (progressive).
+  useEffect(() => {
+    if (typeof IntersectionObserver === 'undefined') return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const els = Array.from(document.querySelectorAll<HTMLElement>('.screen .card')).filter((el) => !el.classList.contains('revealed'));
+    els.forEach((el) => el.classList.add('reveal-init'));
+    const io = new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        if (e.isIntersecting) {
+          e.target.classList.remove('reveal-init');
+          e.target.classList.add('revealed');
+          io.unobserve(e.target);
+        }
+      }
+    }, { threshold: 0.08 });
+    els.forEach((el) => io.observe(el));
+    return () => io.disconnect();
+  }, [tab, viewerInvite]);
 
   // unread badge follows the local notification store
   useEffect(() => {
@@ -101,8 +123,14 @@ export function App() {
       const href = window.location.href;
       const parsed = parseScannedQr(href);
       if (parsed.kind === 'trip' || parsed.kind === 'request') {
-        setInvite(parsed.invite);
-        setTab('ride');
+        // Shared tracking links (&view=1) open view-only — no controls for viewers.
+        if (/[?&]view=1/.test(href)) {
+          setViewerInvite(parsed.invite);
+        } else {
+          setViewerInvite(null);
+          setInvite(parsed.invite);
+          setTab('ride');
+        }
       } else if (parsed.kind === 'driver') {
         setScannedDriver(parsed.driver);
         setTab('scan');
@@ -176,18 +204,21 @@ export function App() {
       )}
 
       <NotificationsPanel open={notifOpen} onClose={() => setNotifOpen(false)} onRefresh={() => void refreshBackendNotifications()} refreshing={notifRefreshing} />
+      {user && <DriverAlerts onOpenRide={joinInvite} />}
 
       <div className="app has-bottom-nav">
         <main className="content" id="view" tabIndex={-1}>
         <ErrorBoundary>
-          {tab === 'home' && <HomeScreen name={user?.name} history={history} onNavigate={setTab} onRateSaved={async (rate) => {
+          {viewerInvite ? (
+            <ViewerScreen invite={viewerInvite} onBack={() => { setViewerInvite(null); try { window.history.replaceState(null, '', window.location.pathname); } catch { /* ignore */ } setTab('home'); }} />
+          ) : (<>{tab === 'home' && <HomeScreen name={user?.name} history={history} onNavigate={setTab} onRateSaved={async (rate) => {
             if (!userRef.current || !getToken()) return 'Saved on this device. Sign in to sync.';
             const u = await api.registerUser({ name: userRef.current.name, upiId: userRef.current.upiId || '', preferredRate: rate });
             setUser(u);
             return 'Saved to your account.';
           }} />}
           {tab === 'ride' && (role === 'driver' ? <DriverScreen /> : <PassengerScreen />)}
-          {tab === 'scan' && <ScanScreen onJoin={joinInvite} initialDriver={scannedDriver} />}
+          {tab === 'scan' && <ScanScreen onJoin={joinInvite} onView={(inv) => setViewerInvite(inv)} initialDriver={scannedDriver} />}
           {tab === 'nearby' && <NearbyScreen onNavigate={setTab} />}
           {tab === 'requests' && <RequestsScreen onJoin={joinInvite} onNavigate={setTab} />}
           {tab === 'settings' && <SettingsScreen user={user} onUser={setUser} onNavigate={setTab} />}
@@ -199,6 +230,7 @@ export function App() {
               <AuthCard onAuth={(u) => setUser(u)} />
             )
           )}
+        </>)}
         </ErrorBoundary>
         </main>
         <footer className="app-footer">MetrePi · agree a per-km fare · zero commission · pay the driver directly</footer>

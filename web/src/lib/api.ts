@@ -177,6 +177,7 @@ export const api = {
   savePresence: (p: { lat: number; lng: number }) => call('savePresence', p),
   listPresence: () => call<PresenceEntry[]>('listPresence'),
   pingDriver: (p: { driverId: string; rideId?: string; from?: string; to?: string; km?: number; rate?: number }) => call<{ ok: boolean; id?: string }>('pingDriver', p),
+  emailReceipt: (p: Record<string, unknown>) => call<{ sent: boolean; email?: string }>('emailReceipt', p),
   saveLocation: (p: { rideId: string; lat: number; lng: number; ts?: number; qrToken?: string }) => call('saveLocation', p),
   getLocations: (rideId: string) => call<Array<{ lat: number; lng: number; ts: number }>>('getLocations', undefined, { rideId }),
   adminListDrivers: () => call<DriverRecord[]>('adminListDrivers'),

@@ -25,7 +25,8 @@ export function SosButton({ tripShareUrl, tripId, emergencyContact, onSos }: Pro
       if (emergencyContact) {
         window.location.href = smsLink(emergencyContact, body);
       }
-      await shareOrCopy({ title: 'MetrePi SOS', text: body, url: tripShareUrl ?? '' });
+      // Share sheet gets the message once + the link once (no duplicates).
+      await shareOrCopy({ title: 'MetrePi SOS', text: `MetrePi SOS — I need help. Trip ${tripId ?? ''}. Track my trip live (view only):`, url: tripShareUrl ?? '' });
       setProgress(100);
     } finally {
       setTimeout(() => { setBusy(false); setProgress(0); }, 900);

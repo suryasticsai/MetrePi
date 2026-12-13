@@ -9,6 +9,7 @@ export function RadarOverlay({ label, sub }: Props) {
     <div className="radar-overlay" aria-live="polite">
       <div className="radar-rings" aria-hidden="true">
         <span /><span /><span />
+        <span className="sweep" />
         <i />
       </div>
       <div className="radar-label">
