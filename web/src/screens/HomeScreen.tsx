@@ -4,7 +4,7 @@ import type { LatLng } from '../lib/types';
 import { CarIcon, MapIcon, ScanIcon, UserIcon } from '../components/Icons';
 import type { Trip } from '../lib/types';
 import { money } from '../lib/fare';
-import { DEFAULT_CENTER } from '../lib/constants';
+import { DEFAULT_CENTER, LOGO_SRC } from '../lib/constants';
 import { usePresence } from '../hooks/usePresence';
 import { toPresenceMarkers } from '../lib/presence';
 import { getUser } from '../lib/api';
@@ -94,7 +94,7 @@ export function HomeScreen({ name, history: historyProp, onNavigate, onRateSaved
       <section className="hero-home">
         <div className="hero-blob b1" ref={blob1Ref} aria-hidden="true" />
         <div className="hero-blob b2" ref={blob2Ref} aria-hidden="true" />
-        <img className="hero-logo-img" src="./metrepi-logo.png" alt="MetrePi" />
+        <img className="hero-logo-img" src={LOGO_SRC} alt="MetrePi" />
         <h1>{name ? `${timeGreeting()}, ${name.split(' ')[0]}` : 'Your ride, your rate'}</h1>
         <p>Agree a fair per-km fare with a nearby auto driver. No commission. Cash or UPI direct.</p>
         {presenceEntries.filter((e) => e.role === 'driver').length > 0 && (

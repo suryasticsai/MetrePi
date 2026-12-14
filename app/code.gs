@@ -147,7 +147,7 @@ function setupAll() {
 
 
 /* ------------------------- Email (HTML) ------------------------- */
-var EMAIL_LOGO = 'https://raw.githubusercontent.com/suryasticsai/MetrePi/main/metrepi-logo.png';
+var EMAIL_LOGO = 'https://raw.githubusercontent.com/suryasticsai/MetrePi/main/metrepi-logo.png?v=b95b9200';
 var EMAIL_BRAND = '#0f6b5c';
 
 function emailLayout_(heading, inner) {
@@ -177,8 +177,8 @@ function logoBlob_() {
   // from two CDNs. Remote <img> alone is blocked by Gmail by default, which is
   // why the logo previously appeared missing.
   var candidates = [
-    'https://images.weserv.nl/?url=cdn.jsdelivr.net/gh/suryasticsai/MetrePi@main/metrepi-logo.png&w=160&output=png',
-    'https://cdn.jsdelivr.net/gh/suryasticsai/MetrePi@main/metrepi-logo.png',
+    'https://images.weserv.nl/?url=cdn.jsdelivr.net/gh/suryasticsai/MetrePi@main/metrepi-logo.png%3Fv%3Db95b9200&w=160&output=png',
+    'https://cdn.jsdelivr.net/gh/suryasticsai/MetrePi@main/metrepi-logo.png?v=b95b9200',
     EMAIL_LOGO
   ];
   for (var i = 0; i < candidates.length; i++) {

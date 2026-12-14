@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./metrepi-logo.png" alt="MetrePi logo" width="190" />
+  <img src="./metrepi-logo.png?v=b95b9200" alt="MetrePi logo" width="190" />
 </p>
 
 <h1 align="center">✨ MetrePi ✨</h1>
@@ -263,7 +263,7 @@ MIT — see [`LICENSE`](LICENSE). Steal the idea, credit the meter.
 ---
 
 <p align="center">
-  <img src="./metrepi-logo.png" alt="MetrePi" width="84" />
+  <img src="./metrepi-logo.png?v=b95b9200" alt="MetrePi" width="84" />
   <br/>
   <strong>MetrePi</strong> — <em>One commitment for your ride, let's put the meter on every ride.</em> 🛺💨
 </p>

@@ -18,7 +18,7 @@ import { DriverAlerts } from './components/DriverAlerts';
 import { api, getToken, getUser, isConfigured, logout as apiLogout, type AccountUser, type DriverRecord } from './lib/api';
 import { backendNotificationToLocal, backendRideToTrip } from './lib/backendSync';
 import { buildInvite } from './lib/qr';
-import { DEFAULT_FARE_CONFIG } from './lib/constants';
+import { DEFAULT_FARE_CONFIG, LOGO_SRC } from './lib/constants';
 import { NOTIFICATION_EVENT, loadNotifications, mergeNotifications, persistNotifications, unreadCount, type AppNotification } from './lib/notifications';
 import { parseScannedQr } from './lib/sharelink';
 import { base64urlEncode } from './lib/ids';
@@ -210,7 +210,7 @@ export function App() {
     <div className="app-shell">
       <header className="app-header">
         <div className="brand">
-          <img className="brand-logo" src="./metrepi-logo.png" alt="MetrePi logo" />
+          <img className="brand-logo" src={LOGO_SRC} alt="MetrePi logo" />
           <span className="brand-name">Metre<b>Pi</b></span>
         </div>
         <div className="topbar-right">

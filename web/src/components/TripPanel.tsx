@@ -13,6 +13,7 @@ import { UsersIcon } from './Icons';
 import type { FareConfig, PeerMessage, Role, Trip, TripPing } from '../lib/types';
 import { api, getUser } from '../lib/api';
 import { pushNotification } from '../lib/notifications';
+import { LOGO_SRC } from '../lib/constants';
 
 declare global {
   interface Window {
@@ -311,7 +312,7 @@ export function TripPanel({ trip, role, config, onUpdate, send, shareUrl, onPing
             style={{ border: '1px solid #d0d7de', borderRadius: 14, padding: 16, background: '#ffffff', color: '#1f2328', fontFamily: 'Arial, Helvetica, sans-serif', display: 'grid', gap: 10, opacity: 1, transform: 'none' }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <img src="./metrepi-logo.png" alt="MetrePi" style={{ width: 44, height: 44, borderRadius: '50%', objectFit: 'cover' }} />
+              <img src={LOGO_SRC} alt="MetrePi" style={{ width: 44, height: 44, borderRadius: '50%', objectFit: 'cover' }} />
               <div>
                 <div style={{ fontWeight: 800, fontSize: 17, color: '#0b6b3a' }}>MetrePi receipt</div>
                 <div style={{ fontSize: 12, color: '#636c76' }}>One commitment for your ride · zero commission</div>

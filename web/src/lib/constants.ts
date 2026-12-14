@@ -12,6 +12,14 @@ export const DEFAULT_FARE_CONFIG: FareConfig = {
   currency: 'INR',
 };
 
+/**
+ * Brand logo with a cache-busting version token (first 8 of the logo's
+ * SHA-256). Bump when the logo file changes so browsers/PWA/CDNs stop
+ * serving the old cached image under the same filename.
+ */
+export const LOGO_VERSION = 'b95b9200';
+export const LOGO_SRC = `./metrepi-logo.png?v=${LOGO_VERSION}`;
+
 /** Falaknuma, Hyderabad — default map centre before GPS resolves. */
 export const DEFAULT_CENTER = { lat: 17.3299, lng: 78.467 };
 export const DEFAULT_CITY_LABEL = 'Falaknuma, Hyderabad';
