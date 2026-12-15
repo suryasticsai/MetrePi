@@ -96,9 +96,10 @@ export interface TGAlert {
 }
 
 export async function tgStops(q?: string, lat?: number, lon?: number, limit = 20): Promise<TGStop[]> {
-  const data = await tg<{ stops?: any[] }>('/stops', { q, lat, lon, limit });
-  return (data.stops || []).map((s: any) => ({
-    id: String(s.id || ''),
+  const data = await tg<{ stops?: any[]; places?: any[] }>('/stops', { q, lat, lon, limit });
+  const list = Array.isArray(data.stops) ? data.stops : Array.isArray(data.places) ? data.places : [];
+  return list.map((s: any) => ({
+    id: String(s.id || (Array.isArray(s.stop_ids) && s.stop_ids[0]) || `${s.lat},${s.lon}`),
     name: String(s.name || 'Stop'),
     lat: Number(s.lat),
     lon: Number(s.lon),

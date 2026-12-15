@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { BrainIcon, SparkIcon } from '../components/Icons';
 import { BusyButton } from '../components/ui';
 import { askAI, askLocally } from '../lib/ai';
+import { askTransit } from '../lib/transitAI';
 import { api } from '../lib/api';
 import type { Tab } from '../components/BottomNav';
 
@@ -12,7 +13,7 @@ interface Entry {
   q: string;
   a: string;
   table: { cols: string[]; rows: any[][] } | null;
-  source: 'local' | 'ai' | 'fallback';
+  source: 'local' | 'transit' | 'ai' | 'fallback';
   pending: boolean;
   error?: boolean;
 }
@@ -50,12 +51,17 @@ export function AIScreen(_props: Props) {
     setHistory((h) => [entry, ...h].slice(0, 30));
     const patch = (p: Partial<Entry>) => setHistory((h) => h.map((e) => (e.id === entry.id ? { ...e, ...p } : e)));
     try {
-      const local = askLocally(q, trips, drivers);
-      if (local) {
-        patch({ a: local.a, table: local.table, source: 'local', pending: false });
+      const transit = await askTransit(q);
+      if (transit) {
+        patch({ a: transit.a, table: transit.table, source: 'transit', pending: false });
       } else {
-        const res = await askAI(q, trips, drivers);
-        patch({ a: res.a, table: res.table, source: res.table ? 'fallback' : 'ai', pending: false });
+        const local = askLocally(q, trips, drivers);
+        if (local) {
+          patch({ a: local.a, table: local.table, source: 'local', pending: false });
+        } else {
+          const res = await askAI(q, trips, drivers);
+          patch({ a: res.a, table: res.table, source: res.table ? 'fallback' : 'ai', pending: false });
+        }
       }
       setQuestion('');
     } catch (e: any) {
@@ -72,7 +78,7 @@ export function AIScreen(_props: Props) {
           <h2><BrainIcon size={18} /> AI Assistant</h2>
           <span className="badge">Local-first AI</span>
         </div>
-        <p className="hint">Ask about trips, drivers, rates in plain English. Answers come from your data first; the AI wrapper only sees anonymized trip summaries.</p>
+        <p className="hint">Ask about trips, drivers, rates, buses or a budget in plain English. Answers come from your data first; the AI wrapper only sees anonymized summaries.</p>
 
         {!loading && !hasData && (
           <p className="hint">No trips or drivers loaded yet. Sign in as an admin or driver to load data from the backend.</p>
@@ -92,7 +98,7 @@ export function AIScreen(_props: Props) {
 
         {history.length === 0 ? (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
-            {['Most trips', 'Who drove the most trips this month?', 'Which driver has the most pending rides?', 'Trips from last week'].map((s) => (
+            {['Falaknuma to Secunderabad bus', 'I have ₹50, I need to go to ECIL', 'Most trips', 'Which driver has the most pending rides?'].map((s) => (
               <button key={s} type="button" className="btn ghost small" onClick={() => setQuestion(s)}>
                 <SparkIcon size={12} /> {s}
               </button>
@@ -105,7 +111,7 @@ export function AIScreen(_props: Props) {
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, marginBottom: 4 }}>
                   <span style={{ fontWeight: 700, fontSize: 13 }}>{entry.q}</span>
                   <span style={{ fontSize: 11, color: 'var(--muted)', whiteSpace: 'nowrap' }}>
-                    {entry.pending ? 'thinking…' : entry.source === 'local' ? 'Local' : entry.source === 'ai' ? 'AI' : 'Table'}
+                    {entry.pending ? 'thinking…' : entry.source === 'local' ? 'Local' : entry.source === 'transit' ? 'Transit' : entry.source === 'ai' ? 'AI' : 'Table'}
                   </span>
                 </div>
                 <div style={{ whiteSpace: 'pre-wrap', fontSize: 13, marginBottom: entry.table ? 6 : 0 }}>{entry.a}</div>
