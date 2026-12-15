@@ -85,6 +85,8 @@ export interface TGLiveBus {
   status?: string;
   route?: string;
   fix?: number;
+  distance?: number;
+  map?: string;
 }
 
 export interface TGAlert {
@@ -199,8 +201,12 @@ export async function tgBuses(opts: {
       speed: b.speed_kmh != null ? Number(b.speed_kmh) : undefined,
       type: '',
       status: fix == null ? '' : fix <= 120 ? 'live' : fix <= 600 ? 'recent' : 'stale',
-      route: String(b.route || ''),
+      // The feed never publishes a bus's route, but when we filter by route
+      // the API only returns buses running that route, so the query labels them.
+      route: String(b.route || opts.route || ''),
       fix,
+      distance: b.distance_m != null ? Number(b.distance_m) : undefined,
+      map: b.map,
     };
   });
 }

@@ -552,6 +552,40 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .presence-pin.me { border-color: #f5a524; }
 @media (prefers-reduced-motion: reduce) { .radar-rings span { animation: none; opacity: .4; } }
 
+/* ---------- TGSRTC transit: bus pins, popups, chips ---------- */
+.bus-pin { display: flex; flex-direction: column; align-items: center; line-height: 1; filter: drop-shadow(0 2px 4px rgba(0,0,0,.35)); }
+.bus-pin-no {
+  font: 800 10px/1 ui-sans-serif, system-ui, sans-serif; background: #fff; border: 1.5px solid #0b6b3a;
+  border-radius: 7px; padding: 2px 5px; margin-bottom: -3px; z-index: 2; white-space: nowrap; max-width: 54px;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.bus-pin-body {
+  width: 26px; height: 22px; border-radius: 6px; border: 2px solid #fff; display: grid; place-items: center;
+}
+.bus-pin.stale { opacity: .55; }
+.stop-pin {
+  width: 26px; height: 26px; border-radius: 50%; background: #fff; color: #0b6b3a; border: 2px solid #0b6b3a;
+  display: grid; place-items: center; font: 800 11px/1 ui-sans-serif, system-ui, sans-serif; box-shadow: 0 2px 6px rgba(0,0,0,.3);
+}
+.bus-pop { min-width: 170px; font-size: 12px; }
+.bus-pop-head { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; font-size: 13px; }
+.bus-pop-no {
+  font-weight: 800; font-size: 10px; border: 1.5px solid #0b6b3a; color: #0b6b3a; border-radius: 6px; padding: 1px 4px;
+}
+.bus-pop-row { display: flex; justify-content: space-between; gap: 10px; padding: 2px 0; border-bottom: 1px dashed var(--border); }
+.bus-pop-row span { color: var(--muted); }
+.bus-pop-link { display: inline-block; margin-top: 6px; font-weight: 700; color: var(--primary); }
+.route-chip {
+  min-width: 34px; padding: 4px 6px; border-radius: 8px; background: #0b6b3a; color: #fff;
+  font: 800 11px/1 ui-sans-serif, system-ui, sans-serif; text-align: center; flex-shrink: 0;
+}
+.leg-tag {
+  font: 800 9px/1 ui-sans-serif, system-ui, sans-serif; letter-spacing: .04em; padding: 4px 5px; border-radius: 5px;
+  background: var(--bg); color: var(--primary); border: 1px solid var(--border); flex-shrink: 0;
+}
+.leg-tag.walk { color: var(--muted); }
+.live-dot { width: 7px; height: 7px; border-radius: 50%; background: #16a34a; box-shadow: 0 0 0 3px rgba(22,163,74,.18); }
+
 /* ---------- Full-width primary actions inside cards (no more half buttons) ---------- */
 .screen .card > .btn,
 .screen .card > .busy-btn { width: 100%; }

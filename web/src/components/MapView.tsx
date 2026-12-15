@@ -10,6 +10,12 @@ export interface MapMarker extends LatLng {
   kind?: 'pickup' | 'drop' | 'driver' | 'track';
   /** Custom pin HTML (presence badges). */
   html?: string;
+  /** Rich popup HTML (trusted, caller-escaped). Overrides label when set. */
+  popupHtml?: string;
+  /** Icon box size for html markers. */
+  size?: [number, number];
+  /** Icon anchor for html markers (defaults to the centre). */
+  anchor?: [number, number];
   /** data-presence-action id for a popup action button. */
   actionId?: string;
   actionLabel?: string;
@@ -45,6 +51,8 @@ interface Props {
   className?: string;
   /** Show recenter + fullscreen controls. */
   controls?: boolean;
+  /** Auto-fit the view to the markers (default true). Turn off for polling maps. */
+  autoFit?: boolean;
 }
 
 const KIND_COLOR: Record<string, string> = {
@@ -66,6 +74,7 @@ export function MapView({
   followDriver = false,
   className,
   controls = false,
+  autoFit = true,
 }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const [isFs, setIsFs] = useState(false);
@@ -133,17 +142,19 @@ export function MapView({
     for (const m of safeMarkers) {
       const color = KIND_COLOR[m.kind ?? 'pickup'] ?? '#0969da';
       const icon = m.html
-        ? L.divIcon({ className: 'presence-marker', html: m.html, iconSize: [30, 30], iconAnchor: [15, 15] })
+        ? L.divIcon({ className: 'presence-marker', html: m.html, iconSize: m.size ?? [30, 30], iconAnchor: m.anchor ?? [15, 15] })
         : L.divIcon({
             className: 'map-marker',
             html: `<span style="background:${color}"></span>`,
             iconSize: [16, 16],
             iconAnchor: [8, 8],
           });
-      const popup = esc(m.label ?? m.kind ?? '')
-        + (m.actionId && m.actionLabel
-          ? `<br/><button type="button" class="btn primary small" style="margin-top:6px" data-presence-action="${esc(m.actionId)}">${esc(m.actionLabel)}</button>`
-          : '');
+      const popup = m.popupHtml
+        ? m.popupHtml
+        : esc(m.label ?? m.kind ?? '')
+          + (m.actionId && m.actionLabel
+            ? `<br/><button type="button" class="btn primary small" style="margin-top:6px" data-presence-action="${esc(m.actionId)}">${esc(m.actionLabel)}</button>`
+            : '');
       L.marker([m.lat, m.lng], { icon }).bindPopup(popup).addTo(group);
     }
 
@@ -177,12 +188,14 @@ export function MapView({
     const driver = safeMarkers.find((m) => m.kind === 'driver');
     if (followDriver && driver) {
       map.setView([driver.lat, driver.lng], Math.max(map.getZoom(), 15));
+    } else if (!autoFit) {
+      // polling maps keep the user's pan/zoom
     } else if (pts.length > 1) {
       map.fitBounds(L.latLngBounds(pts), { padding: [40, 40], maxZoom: 16 });
     } else if (pts.length === 1 && pts[0]) {
       map.setView(pts[0], map.getZoom());
     }
-  }, [markers, route, track, followDriver]);
+  }, [markers, route, track, followDriver, autoFit]);
 
   useEffect(() => {
     if (!controls) return;
