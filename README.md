@@ -16,8 +16,7 @@
 
 <p align="center">
   <a href="https://suryasticsai.github.io/MetrePi/metrepi/"><img src="https://img.shields.io/badge/▶%20OPEN%20THE%20WEB%20APP-0b6b3a?style=for-the-badge&logo=react&logoColor=white" alt="Open the web app" /></a>
-  <a href="https://suryasticsai.github.io/MetrePi/app/"><img src="https://img.shields.io/badge/REAL%20APP-Sheets%20backend-f5a524?style=for-the-badge" alt="Real app" /></a>
-  <a href="https://suryasticsai.github.io/MetrePi/"><img src="https://img.shields.io/badge/STATIC%20DEMO-no%20build-0969da?style=for-the-badge" alt="Static demo" /></a>
+  <a href="https://suryasticsai.github.io/MetrePi/metrepi/#transit"><img src="https://img.shields.io/badge/🚌%20TGSRTC%20TRANSIT-Hyderabad-blue?style=for-the-badge&logo=bus" alt="TGSRTC Transit" /></a>
 </p>
 
 <p align="center">
@@ -71,7 +70,7 @@
 | | 🛺 Static demo | 🚀 Real app `/app/` | ⚛️ Web app `/metrepi/` |
 |---|---|---|---|
 | **Open** | [Live demo](https://suryasticsai.github.io/MetrePi/) | [Live app](https://suryasticsai.github.io/MetrePi/app/) | [Live PWA](https://suryasticsai.github.io/MetrePi/metrepi/) |
-| **Backend** | None — browser only | Google Sheets + Drive | Sheets sync **+** PeerJS fallback |
+| **Backend** | None — browser only | Sheets + Drive | Sheets sync **+** PeerJS fallback |
 | **Superpower** | Zero setup, instant | Accounts, KYC, admin | Everything, beautifully |
 | **Stack** | HTML/CSS/JS | HTML/CSS/JS | React · TypeScript · Vite |
 
@@ -108,7 +107,18 @@
 - 💌 OTPs by email only — never flashed on screen, never by SMS
 - 🌗 Matte minimal UI, dark mode, installable PWA, refresh buttons everywhere data moves
 
+### 🚌 Transit — Hyderabad TGSRTC (buses)
+
+- 🗺️ **Live TGSRTC buses on the map** — every bus moving live in Hyderabad & Telangana, coloured by service (City Ordinary, Metro Express, Pushpak, Pallevelugu, and more)
+- 🛣️ **Journey planner** — "Koti to Hitech City at 9 AM" with walks, changes, waits and fare vs auto side-by-side
+- 🚏 **Bus stops & departures** — nearest stops, routes served, and when each bus arrives
+- 🔄 **Bus + auto combo** — take the bus for the long leg, auto for the last mile; compare cost and time before you commit
+- 📊 **Traffic alerts** — diversions, road closures and congestion hotspots from Hyderabad traffic police
+
+> Bus data from [reclaim.city TGSRTC](https://maps.reclaim.city/tgsrtc/) — free, open, no login, works in any phone browser. Credit: reclaim.city.
+
 ---
+
 
 ## ⚔️ MetrePi vs. the giants
 
@@ -134,16 +144,16 @@ flowchart LR
         A["/app/ real app"]
         W["/metrepi/ React PWA"]
     end
-    W -->|"rides · offers · chat · GPS · OTP-by-email"| GS["⚙️ Apps Script<br/>app/code.gs"]
+    W -->|"rides · offers · chat · GPS · OTP-by-email"| GS["⚙️ Backend<br/>app code"]
     A --> GS
-    GS --> DB[("📊 Google Sheets<br/>Users · Drivers · Rides · Offers · Events")]
-    GS --> DR[("📁 Google Drive<br/>KYC vault")]
+    GS --> DB[("📊 Data store<br/>Users · Drivers · Rides · Events")]
+    GS --> DR[("📁 Document vault<br/>KYC docs")]
     W -->|"shortest route"| OSRM["🧭 OSRM"]
     W <-->|"instant P2P fallback"| PJ["📡 PeerJS / WebRTC"]
-    GS -->|"OTP + welcome + admin mail"| ML["✉️ MailApp"]
+    GS -->|"OTP + welcome + admin mail"| ML["✉️ Mail"]
 ```
 
-**Design creed:** *static-first, backend-optional, honesty-always.* Signed in? Everything syncs to Sheets. Offline or guest? QR + PeerJS still carries the ride. No fake drivers, no fake ETAs — if GPS is off, the UI says so.
+**Design creed:** *static-first, backend-optional, honesty-always.* Signed in? Everything syncs to the backend. Offline or guest? QR + PeerJS still carries the ride. No fake drivers, no fake ETAs — if GPS is off, the UI says so.
 
 State machine, faithfully implemented in both apps:
 
@@ -161,8 +171,8 @@ REQUESTED → QR_GENERATED → DRIVER_JOINED → OFFERED ⇄ COUNTERED → AGREE
 ![Vite](https://img.shields.io/badge/Vite-PWA-646CFF?logo=vite)
 ![Leaflet](https://img.shields.io/badge/Leaflet-maps-199900?logo=leaflet)
 ![PeerJS](https://img.shields.io/badge/PeerJS-WebRTC-0ea5e9)
-![Sheets](https://img.shields.io/badge/Google%20Sheets-backend-34A853?logo=googlesheets)
-![Drive](https://img.shields.io/badge/Google%20Drive-KYC-4285F4?logo=googledrive)
+![Backend](https://img.shields.io/badge/Backend-private-orange?style=flat)
+![Transit](https://img.shields.io/badge/TGSRTC-Hyderabad-red?style=flat&logo=browser)
 ![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-deploy-222?logo=githubpages)
 
 ---
@@ -185,16 +195,13 @@ pnpm build        # → web/dist
 </details>
 
 <details open>
-<summary><b>▶ Deploy the brain (Google Sheets backend)</b></summary>
+<summary><b>▶ Deploy the backend</b></summary>
 
-1. New Google Sheet → **Extensions → Apps Script** → paste [`app/code.gs`](app/code.gs)
-2. Set `ADMIN_EMAILS` to your admin address(es)
-3. Run **`setupAll()`** once — creates every tab + the Drive KYC folder; authorise Mail/Drive
-4. **Deploy → New deployment → Web app** · Execute as *Me* · Access *Anyone*
-5. Save the `/exec` URL as repo variable **`METREPI_BACKEND_URL`** (Settings → Secrets and variables → Actions → Variables) — injected at deploy, hidden in UI
-6. Push to `main` → GitHub Pages ships `/`, `/app/`, `/metrepi/` 🚢
+1. Deploy [`app/code.gs`](app/code.gs) as a web app — Execute as *Me* · Access *Anyone*
+2. Save the `/exec` URL as repo variable **`METREPI_BACKEND_URL`** (Settings → Secrets and variables → Actions → Variables) — injected at deploy, hidden in UI
+3. Push to `main` → GitHub Pages ships `/`, `/app/`, `/metrepi/` 🚢
 
-Full runbook: [`BACKEND_SETUP.md`](BACKEND_SETUP.md) · Backend source: [`app/code.gs`](app/code.gs)
+Full runbook: [`BACKEND_SETUP.md`](BACKEND_SETUP.md)
 
 </details>
 
@@ -208,7 +215,7 @@ MetrePi/
 ├── index.html · app.js · styles.css # original static demo (untouched)
 ├── app/                             # real app + backend brain
 │   ├── js/  index.html  styles.css
-│   ├── code.gs                      # Sheets · Drive · OTP · KYC · admin · rides · chat · GPS
+│   ├── code.gs                      # Backend · OTP · KYC · admin · rides · chat · GPS
 │   └── BACKEND_SETUP.md
 ├── web/                             # ⚛️ React PWA → /metrepi/
 │   ├── src/screens/   Home · Passenger · Driver · Scan · Requests · Admin · Settings
@@ -233,6 +240,22 @@ MetrePi/
 
 ---
 
+## 🤖 AI coming next
+
+MetrePi is designed to run fully on static GitHub Pages, so AI runs through our own CDN wrapper — no model weights, no server, no keys shipped to the browser.
+
+Planned AI features:
+
+- **Smart fare advisor** — suggests a fair ₹/km based on time of day, route history, and typical negotiated rates for your pickup→drop
+- **Bus vs auto comparator** — "Bus ₹40, 45 min vs Auto ₹120, 20 min" with TGSRTC live data side-by-side
+- **Unfair-fare flag** — warns if a driver quotes well above the usual band for that route
+- **Voice/text booking** — type "I need to go to Hitech City under ₹150" and the app pre-fills your ride
+
+All AI calls go through our CDN wrapper — the static frontend never touches model keys directly.
+
+---
+
+
 ## 🗺️ The journey ahead
 
 - [x] Demo → real app → React PWA, all live from one repo
@@ -240,6 +263,8 @@ MetrePi/
 - [ ] 🔁 TURN relay so P2P survives CGNAT everywhere
 - [ ] 🏙️ Multi-city fare bands + driver earnings dashboard
 - [ ] 📅 Scheduled rides · ⚖️ dispute flow · 🌐 regional languages (తెలుగు · हिन्दी · ಕನ್ನಡ)
+- [ ] 🚌 TGSRTC multi-city expansion beyond Hyderabad
+- [ ] 🤖 AI fare advisor + voice booking via CDN wrapper
 
 ---
 
