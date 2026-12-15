@@ -48,6 +48,8 @@ export const ListIcon = (p: Props) => <Svg {...p}><path d="M8 6h13M8 12h13M8 18h
 export const UsersIcon = (p: Props) => <Svg {...p}><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5" /><path d="M16 5.2a3.5 3.5 0 0 1 0 5.9M21.5 20c-.5-2.2-1.9-3.8-3.9-4.5" /></Svg>;
 export const TruckIcon = (p: Props) => <Svg {...p}><path d="M2 6h12v10H2zM14 9h4l3 3v4h-7" /><circle cx="7" cy="18" r="1.8" /><circle cx="17" cy="18" r="1.8" /></Svg>;
 export const BikeIcon = (p: Props) => <Svg {...p}><circle cx="5.5" cy="17" r="3.5" /><circle cx="18.5" cy="17" r="3.5" /><path d="m5.5 17 4-7h4l5 7M9.5 10h5l2 4" /></Svg>;
+export const BusIcon = (p: Props) => <Svg {...p}><rect x="3" y="7" width="18" height="12" rx="2" /><path d="M3 10h2v3H3zM21 10h2v3h-2z" /><circle cx="6" cy="21" r="1.5" /><circle cx="18" cy="21" r="1.5" /></Svg>;
+export const BusStopIcon = (p: Props) => <Svg {...p}><path d="M12 3L1 12h22L12 3z" /><circle cx="12" cy="12" r="2" /></Svg>;
 export const RadarIcon = (p: Props) => <Svg {...p}><circle cx="12" cy="12" r="2" /><path d="M12 12 18 6" /><circle cx="12" cy="12" r="6.5" /><circle cx="12" cy="12" r="10" /></Svg>;
 export const LocateIcon = (p: Props) => <Svg {...p}><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3" /><circle cx="12" cy="12" r="7" /></Svg>;
 export const SwapIcon = (p: Props) => <Svg {...p}><path d="M7 4v13M4 14l3 3 3-3M17 20V7M14 10l3-3 3 3" /></Svg>;

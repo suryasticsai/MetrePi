@@ -875,6 +875,87 @@ function upiLink(params) {
   return { upi: q };
 }
 
+/* ------------------------- TGSRC (Hyderabad/Telangana) bus proxy ------------------------- */
+
+var TGSRC_REST = 'https://api.reclaim.city/transit/v1';
+var TGSRC_MAP = 'https://maps.reclaim.city/tgsrtc';
+
+function tgsrtcFetch(path, query) {
+  var u = TGSRC_REST + path + '?system=tgsrtc';
+  Object.keys(query || {}).forEach(function (k) {
+    if (query[k] !== undefined && query[k] !== null && query[k] !== '') u += '&' + k + '=' + encodeURIComponent(query[k]);
+  });
+  var r = UrlFetchApp.fetch(u, { muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) throw new Error('TGSRC API returned ' + r.getResponseCode());
+  return JSON.parse(r.getContentText());
+}
+
+function tgsrtcStops(params) {
+  var q = params.q || '';
+  var lat = Number(params.lat || '');
+  var lon = Number(params.lon || '');
+  var limit = Number(params.limit || 20);
+  if (!q && (!lat || !lon)) throw new Error('Provide q (stop name) or lat+lon');
+  return tgsrtcFetch('/stops', { q: q, lat: lat || undefined, lon: lon || undefined, limit: limit });
+}
+
+function tgsrtcDepartures(params) {
+  var stop = params.stop || '';
+  if (!stop) throw new Error('Provide stop (name, id, or lat,lon)');
+  return tgsrtcFetch('/departures', { stop: stop, time: params.time || undefined, window_min: params.window_min || undefined, route: params.route || undefined, to: params.to || undefined, limit: params.limit || undefined });
+}
+
+function tgsrtcPlan(params) {
+  var from = params.from || '';
+  var to = params.to || '';
+  if (!from || !to) throw new Error('Provide from and to');
+  return tgsrtcFetch('/plan', { from: from, to: to, time: params.time || undefined, arrive_by: params.arrive_by || undefined, max: params.max || undefined });
+}
+
+function tgsrtcRoute(params) {
+  var route = params.route || '';
+  if (!route) throw new Error('Provide route number');
+  return tgsrtcFetch('/route', { route: route, stop: params.stop || undefined, limit_stops: params.limit_stops || undefined });
+}
+
+function tgsrtcBuses(params) {
+  var bus = params.bus || '';
+  var route = params.route || '';
+  var lat = Number(params.lat || '');
+  var lon = Number(params.lon || '');
+  if (!bus && !route && (!lat || !lon)) throw new Error('Provide bus id, route, or lat+lon');
+  return tgsrtcFetch('/buses', { bus: bus || undefined, route: route || undefined, lat: lat || undefined, lon: lon || undefined, radius_m: params.radius_m || 2000, limit: params.limit || 50 });
+}
+
+function tgsrtcAlerts(params) {
+  var city = params.city || 'hyderabad';
+  var kind = params.kind || 'alerts';
+  var lat = Number(params.lat || '');
+  var lon = Number(params.lon || '');
+  var limit = Number(params.limit || 20);
+  return tgsrtcFetch('/alerts', { city: city || undefined, kind: kind, lat: lat || undefined, lon: lon || undefined, limit: limit });
+}
+
+function tgsrtcLiveVehicles() {
+  var r = UrlFetchApp.fetch(TGSRC_MAP + '/live/vehicles.json', { muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) throw new Error('TGSRC live vehicles returned ' + r.getResponseCode());
+  return JSON.parse(r.getContentText());
+}
+
+function tgsrtcVehicleInfo() {
+  var r = UrlFetchApp.fetch(TGSRC_MAP + '/rt/vehicles_info.json', { muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) throw new Error('TGSRC vehicles info returned ' + r.getResponseCode());
+  return JSON.parse(r.getContentText());
+}
+
+function tgsrtcFeedHealth() {
+  var r = UrlFetchApp.fetch(TGSRC_MAP + '/rt/status.json', { muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) throw new Error('TGSRC feed health returned ' + r.getResponseCode());
+  return JSON.parse(r.getContentText());
+}
+
+/* ------------------------- HTTP route table ------------------------- */
+
 /* ------------------------- HTTP ------------------------- */
 // Payload can also arrive as a `data` query parameter (JSON). Browsers may drop
 // POST bodies across the Apps Script redirect in some environments, which made
@@ -975,6 +1056,17 @@ function route(action, p, params) {
     case 'saveLocation': return saveLocation(p, params);
     case 'getLocations': return getLocations(params);
     case 'upiLink': return upiLink(params);
+
+    /* TGSRC (Hyderabad/Telangana) bus proxy — read-only, no key */
+    case 'tgsrtc_stops': return tgsrtcStops(params);
+    case 'tgsrtc_departures': return tgsrtcDepartures(params);
+    case 'tgsrtc_plan': return tgsrtcPlan(params);
+    case 'tgsrtc_route': return tgsrtcRoute(params);
+    case 'tgsrtc_buses': return tgsrtcBuses(params);
+    case 'tgsrtc_alerts': return tgsrtcAlerts(params);
+    case 'tgsrtc_live_vehicles': return tgsrtcLiveVehicles();
+    case 'tgsrtc_vehicle_info': return tgsrtcVehicleInfo();
+    case 'tgsrtc_feed_health': return tgsrtcFeedHealth();
 
     default: throw new Error('Unknown action: ' + action);
   }
