@@ -1,4 +1,4 @@
-import { HomeIcon, MapIcon, ScanIcon, UserIcon, ListIcon, RadarIcon, BusIcon, BrainIcon } from './Icons';
+import { HomeIcon, MapIcon, ScanIcon, ListIcon, RadarIcon, BusIcon, BrainIcon } from './Icons';
 
 export type Tab = 'home' | 'ride' | 'scan' | 'nearby' | 'transit' | 'ai' | 'requests' | 'account' | 'settings' | 'admin';
 
@@ -10,8 +10,9 @@ const TABS = [
   { id: 'transit' as const, label: 'Transit', Icon: BusIcon },
   { id: 'ai' as const, label: 'AI', Icon: BrainIcon },
   { id: 'requests' as const, label: 'Requests', Icon: ListIcon },
-  { id: 'account' as const, label: 'Account', Icon: UserIcon },
 ];
+
+export const NAV_TABS: Tab[] = ['home', 'ride', 'scan', 'nearby', 'transit', 'ai', 'requests'];
 
 export function BottomNav({ tab, onChange, requestsBadge = 0 }: { tab: Tab; onChange: (t: Tab) => void; requestsBadge?: number }) {
   return (

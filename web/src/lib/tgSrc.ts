@@ -1,21 +1,40 @@
-/** TGSRC (Hyderabad/Telangana) bus client — proxies through MetrePi backend.
- *  Backend calls https://api.reclaim.city/transit/v1 (read-only, open CORS,
- *  no key, 120 req/min per IP). Credit: reclaim.city.
- */
+/* ------------------------------------------------------------------
+ * TGSRTC (Hyderabad/Telangana) bus client.
+ * Calls https://api.reclaim.city/transit/v1 directly (read-only, open
+ * CORS, no key, 120 req/min per IP). Credit: reclaim.city.
+ * ------------------------------------------------------------------ */
 
-async function tg<T = unknown>(action: string, params: Record<string, unknown> = {}): Promise<T> {
-  const q = new URLSearchParams({ action });
+const TG_REST = 'https://api.reclaim.city/transit/v1';
+
+async function tg<T = any>(path: string, params: Record<string, unknown> = {}): Promise<T> {
+  const q = new URLSearchParams({ system: 'tgsrtc' });
   Object.entries(params).forEach(([k, v]) => {
     if (v !== undefined && v !== null && v !== '') q.set(k, String(v));
   });
-  const res = await fetch(window.location.origin + window.location.pathname + '?' + q.toString(), {
+  const res = await fetch(TG_REST + path + '?' + q.toString(), {
     method: 'GET',
     headers: { 'Accept': 'application/json' },
   });
-  if (!res.ok) throw new Error('TGSRC backend: ' + res.status);
-  const json = await res.json();
-  if (json.ok === false) throw new Error(json.error || 'TGSRC backend error');
-  return json.data as T;
+  if (!res.ok) throw new Error('Transit service unavailable (' + res.status + '). Try again in a moment.');
+  const text = await res.text();
+  let json: any;
+  try { json = JSON.parse(text); } catch (e) {
+    throw new Error('Transit service is not responding right now. Try again in a moment.');
+  }
+  if (json && json.error) throw new Error(String(json.error));
+  return json as T;
+}
+
+/** Minutes until an "HH:MM" clock time, wrapping past midnight. */
+function minsUntil(hhmm?: string): number {
+  if (!hhmm) return 0;
+  const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm);
+  if (!m) return 0;
+  const now = new Date();
+  const target = Number(m[1]) * 60 + Number(m[2]);
+  const cur = now.getHours() * 60 + now.getMinutes();
+  const diff = target - cur;
+  return diff >= 0 ? diff : diff + 1440;
 }
 
 export interface TGStop {
@@ -77,13 +96,13 @@ export interface TGAlert {
 }
 
 export async function tgStops(q?: string, lat?: number, lon?: number, limit = 20): Promise<TGStop[]> {
-  const data = await tg<TGStop[]>('tgsrtc_stops', { q, lat, lon, limit });
-  return data.map((s) => ({
-    id: s.id,
-    name: s.name,
+  const data = await tg<{ stops?: any[] }>('/stops', { q, lat, lon, limit });
+  return (data.stops || []).map((s: any) => ({
+    id: String(s.id || ''),
+    name: String(s.name || 'Stop'),
     lat: Number(s.lat),
     lon: Number(s.lon),
-    routes: Array.isArray(s.routes) ? s.routes : [],
+    routes: Array.isArray(s.routes) ? s.routes.map(String) : [],
     map: s.map,
   }));
 }
@@ -91,109 +110,126 @@ export async function tgStops(q?: string, lat?: number, lon?: number, limit = 20
 export async function tgDepartures(stop: string, opts: {
   time?: string; window_min?: number; route?: string; to?: string; limit?: number;
 } = {}): Promise<TGDeparture[]> {
-  const data = await tg<TGDeparture[]>('tgsrtc_departures', {
+  const data = await tg<any>('/departures', {
     stop, time: opts.time, window_min: opts.window_min, route: opts.route, to: opts.to, limit: opts.limit,
   });
-  return data.map((d) => ({
-    route: d.route,
-    time: d.time,
-    mins: Number(d.mins || 0),
-    live: d.live,
-    vehicle: d.vehicle,
-    to: d.to,
+  const liveRoutes = new Set(((data?.live?.buses || []) as any[]).map((b: any) => String(b.route || '')));
+  const routes: any[] = data?.timetable?.routes || [];
+  return routes.slice(0, opts.limit || 10).map((r: any) => ({
+    route: String(r.route || ''),
+    time: String(r.first || ''),
+    mins: minsUntil(r.first),
+    live: liveRoutes.has(String(r.route || '')),
+    to: r.towards,
   }));
 }
 
 export async function tgPlan(from: string, to: string, opts: {
   time?: string; arrive_by?: boolean; max?: number;
 } = {}): Promise<TGPlan> {
-  const data = await tg<TGPlan>('tgsrtc_plan', { from, to, time: opts.time, arrive_by: opts.arrive_by, max: opts.max });
+  const data = await tg<any>('/plan', { from, to, time: opts.time, arrive_by: opts.arrive_by, max: opts.max });
+  const option = (data?.options || [])[0];
+  const fromName = String(data?.from?.name || from);
+  const toName = String(data?.to?.name || to);
+  if (!option) {
+    return { from: fromName, to: toName, time: data?.time?.leave_after || '', totalMins: 0, legs: [], buses: 0 };
+  }
+  const rawLegs: any[] = option.legs || [];
+  const legs: TGPlanLeg[] = rawLegs.map((l: any, i: number) => {
+    if (l.bus) {
+      return {
+        mode: 'bus' as const,
+        from: String(l.board || ''),
+        to: String(l.alight || ''),
+        route: String(l.bus),
+        mins: Math.max(0, minsBetween(l.board_at, l.arrive_at)),
+        depart: l.board_at,
+        arrive: l.arrive_at,
+      };
+    }
+    const nextBus = rawLegs.slice(i + 1).find((x: any) => x.bus);
+    return {
+      mode: 'walk' as const,
+      from: fromName,
+      to: String(nextBus?.board || toName),
+      mins: Number(l.walk_min || 0),
+    };
+  });
   return {
-    from: data.from,
-    to: data.to,
-    time: data.time,
-    totalMins: Number(data.totalMins || 0),
-    legs: (data.legs || []).map((l: TGPlanLeg) => ({
-      mode: l.mode,
-      from: l.from,
-      to: l.to,
-      route: l.route,
-      mins: Number(l.mins || 0),
-      depart: l.depart,
-      arrive: l.arrive,
-    })),
-    buses: Number(data.buses || 0),
+    from: fromName,
+    to: toName,
+    time: String(data?.time?.leave_after || ''),
+    totalMins: Number(option.total_min || 0),
+    legs,
+    buses: rawLegs.filter((l: any) => l.bus).length,
   };
 }
 
+function minsBetween(a?: string, b?: string): number {
+  const p = (s?: string) => {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(String(s || ''));
+    return m ? Number(m[1]) * 60 + Number(m[2]) : NaN;
+  };
+  const x = p(a);
+  const y = p(b);
+  if (isNaN(x) || isNaN(y)) return 0;
+  return y >= x ? y - x : y + 1440 - x;
+}
+
 export async function tgRoute(route: string, stop?: string, limitStops?: number): Promise<unknown> {
-  return tg('tgsrtc_route', { route, stop: stop || undefined, limit_stops: limitStops });
+  return tg('/route', { route, stop: stop || undefined, limit_stops: limitStops });
 }
 
 export async function tgBuses(opts: {
   bus?: string; route?: string; lat?: number; lon?: number; radius_m?: number; limit?: number;
 } = {}): Promise<TGLiveBus[]> {
-  const data = await tg<TGLiveBus[]>('tgsrtc_buses', {
+  const data = await tg<{ buses?: any[] }>('/buses', {
     bus: opts.bus, route: opts.route, lat: opts.lat, lon: opts.lon,
     radius_m: opts.radius_m, limit: opts.limit,
   });
-  return data.map((b) => ({
-    id: b.id,
-    reg: b.reg,
-    lat: Number(b.lat),
-    lon: Number(b.lon),
-    bearing: b.bearing ? Number(b.bearing) : undefined,
-    speed: b.speed ? Number(b.speed) : undefined,
-    type: b.type,
-    status: b.status,
-    route: b.route,
-    fix: b.fix ? Number(b.fix) : undefined,
-  }));
+  return (data.buses || []).map((b: any) => {
+    const fix = b.fix_age_s != null ? Number(b.fix_age_s) : undefined;
+    return {
+      id: String(b.bus || ''),
+      reg: String(b.bus || ''),
+      lat: Number(b.lat),
+      lon: Number(b.lon),
+      bearing: b.bearing != null ? Number(b.bearing) : undefined,
+      speed: b.speed_kmh != null ? Number(b.speed_kmh) : undefined,
+      type: '',
+      status: fix == null ? '' : fix <= 120 ? 'live' : fix <= 600 ? 'recent' : 'stale',
+      route: String(b.route || ''),
+      fix,
+    };
+  });
 }
 
 export async function tgAlerts(opts: {
   city?: string; kind?: string; lat?: number; lon?: number; limit?: number;
 } = {}): Promise<TGAlert[]> {
-  const data = await tg<TGAlert[]>('tgsrtc_alerts', {
+  const data = await tg<any>('/alerts', {
     city: opts.city, kind: opts.kind, lat: opts.lat, lon: opts.lon, limit: opts.limit,
   });
-  return data.map((a) => ({
-    title: a.title,
-    body: a.body,
-    lat: a.lat ? Number(a.lat) : undefined,
-    lon: a.lon ? Number(a.lon) : undefined,
+  const list: any[] = Array.isArray(data?.alerts) ? data.alerts : Array.isArray(data) ? data : [];
+  return list.map((a: any) => ({
+    title: String(a.title || 'Service alert'),
+    body: String(a.body || a.description || ''),
+    lat: a.lat != null ? Number(a.lat) : undefined,
+    lon: a.lon != null ? Number(a.lon) : undefined,
     kind: a.kind,
   }));
 }
 
 export async function tgLiveVehicles(): Promise<TGLiveBus[]> {
-  const data = await tg<{ cols: string[]; buses: any[] }>('tgsrtc_live_vehicles');
-  const cols: string[] = data.cols || [];
-  const rows: any[][] = data.buses || [];
-  return rows.map((r) => {
-    const o: Record<string, unknown> = {};
-    cols.forEach((c, i) => { o[c] = r[i]; });
-    return {
-      id: String(o.id || ''),
-      reg: String(o.veh || ''),
-      lat: Number(o.lat) || 0,
-      lon: Number(o.lon) || 0,
-      bearing: o.brg ? Number(o.brg) : undefined,
-      speed: o.spd ? Number(o.spd) : undefined,
-      type: String(o.type || ''),
-      status: String(o.st || ''),
-      route: String(o.route_no || ''),
-      fix: o.t ? Number(o.t) : undefined,
-    };
-  });
+  return tgBuses({ lat: TGSRC_CENTER.lat, lon: TGSRC_CENTER.lng, radius_m: 50000, limit: 500 });
 }
 
 export async function tgVehicleInfo(): Promise<Record<string, unknown>> {
-  return tg<Record<string, unknown>>('tgsrtc_vehicle_info');
+  return tg<Record<string, unknown>>('/systems');
 }
 
 export async function tgFeedHealth(): Promise<unknown> {
-  return tg('tgsrtc_feed_health');
+  return tg('/systems');
 }
 
 export const TGSRC_CENTER = { lat: 17.3850, lng: 78.4867 }; // Hyderabad center
@@ -223,15 +259,15 @@ export function serviceColor(type?: string): string {
   if (t.includes('metro') || t.includes('express')) return '#3b82f6';
   if (t.includes('deluxe') || t.includes('super')) return '#8b5cf6';
   if (t.includes('pallevelugu') || t.includes('city')) return '#ef4444';
-  return '#6b7280';
+  return '#0b6b3a';
 }
 
 export function serviceIcon(type?: string): string {
   const t = (type || '').toLowerCase();
-  if (t.includes('electric') || t.includes('green')) return '⚡';
-  if (t.includes('pushpak')) return '✈️';
-  if (t.includes('metro') || t.includes('express')) return '🚌';
-  if (t.includes('deluxe') || t.includes('super')) return '🚎';
-  if (t.includes('pallevelugu') || t.includes('city')) return '🛺';
-  return '🚌';
+  if (t.includes('electric') || t.includes('green')) return 'E';
+  if (t.includes('pushpak')) return 'AP';
+  if (t.includes('metro') || t.includes('express')) return 'X';
+  if (t.includes('deluxe') || t.includes('super')) return 'D';
+  if (t.includes('pallevelugu') || t.includes('city')) return 'C';
+  return 'B';
 }

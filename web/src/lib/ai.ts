@@ -98,11 +98,14 @@ export const askLocally = (question: string, trips: any[], drivers: any[]) => {
 
   const pool = trips.filter((t: any) => statuses.includes((t.status || '').toLowerCase()) && (!typeKey || (t.mode || '').toLowerCase() === typeKey) && (!range || overlapDays(t, range) > 0));
 
-  const full = drivers.filter((e: any) => text.includes(e.name.toLowerCase()));
+  const full = drivers.filter((e: any) => {
+    const n = String(e.name || '').toLowerCase();
+    return n && text.includes(n);
+  });
   let people = full;
   if (!people.length) {
     people = drivers.filter((e: any) => {
-      const first = e.name.split(' ')[0].toLowerCase();
+      const first = String(e.name || '').split(' ')[0].toLowerCase();
       return first.length > 2 && new RegExp('\\b' + first.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(text);
     });
   }
@@ -112,10 +115,10 @@ export const askLocally = (question: string, trips: any[], drivers: any[]) => {
   const person = people.length === 1 ? people[0] : (full.length === 1 ? full[0] : null);
 
   const asc = wants(/\b(least|fewest|lowest|minimum|less)\b/);
-  if (!person && wants(/\bwho\b/) && wants(/\b(most|more|highest|maximum|max|top|longest|least|fewest|lowest|minimum|less)\b/) && wants(/\b(trip|rides?|off|absent|holiday|time off|wfh)\b/)) {
+  if (!person && wants(/\b(most|more|highest|maximum|max|top|longest|least|fewest|lowest|minimum|less)\b/) && wants(/\b(trips?|rides?|off|absent|holiday|time off|wfh)\b/)) {
     const totals = drivers.map((e: any) => {
       const mine = pool.filter((t: any) => t.driverId === e.id || t.driverName === e.name);
-      return { name: e.name, trips: mine.length, days: mine.reduce((s: number, t: any) => s + overlapDays(t, range), 0) };
+      return { name: e.name || e.id || 'Unknown driver', trips: mine.length, days: mine.reduce((s: number, t: any) => s + overlapDays(t, range), 0) };
     });
     const sorted = [...totals].sort((a: any, b: any) => asc ? a.days - b.days : b.days - a.days);
     if (!sorted.length) return { a: 'There are no drivers in the system yet.', table: null };
@@ -265,7 +268,7 @@ export const askCleanText = (t: unknown) => {
 };
 
 export const askCallAI = async (prompt: string, aiUrl?: string): Promise<string> => {
-  const url = aiUrl || import.meta.env.VITE_AI_URL || 'https://your-cdn-wrapper.example.com/api/ask';
+  const url = aiUrl || import.meta.env.VITE_AI_URL || 'https://ragina-crawler-ragina.vercel.app/api/ask';
   let lastError: any;
   for (let attempt = 1; attempt <= 2; attempt++) {
     const ctrl = new AbortController();
@@ -283,6 +286,7 @@ export const askCallAI = async (prompt: string, aiUrl?: string): Promise<string>
         try { const j = JSON.parse(raw); msg = j.error || j.message || msg; } catch (e) { /* not JSON */ }
         throw new Error(msg || `HTTP ${res.status}`);
       }
+      if (/^\s*</.test(raw)) throw new Error('the AI service returned a web page instead of an answer');
       let data: any = raw;
       try { data = JSON.parse(raw.replace(/^﻿/, '')); } catch (e) { /* plain text */ }
       if (data && typeof data === 'object' && data.error && !data.text) throw new Error(data.error);

@@ -1,6 +1,5 @@
-// @ts-nocheck
 import { useEffect, useState } from 'react';
-import { BusIcon } from '../components/Icons';
+import { BrainIcon, SparkIcon } from '../components/Icons';
 import { BusyButton } from '../components/ui';
 import { askAI, askLocally } from '../lib/ai';
 import { api } from '../lib/api';
@@ -8,14 +7,25 @@ import type { Tab } from '../components/BottomNav';
 
 interface Props { onNavigate?: (t: Tab) => void }
 
-export function AIScreen({ onNavigate }: Props) {
+interface Entry {
+  id: number;
+  q: string;
+  a: string;
+  table: { cols: string[]; rows: any[][] } | null;
+  source: 'local' | 'ai' | 'fallback';
+  pending: boolean;
+  error?: boolean;
+}
+
+export function AIScreen(_props: Props) {
   const [question, setQuestion] = useState('');
-  const [history, setHistory] = useState([]);
+  const [history, setHistory] = useState<Entry[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
 
-  const [trips, setTrips] = useState([]);
-  const [drivers, setDrivers] = useState([]);
+  const [trips, setTrips] = useState<any[]>([]);
+  const [drivers, setDrivers] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let alive = true;
@@ -23,75 +33,98 @@ export function AIScreen({ onNavigate }: Props) {
       try {
         const [t, d] = await Promise.all([
           api.listRides().catch(() => []),
-          api.listDrivers().catch(() => [])
+          api.listDrivers().catch(() => []),
         ]);
-        if (alive) { setTrips(t); setDrivers(d); }
-      } catch {}
+        if (alive) { setTrips(t as any[]); setDrivers(d as any[]); }
+      } finally {
+        if (alive) setLoading(false);
+      }
     })();
     return () => { alive = false; };
   }, []);
 
-  const aiUrl = import.meta.env.VITE_AI_URL || undefined;
-
   const ask = async (q: string) => {
     if (!q.trim() || busy) return;
     setBusy(true); setErr('');
-    const entry = { id: Date.now() + Math.random(), q, a: '', table: null, source: 'local', pending: true };
+    const entry: Entry = { id: Date.now() + Math.random(), q: q.trim(), a: '', table: null, source: 'local', pending: true };
     setHistory((h) => [entry, ...h].slice(0, 30));
+    const patch = (p: Partial<Entry>) => setHistory((h) => h.map((e) => (e.id === entry.id ? { ...e, ...p } : e)));
     try {
       const local = askLocally(q, trips, drivers);
       if (local) {
-        setHistory((h) => h.map((e) => e.id === entry.id ? { ...e, ...local, pending: false } : e));
+        patch({ a: local.a, table: local.table, source: 'local', pending: false });
       } else {
-        const res = await askAI(q, trips, drivers, aiUrl);
-        setHistory((h) => h.map((e) => e.id === entry.id ? { ...e, ...res, pending: false } : e));
+        const res = await askAI(q, trips, drivers);
+        patch({ a: res.a, table: res.table, source: res.table ? 'fallback' : 'ai', pending: false });
       }
+      setQuestion('');
     } catch (e: any) {
-      setHistory((h) => h.map((e) => e.id === entry.id ? { ...e, a: e.message || 'Something went wrong.', error: true, pending: false } : e));
+      patch({ a: e?.message || 'Something went wrong. Try rephrasing the question.', error: true, pending: false });
     } finally { setBusy(false); }
   };
+
+  const hasData = trips.length > 0 || drivers.length > 0;
 
   return (
     <div className="screen">
       <div className="card">
         <div className="trip-head">
-          <h2><BusIcon size={18} /> AI Assistant</h2>
+          <h2><BrainIcon size={18} /> AI Assistant</h2>
           <span className="badge">Local-first AI</span>
         </div>
-        <p className="hint">Ask about trips, drivers, rates in plain English. Answers come from your data first; the AI CDN wrapper only sees anonymized trip summaries.</p>
+        <p className="hint">Ask about trips, drivers, rates in plain English. Answers come from your data first; the AI wrapper only sees anonymized trip summaries.</p>
+
+        {!loading && !hasData && (
+          <p className="hint">No trips or drivers loaded yet. Sign in as an admin or driver to load data from the backend.</p>
+        )}
 
         <div className="field-row single">
           <input
             type="text" value={question} onChange={(e) => setQuestion(e.target.value)}
-            placeholder="e.g. Who drove the most trips this month? Which driver has the most pending rides?"
+            onKeyDown={(e) => { if (e.key === 'Enter') void ask(question); }}
+            placeholder="e.g. Who drove the most trips this month?"
             aria-label="Ask about trips/drivers"
           />
-          <BusyButton className="primary" busy={busy} busyLabel="Thinking…" disabled={!question.trim() || busy} onClick={() => ask(question)}>Ask</BusyButton>
+          <BusyButton className="primary" busy={busy} busyLabel="Thinking…" disabled={!question.trim() || busy} onClick={() => void ask(question)}>Ask</BusyButton>
         </div>
 
         {err && <p className="hint error" role="alert">{err}</p>}
 
         {history.length === 0 ? (
-          <p className="hint">Try: "Who drove the most trips?", "Which driver is offline?", "Show me trips from last week", "Rate comparison between drivers"</p>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+            {['Most trips', 'Who drove the most trips this month?', 'Which driver has the most pending rides?', 'Trips from last week'].map((s) => (
+              <button key={s} type="button" className="btn ghost small" onClick={() => setQuestion(s)}>
+                <SparkIcon size={12} /> {s}
+              </button>
+            ))}
+          </div>
         ) : (
-          <div style={{ display: 'grid', gap: 8, maxHeight: 500, overflowY: 'auto', paddingRight: 4 }}>
+          <div style={{ display: 'grid', gap: 8, maxHeight: 500, overflowY: 'auto', paddingRight: 4, marginTop: 8 }}>
             {history.map((entry) => (
               <div key={entry.id} style={{ border: '1px solid var(--border)', borderRadius: 10, padding: 10, background: entry.error ? '#fdf0f0' : 'var(--bg)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 4 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, marginBottom: 4 }}>
                   <span style={{ fontWeight: 700, fontSize: 13 }}>{entry.q}</span>
-                  <span style={{ fontSize: 11, color: 'var(--muted)' }}>{entry.source === 'local' ? 'Local' : entry.source === 'ai' ? 'AI' : 'Fallback'}{entry.pending ? ' · thinking…' : ''}</span>
+                  <span style={{ fontSize: 11, color: 'var(--muted)', whiteSpace: 'nowrap' }}>
+                    {entry.pending ? 'thinking…' : entry.source === 'local' ? 'Local' : entry.source === 'ai' ? 'AI' : 'Table'}
+                  </span>
                 </div>
-                <div style={{ whiteSpace: 'pre-wrap', fontSize: 13, marginBottom: 6 }}>{entry.a}</div>
+                <div style={{ whiteSpace: 'pre-wrap', fontSize: 13, marginBottom: entry.table ? 6 : 0 }}>{entry.a}</div>
                 {entry.table && (
-                  <div style={{ marginTop: 6 }}>
+                  <div style={{ marginTop: 6, overflowX: 'auto' }}>
                     <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
                       <thead>
-                        <tr>{entry.table.cols.map((c: string) => `<th style="text-align:left;padding:4px;border-bottom:1px solid var(--border)">${c}</th>`).join('')}</tr>
+                        <tr>
+                          {entry.table.cols.map((c) => (
+                            <th key={c} style={{ textAlign: 'left', padding: 4, borderBottom: '1px solid var(--border)' }}>{c}</th>
+                          ))}
+                        </tr>
                       </thead>
                       <tbody>
-                        {entry.table.rows.map((row: any[]) => (
-                          <tr key={row.join('|')}>
-                            {row.map((cell: any) => `<td style="padding:4px;border-bottom:1px solid var(--border);overflow:hidden;text-overflow:ellipsis">${cell}</td>`).join('')}
+                        {entry.table.rows.map((row, ri) => (
+                          <tr key={ri}>
+                            {row.map((cell, ci) => (
+                              <td key={ci} style={{ padding: 4, borderBottom: '1px solid var(--border)', maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{String(cell ?? '')}</td>
+                            ))}
                           </tr>
                         ))}
                       </tbody>
