@@ -50,6 +50,7 @@ export const TruckIcon = (p: Props) => <Svg {...p}><path d="M2 6h12v10H2zM14 9h4
 export const BikeIcon = (p: Props) => <Svg {...p}><circle cx="5.5" cy="17" r="3.5" /><circle cx="18.5" cy="17" r="3.5" /><path d="m5.5 17 4-7h4l5 7M9.5 10h5l2 4" /></Svg>;
 export const BusIcon = (p: Props) => <Svg {...p}><rect x="3" y="7" width="18" height="12" rx="2" /><path d="M3 10h2v3H3zM21 10h2v3h-2z" /><circle cx="6" cy="21" r="1.5" /><circle cx="18" cy="21" r="1.5" /></Svg>;
 export const BusStopIcon = (p: Props) => <Svg {...p}><path d="M12 3L1 12h22L12 3z" /><circle cx="12" cy="12" r="2" /></Svg>;
+export const TrainIcon = (p: Props) => <Svg {...p}><rect x="5" y="3" width="14" height="14" rx="3" /><path d="M5 10h14M9 21l1.5-3M15 21l-1.5-3" /><circle cx="9" cy="13" r=".8" /><circle cx="15" cy="13" r=".8" /></Svg>;
 export const BrainIcon = (p: Props) => <Svg {...p}><path d="M12 5a3 3 0 0 0-5.6-1.5A3 3 0 0 0 4 9a3 3 0 0 0 1 5.5A3 3 0 0 0 9 19a3 3 0 0 0 3-2.5Z" /><path d="M12 5a3 3 0 0 1 5.6-1.5A3 3 0 0 1 20 9a3 3 0 0 1-1 5.5A3 3 0 0 1 15 19a3 3 0 0 1-3-2.5Z" /><path d="M12 5v11.5" /></Svg>;
 export const SparkIcon = (p: Props) => <Svg {...p}><path d="M11 3l1.7 4.8L17.5 9.5l-4.8 1.7L11 16l-1.7-4.8L4.5 9.5l4.8-1.7Z" /><path d="M18 14l.9 2.1 2.1.9-2.1.9L18 20l-.9-2.1-2.1-.9 2.1-.9Z" /></Svg>;
 export const RadarIcon = (p: Props) => <Svg {...p}><circle cx="12" cy="12" r="2" /><path d="M12 12 18 6" /><circle cx="12" cy="12" r="6.5" /><circle cx="12" cy="12" r="10" /></Svg>;

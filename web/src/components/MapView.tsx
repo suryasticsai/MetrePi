@@ -6,8 +6,10 @@ import { OSM_ATTRIBUTION, OSM_TILE_URL } from '../lib/constants';
 import type { LatLng } from '../lib/types';
 
 export interface MapMarker extends LatLng {
+  /** Stable id: markers with an id are reused between renders so they glide to their new position. */
+  id?: string;
   label?: string;
-  kind?: 'pickup' | 'drop' | 'driver' | 'track';
+  kind?: 'pickup' | 'drop' | 'driver' | 'track' | 'sleep';
   /** Custom pin HTML (presence badges). */
   html?: string;
   /** Rich popup HTML (trusted, caller-escaped). Overrides label when set. */
@@ -16,10 +18,26 @@ export interface MapMarker extends LatLng {
   size?: [number, number];
   /** Icon anchor for html markers (defaults to the centre). */
   anchor?: [number, number];
+  /** Extra class on the marker element (e.g. for animation styles). */
+  markerClass?: string;
   /** data-presence-action id for a popup action button. */
   actionId?: string;
   actionLabel?: string;
 }
+
+export type MapTheme = 'streets' | 'light' | 'dark';
+
+const THEMES: Record<MapTheme, { url: string; attribution: string }> = {
+  streets: { url: OSM_TILE_URL, attribution: OSM_ATTRIBUTION },
+  light: {
+    url: 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+  },
+  dark: {
+    url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+  },
+};
 
 /** Leaflet throws (blanking the whole app) on NaN coordinates — never feed it any. */
 function finite<T extends { lat: number; lng: number }>(pts: T[]): T[] {
@@ -53,6 +71,8 @@ interface Props {
   controls?: boolean;
   /** Auto-fit the view to the markers (default true). Turn off for polling maps. */
   autoFit?: boolean;
+  /** Base map style. */
+  theme?: MapTheme;
 }
 
 const KIND_COLOR: Record<string, string> = {
@@ -60,6 +80,7 @@ const KIND_COLOR: Record<string, string> = {
   drop: '#cf222e',
   driver: '#0969da',
   track: '#8250df',
+  sleep: '#6b7280',
 };
 
 export function MapView({
@@ -75,12 +96,16 @@ export function MapView({
   className,
   controls = false,
   autoFit = true,
+  theme = 'streets',
 }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const [isFs, setIsFs] = useState(false);
   const elRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layersRef = useRef<L.LayerGroup | null>(null);
+  const stableRef = useRef<Map<string, L.Marker>>(new Map());
+  const iconHtmlRef = useRef<Map<string, string>>(new Map());
+  const tilesRef = useRef<L.TileLayer | null>(null);
   const onPickRef = useRef(onPick);
   onPickRef.current = onPick;
   const onMarkerActionRef = useRef(onMarkerAction);
@@ -95,7 +120,7 @@ export function MapView({
       [safeCenter.lat, safeCenter.lng],
       zoom,
     );
-    L.tileLayer(OSM_TILE_URL, { attribution: OSM_ATTRIBUTION, maxZoom: 19 }).addTo(map);
+    tilesRef.current = L.tileLayer(THEMES.streets.url, { attribution: THEMES.streets.attribution, maxZoom: 19 }).addTo(map);
     const group = L.layerGroup().addTo(map);
     // Tap-to-pick attached once at creation, always calling the latest handler.
     map.on('click', (e: L.LeafletMouseEvent) => {
@@ -115,11 +140,21 @@ export function MapView({
       map.remove();
       mapRef.current = null;
       layersRef.current = null;
+      stableRef.current.clear();
+      tilesRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // (click handling is attached once in the init effect via onPickRef)
+  // swap the base map style
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const t = THEMES[theme];
+    if (tilesRef.current) map.removeLayer(tilesRef.current);
+    tilesRef.current = L.tileLayer(t.url, { attribution: t.attribution, maxZoom: 19 }).addTo(map);
+    tilesRef.current.bringToBack();
+  }, [theme]);
 
   // re-center when center changes
   useEffect(() => {
@@ -139,10 +174,17 @@ export function MapView({
     const safeMarkers = finite(markers);
     const safeRoute = finiteRoute(route);
     const safeTrack = finite(track ?? []);
+    const seen = new Set<string>();
+
     for (const m of safeMarkers) {
       const color = KIND_COLOR[m.kind ?? 'pickup'] ?? '#0969da';
       const icon = m.html
-        ? L.divIcon({ className: 'presence-marker', html: m.html, iconSize: m.size ?? [30, 30], iconAnchor: m.anchor ?? [15, 15] })
+        ? L.divIcon({
+            className: 'presence-marker' + (m.markerClass ? ' ' + m.markerClass : ''),
+            html: m.html,
+            iconSize: m.size ?? [30, 30],
+            iconAnchor: m.anchor ?? [15, 15],
+          })
         : L.divIcon({
             className: 'map-marker',
             html: `<span style="background:${color}"></span>`,
@@ -155,7 +197,37 @@ export function MapView({
           + (m.actionId && m.actionLabel
             ? `<br/><button type="button" class="btn primary small" style="margin-top:6px" data-presence-action="${esc(m.actionId)}">${esc(m.actionLabel)}</button>`
             : '');
-      L.marker([m.lat, m.lng], { icon }).bindPopup(popup).addTo(group);
+
+      if (m.id) {
+        seen.add(m.id);
+        const existing = stableRef.current.get(m.id);
+        if (existing) {
+          // clearLayers() detached it; put it back before moving it so the
+          // CSS transform transition animates the bus to its new position.
+          group.addLayer(existing);
+          existing.setLatLng([m.lat, m.lng]);
+          if (iconHtmlRef.current.get(m.id) !== m.html) {
+            existing.setIcon(icon);
+            iconHtmlRef.current.set(m.id, m.html || '');
+          }
+          existing.setPopupContent(popup);
+        } else {
+          const mk = L.marker([m.lat, m.lng], { icon }).bindPopup(popup).addTo(group);
+          stableRef.current.set(m.id, mk);
+          iconHtmlRef.current.set(m.id, m.html || '');
+        }
+      } else {
+        L.marker([m.lat, m.lng], { icon }).bindPopup(popup).addTo(group);
+      }
+    }
+
+    // drop stable markers that are no longer present
+    for (const [id, mk] of stableRef.current) {
+      if (!seen.has(id)) {
+        mk.remove();
+        stableRef.current.delete(id);
+        iconHtmlRef.current.delete(id);
+      }
     }
 
     if (safeRoute.length > 1) {

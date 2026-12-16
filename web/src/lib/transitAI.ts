@@ -1,12 +1,13 @@
 /* ------------------------------------------------------------------
  * Transit-aware layer for the MetrePi AI assistant.
- * Parses plain-English bus/budget questions, plans the journey with the
- * TGSRTC data and answers with routes, live bus positions and a budget
- * breakdown. Credit: reclaim.city for the transit feed.
+ * Parses plain-English bus/budget questions, plans journeys (including a
+ * transfer point), tracks route numbers, lists departures and answers
+ * with routes, live bus positions and a budget breakdown.
+ * Credit: reclaim.city for the transit feed.
  * ------------------------------------------------------------------ */
 
-import { tgPlan, tgBuses, tgStops, formatMins } from './tgSrc';
-import type { TGPlan, TGLiveBus } from './tgSrc';
+import { tgPlan, tgBuses, tgStops, tgDepartures, resolvePlace, estimateBusFare, formatMins, minutesBetween, TGSRC_CENTER } from './tgSrc';
+import type { TGPlan } from './tgSrc';
 
 export interface TransitAIResult {
   a: string;
@@ -41,7 +42,7 @@ export function parsePlaces(question: string): { from?: string; to?: string } {
   let m = q.match(/\bfrom\s+(.+?)\s+to\s+(.+)/i);
   if (m) return { from: tidy(m[1]), to: tidy(m[2]) };
   m = q.match(/\bto\s+(.+?)\s+from\s+(.+)/i);
-  if (m) return { from: tidy(m[2]), to: tidy(m[1]) };
+  if (m) return { from: tidy(m[2]), to: tidy(m[1]).replace(/^(?:go|get|reach|head|travel)\s+to\s+/i, '') };
   m = q.match(/^(.+?)\s+to\s+(.+)$/i);
   if (m) {
     const maybeFrom = tidy(m[1]);
@@ -53,6 +54,8 @@ export function parsePlaces(question: string): { from?: string; to?: string } {
   if (m) return { to: tidy(m[1]) };
   m = q.match(/\bto\s+(.+)/i);
   if (m) return { to: tidy(m[1]) };
+  m = q.match(/\bfrom\s+(.+)/i);
+  if (m) return { from: tidy(m[1]) };
   return {};
 }
 
@@ -60,14 +63,33 @@ export function parsePlaces(question: string): { from?: string; to?: string } {
 export function looksTransit(question: string): boolean {
   const t = question.toLowerCase();
   if (parseBudget(t) != null) return true;
-  return /\b(bus|buses|tgsrtc|transit|route|stop|departure|departures|journey|commute|travel|reach)\b/.test(t);
+  if (/\b(where|track|live|running)\b/.test(t) && /\b\d{1,3}[a-z]{0,2}\b/.test(t)) return true;
+  return /\b(bus|buses|tgsrtc|transit|route|stop|departure|departures|journey|commute|travel|reach|mmts|metro|train)\b/.test(t);
 }
 
-/** Rough TGSRTC ordinary-city fare from ride time (≈21 km/h average). */
-function estimateFare(plan: TGPlan): number {
-  const rideMins = plan.legs.filter((l) => l.mode === 'bus').reduce((s, l) => s + l.mins, 0);
-  const km = Math.max(1, rideMins * 0.35);
-  return Math.max(10, Math.round(10 + 1.1 * Math.max(0, km - 2)));
+function legLines(plan: TGPlan): string[] {
+  const out: string[] = [];
+  plan.legs.forEach((l) => {
+    if (l.mode === 'bus') {
+      out.push(`- Route ${l.route}: ${l.from}${l.depart ? ' at ' + l.depart : ''} → ${l.to}${l.arrive ? ' at ' + l.arrive : ''} (${formatMins(l.mins)})`);
+    } else {
+      out.push(`- Walk ${formatMins(l.mins)}${l.to ? ' to ' + l.to : ''}`);
+    }
+  });
+  return out;
+}
+
+function planTable(plans: TGPlan[]): { cols: string[]; rows: any[][] } {
+  const rows: any[][] = [];
+  plans.forEach((p) => p.legs.forEach((l) => rows.push([
+    l.mode === 'bus' ? 'Bus' : 'Walk',
+    l.route || '—',
+    l.from || '—',
+    l.to || '—',
+    l.mode === 'bus' ? `${l.depart || ''}${l.arrive ? ' → ' + l.arrive : ''}`.trim() || '—' : '—',
+    formatMins(l.mins),
+  ])));
+  return { cols: ['Mode', 'Route', 'From', 'To', 'Time', 'Duration'], rows };
 }
 
 async function whereAmI(): Promise<string | null> {
@@ -87,17 +109,58 @@ async function whereAmI(): Promise<string | null> {
   return `${lat.toFixed(3)},${lon.toFixed(3)}`;
 }
 
+/** Pull a transfer point out of "from A via B to C". */
+function parseVia(question: string): string {
+  const m = question.match(/\bvia\s+(.+?)(?=\s+to\s+|\s+at\s+|$)/i);
+  return m ? tidy(m[1]) : '';
+}
+
 /**
  * Answer a transit question. Returns null when the question is not about
  * buses/travel/budget, so the other AI layers can handle it.
  */
 export async function askTransit(question: string): Promise<TransitAIResult | null> {
   if (!looksTransit(question)) return null;
+  const text = question.toLowerCase();
   const budget = parseBudget(question);
-  const { from: askedFrom, to } = parsePlaces(question);
-  if (!to) return null;
+  const via = parseVia(question);
+  const qNoVia = via
+    ? question.replace(new RegExp('via\\s+' + via.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'), ' ')
+    : question;
+  const { from: askedFrom, to } = parsePlaces(qNoVia);
+  const wantsTrain = /\b(train|trains|mmts|metro)\b/.test(text);
 
-  let from = askedFrom;
+  // Route tracking: "where is 8A", "track 8A bus".
+  const routeM = !budget ? question.match(/\b(\d{1,3}[a-z]{0,2}(?:\/[a-z0-9]+)?)\b/i) : null;
+  if (!to && routeM && /\b(where|track|locate|live|position|running|status)\b/.test(text)) {
+    const route = String(routeM[1] || '').toUpperCase();
+    const list = await tgBuses({ route, lat: TGSRC_CENTER.lat, lon: TGSRC_CENTER.lng, radius_m: 60000, limit: 100 });
+    if (!list.length) return { a: `No live bus is reporting GPS for route ${route} right now. The timetable may still have trips.`, table: null };
+    const nearest = [...list].sort((a, b) => (a.distance ?? 1e9) - (b.distance ?? 1e9))[0];
+    return {
+      a: `Route ${route}: ${list.length} live bus${list.length === 1 ? '' : 'es'} tracked.\n` +
+        `- Nearest: ${nearest?.reg || 'bus'}${nearest?.speed != null ? `, ${Math.round(nearest.speed)} km/h` : ''}${nearest?.fix != null ? `, GPS ${nearest.fix < 60 ? Math.round(nearest.fix) + 's' : Math.round(nearest.fix / 60) + ' min'} old` : ''}.\n` +
+        `Open the TGSRTC map for exact positions: https://maps.reclaim.city/tgsrtc/`,
+      table: { cols: ['Bus', 'Speed', 'GPS'], rows: list.slice(0, 10).map((b) => [b.reg, b.speed != null ? Math.round(b.speed) + ' km/h' : 'stopped', b.fix != null ? Math.round(b.fix) + 's' : 'live']) },
+    };
+  }
+
+  // Departures from a stop: "next bus from Charminar", "buses at Koti".
+  if (!to && askedFrom) {
+    const deps = await tgDepartures(askedFrom, { window_min: 60, limit: 8 });
+    if (!deps.length) return { a: `No departures listed from ${askedFrom} in the next hour. Try another stop or check the TGSRTC map.`, table: null };
+    return {
+      a: `Next buses from ${askedFrom}:\n` + deps.map((d) => `- ${d.route} towards ${d.to || 'destination'} in ${formatMins(d.mins)}${d.live ? ' (live bus)' : ''}`).join('\n'),
+      table: { cols: ['Route', 'Towards', 'In'], rows: deps.map((d) => [d.route, d.to || '—', formatMins(d.mins)]) },
+    };
+  }
+
+  if (!to) {
+    if (wantsTrain) return { a: 'Train timings (MMTS / Hyderabad Metro) are not in the TGSRTC open data feed, so I can only plan buses right now. Say "from X to Y" and I\'ll plan the bus route.', table: null };
+    return null;
+  }
+
+  let from = askedFrom ? await resolvePlace(askedFrom) : undefined;
   if (!from) from = await whereAmI() || undefined;
   if (!from) {
     return {
@@ -106,61 +169,56 @@ export async function askTransit(question: string): Promise<TransitAIResult | nu
     };
   }
 
-  const plan = await tgPlan(from, to);
-  if (!plan.legs.length) {
+  const toPlace = await resolvePlace(to);
+  const first = await tgPlan(from, via ? await resolvePlace(via) : toPlace);
+  if (!first.legs.length) {
     return {
-      a: `I couldn't find a TGSRTC bus route from ${from} to ${to}. Try a nearby landmark, or open the TGSRTC map.`,
+      a: `I couldn't find a TGSRTC bus route from ${first.from} to ${first.to} right now. Night hours have few buses; try again after 05:00 or check the TGSRTC map.${wantsTrain ? ' Train data is not available in this feed.' : ''}`,
       table: null,
     };
   }
 
-  let live: TGLiveBus[] = [];
-  try {
-    const stops = await tgStops(from, undefined, undefined, 1);
-    if (stops[0]) {
-      live = await tgBuses({ lat: stops[0].lat, lon: stops[0].lon, radius_m: 1500, limit: 10 });
+  const plans: TGPlan[] = [first];
+  let wait = 0;
+  if (via) {
+    const lastLeg = [...first.legs].reverse().find((l) => l.mode === 'bus');
+    const second = await tgPlan(first.to, toPlace, lastLeg?.arrive ? { time: lastLeg.arrive } : undefined);
+    if (second.legs.length) {
+      wait = minutesBetween(lastLeg?.arrive, second.legs.find((l) => l.mode === 'bus')?.depart);
+      plans.push(second);
     }
-  } catch { /* live buses are optional */ }
+  }
+
+  const totalMins = plans.reduce((s, p) => s + p.totalMins, 0) + wait;
+  const totalBuses = plans.reduce((s, p) => s + p.buses, 0);
+  const fare = plans.reduce((s, p) => s + estimateBusFare(p), 0);
 
   const lines: string[] = [];
-  lines.push(`Best bus from ${plan.from} to ${plan.to}: ${plan.buses} bus${plan.buses === 1 ? '' : 'es'}, about ${formatMins(plan.totalMins)}.`);
-  plan.legs.forEach((l) => {
-    if (l.mode === 'bus') {
-      lines.push(`- Route ${l.route}: ${l.from}${l.depart ? ' at ' + l.depart : ''} → ${l.to}${l.arrive ? ' at ' + l.arrive : ''} (${formatMins(l.mins)})`);
-    } else {
-      lines.push(`- Walk ${formatMins(l.mins)}${l.to ? ' to ' + l.to : ''}`);
-    }
+  const lastPlan = plans[plans.length - 1];
+  lines.push(plans.length > 1
+    ? `Full trip ${first.from} → ${lastPlan?.to || toPlace} via ${first.to}: ${formatMins(totalMins)}, ${totalBuses} bus leg${totalBuses === 1 ? '' : 's'}${wait ? `, ${formatMins(wait)} transfer wait` : ''}.`
+    : `Best bus from ${first.from} to ${first.to}: ${totalBuses} bus${totalBuses === 1 ? '' : 'es'}, about ${formatMins(totalMins)}.`);
+  plans.forEach((p, i) => {
+    const prev = plans[i - 1];
+    if (i > 0 && prev) lines.push(`Transfer at ${prev.to}${wait ? ` (wait ${formatMins(wait)})` : ''}:`);
+    lines.push(...legLines(p));
   });
 
-  if (live.length) {
-    const nearest = live[0];
-    if (nearest) {
-      const age = nearest.fix != null ? `${nearest.fix < 60 ? nearest.fix + 's' : Math.round(nearest.fix / 60) + ' min'} old GPS` : 'GPS active';
-      lines.push(`Live buses near ${from}: ${live.length} tracked · nearest ${nearest.reg}${nearest.route ? ' on route ' + nearest.route : ''} (${age}).`);
-    }
-  } else {
-    lines.push(`No live GPS buses near ${from} right now; the timetable still runs.`);
-  }
-
   if (budget != null) {
-    const fare = estimateFare(plan);
     const left = budget - fare;
     lines.push(`Budget ₹${budget}: bus fare ≈ ₹${fare} (estimate).`);
-    if (left < 0) {
-      lines.push(`That's about ₹${-left} over budget. Try a shorter stretch, or walk part of the way.`);
-    } else {
-      lines.push(`₹${left} left ≈ ${(left / AUTO_RATE).toFixed(1)} km auto at ₹${AUTO_RATE}/km for the last mile. Book one from the Ride tab if you need it.`);
-    }
+    if (left < 0) lines.push(`That's about ₹${-left} over budget. Try a shorter stretch, or walk part of the way.`);
+    else lines.push(`₹${left} left ≈ ${(left / AUTO_RATE).toFixed(1)} km auto at ₹${AUTO_RATE}/km for the last mile. Book one from the Ride tab if you need it.`);
   }
 
-  const rows: any[][] = plan.legs.map((l) => [
-    l.mode === 'bus' ? 'Bus' : 'Walk',
-    l.route || '—',
-    l.from || '—',
-    l.to || '—',
-    l.mode === 'bus' ? `${l.depart || ''}${l.arrive ? ' → ' + l.arrive : ''}`.trim() || '—' : '—',
-    formatMins(l.mins),
-  ]);
+  if (wantsTrain) lines.push('Train (MMTS / Metro) timings are not in this feed, so this is the bus option.');
 
-  return { a: lines.join('\n'), table: { cols: ['Mode', 'Route', 'From', 'To', 'Time', 'Duration'], rows } };
+  const finalTo = lastPlan?.to || first.to;
+  const askedTo = toPlace.toLowerCase().split(' ')[0] || '';
+  const gotTo = finalTo.toLowerCase();
+  if (!via && askedTo && !gotTo.includes(askedTo) && !askedTo.includes(gotTo.split(' ')[0] || '')) {
+    lines.push(`(I matched "${toPlace}" to the closest stop in the feed: ${finalTo}.)`);
+  }
+
+  return { a: lines.join('\n'), table: planTable(plans) };
 }

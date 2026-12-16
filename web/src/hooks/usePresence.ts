@@ -3,6 +3,19 @@ import { api, getToken, getUser, isConfigured, type PresenceEntry } from '../lib
 
 export const PRESENCE_KEY = 'mp.presenceOn';
 
+const LAST_SEEN_KEY = 'mp.presence.lastSeen';
+/** How long a vanished vehicle stays on the map as a dimmed last-seen pin. */
+const LAST_SEEN_TTL_MS = 30 * 60 * 1000;
+
+export type SeenEntry = PresenceEntry & { lastSeenAt: number };
+
+function readSeen(): Record<string, SeenEntry> {
+  try { return JSON.parse(localStorage.getItem(LAST_SEEN_KEY) || '{}'); } catch { return {}; }
+}
+function writeSeen(v: Record<string, SeenEntry>) {
+  try { localStorage.setItem(LAST_SEEN_KEY, JSON.stringify(v)); } catch { /* private mode */ }
+}
+
 /** Live presence is on unless the user turned it off in Settings. */
 export function presenceSettingOn(): boolean {
   try { return localStorage.getItem(PRESENCE_KEY) !== '0'; } catch { return true; }
@@ -44,7 +57,17 @@ export function usePresence(): { entries: PresenceEntry[]; me: PresenceEntry | n
       try {
         const list = await api.listPresence();
         if (!alive) return;
-        setEntries(list);
+        // Keep the last known position of vehicles that just went offline.
+        const now = Date.now();
+        const seen = readSeen();
+        list.forEach((e) => { if (e.userId !== uid) seen[e.userId] = { ...e, lastSeenAt: now }; });
+        for (const k of Object.keys(seen)) { const s = seen[k]; if (s && now - s.lastSeenAt > LAST_SEEN_TTL_MS) delete seen[k]; }
+        writeSeen(seen);
+        const liveIds = new Set(list.map((e) => e.userId));
+        const asleep = Object.values(seen)
+          .filter((s) => !liveIds.has(s.userId))
+          .map((s) => ({ ...s, stale: true }));
+        setEntries([...list, ...asleep] as PresenceEntry[]);
         const mine = list.find((e) => e.userId === uid);
         if (mine) setMe(mine);
       } catch { /* backend without presence yet: maps just show no one */ }

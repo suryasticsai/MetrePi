@@ -69,6 +69,8 @@ export interface TGPlan {
   from: string;
   to: string;
   time: string;
+  leave?: string;
+  arrive?: string;
   totalMins: number;
   legs: TGPlanLeg[];
   buses: number;
@@ -145,7 +147,7 @@ export async function tgPlan(from: string, to: string, opts: {
         from: String(l.board || ''),
         to: String(l.alight || ''),
         route: String(l.bus),
-        mins: Math.max(0, minsBetween(l.board_at, l.arrive_at)),
+        mins: Math.max(0, minutesBetween(l.board_at, l.arrive_at)),
         depart: l.board_at,
         arrive: l.arrive_at,
       };
@@ -162,13 +164,56 @@ export async function tgPlan(from: string, to: string, opts: {
     from: fromName,
     to: toName,
     time: String(data?.time?.leave_after || ''),
+    leave: option.leave,
+    arrive: option.arrive,
     totalMins: Number(option.total_min || 0),
     legs,
     buses: rawLegs.filter((l: any) => l.bus).length,
   };
 }
 
-function minsBetween(a?: string, b?: string): number {
+/** Look a place up in the TGSRTC stop index so the planner gets an exact name. */
+export async function findStop(name: string): Promise<{ name: string; lat: number; lon: number; kind: string } | null> {
+  const q = String(name || '').trim();
+  if (!q) return null;
+  const data = await tg<any>('/stops', { q, limit: 8 });
+  const list = [...(data.stops || []), ...(data.places || [])].filter((s: any) => Number.isFinite(Number(s.lat)));
+  if (!list.length) return null;
+  const exact = list.find((s: any) => String(s.name).toLowerCase() === q.toLowerCase());
+  const first = exact || list.find((s: any) => s.kind === 'stop') || list[0];
+  return { name: String(first.name), lat: Number(first.lat), lon: Number(first.lon), kind: String(first.kind || '') };
+}
+
+/** Place-name suggestions for "did you mean". */
+export async function suggestPlaces(name: string, limit = 5): Promise<string[]> {
+  const q = String(name || '').trim();
+  if (!q) return [];
+  const data = await tg<any>('/stops', { q, limit });
+  const list = [...(data.stops || []), ...(data.places || [])];
+  return Array.from(new Set(list.map((s: any) => String(s.name)))).slice(0, limit);
+}
+
+export async function tgRoute(route: string, stop?: string, limitStops?: number): Promise<unknown> {
+  return tg('/route', { route, stop: stop || undefined, limit_stops: limitStops });
+}
+
+/** "17.338,78.475" → the name of the nearest stop, so the field stays searchable. */
+export async function resolvePlace(input: string): Promise<string> {
+  const raw = String(input || '').trim();
+  const m = /^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/.exec(raw);
+  if (!m) return raw;
+  const lat = Number(m[1]);
+  const lon = Number(m[2]);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return raw;
+  try {
+    const stops = await tgStops(undefined, lat, lon, 1);
+    if (stops[0]?.name) return stops[0].name;
+  } catch { /* keep the coordinates */ }
+  return raw;
+}
+
+/** Minutes between two "HH:MM" clock times (wraps past midnight). */
+export function minutesBetween(a?: string, b?: string): number {
   const p = (s?: string) => {
     const m = /^(\d{1,2}):(\d{2})$/.exec(String(s || ''));
     return m ? Number(m[1]) * 60 + Number(m[2]) : NaN;
@@ -179,8 +224,11 @@ function minsBetween(a?: string, b?: string): number {
   return y >= x ? y - x : y + 1440 - x;
 }
 
-export async function tgRoute(route: string, stop?: string, limitStops?: number): Promise<unknown> {
-  return tg('/route', { route, stop: stop || undefined, limit_stops: limitStops });
+/** Rough TGSRTC ordinary-city fare from ride time (≈21 km/h average). */
+export function estimateBusFare(plan: TGPlan): number {
+  const rideMins = plan.legs.filter((l) => l.mode === 'bus').reduce((s, l) => s + l.mins, 0);
+  const km = Math.max(1, rideMins * 0.35);
+  return Math.max(10, Math.round(10 + 1.1 * Math.max(0, km - 2)));
 }
 
 export async function tgBuses(opts: {
