@@ -1,5 +1,8 @@
 /* Shared bus map pins + popups for the TGSRTC layers (Transit and Home). */
 
+import { OCCUPANCY_META } from './crowd';
+import type { Occupancy } from './crowd';
+
 export const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
 
 /** Top-view bus: long rounded body, heading chevron at the front and the route badge at the rear. */
@@ -32,18 +35,22 @@ export interface PinBus {
   speed?: number;
   fix?: number;
   distance?: number;
+  occupancy?: Occupancy;
 }
 
-/** Route-number badge on a top-view bus; the bus itself carries the heading. */
-export function busPinHtml(b: PinBus, sleeping = false): string {
-  const color = sleeping ? '#6b7280' : '#12b3c7';
+/** Route-number badge on a top-view bus; the bus itself carries the heading.
+ *  The body colour is the crowd-reported occupancy and the π mark brands it. */
+export function busPinHtml(b: PinBus, sleeping = false, occupancy: Occupancy = b.occupancy || 'none'): string {
+  const occ = OCCUPANCY_META[occupancy] || OCCUPANCY_META.none;
+  const color = sleeping ? '#6b7280' : occ.color;
   const stale = b.fix != null && b.fix > 600;
   const moving = !sleeping && b.speed != null && b.speed > 3;
   const deg = b.bearing != null ? Math.round(b.bearing) : 0;
   const rot = b.bearing != null ? `transform:rotate(${deg}deg);` : '';
   const badgeRot = b.bearing != null ? ` rotate(${-deg}deg)` : '';
   const label = sleeping ? 'ZZ' : b.route || '';
-  return `<div class="bus-pin${stale ? ' stale' : ''}${sleeping ? ' sleeping' : ''}">
+  return `<div class="bus-pin${stale ? ' stale' : ''}${sleeping ? ' sleeping' : ''}" data-occ="${occupancy}">
+    <span class="bus-pi" aria-hidden="true">π</span>
     <span class="bus-pin-veh${moving ? ' moving' : ''}" style="color:${color};${rot}">
       ${TOP_BUS_SVG}
       ${label ? `<span class="bus-pin-no" style="transform:translateX(-50%)${badgeRot}">${esc(label)}</span>` : ''}
@@ -54,9 +61,11 @@ export function busPinHtml(b: PinBus, sleeping = false): string {
 export function busPopupHtml(b: PinBus): string {
   const lat = b.lat.toFixed(5);
   const lon = b.lon.toFixed(5);
+  const occ = OCCUPANCY_META[b.occupancy || 'none'] || OCCUPANCY_META.none;
   return `<div class="bus-pop">
     <div class="bus-pop-head"><span class="bus-pop-no">${esc(b.route || 'TGS')}</span><b>${esc(b.route ? 'Route ' + b.route : 'City bus')}</b></div>
     <div class="bus-pop-row"><span>Vehicle</span><b>${esc(b.reg)}</b></div>
+    <div class="bus-pop-row"><span>Occupancy</span><b><span class="occ-dot" style="background:${occ.color}"></span>${esc(occ.label)}</b></div>
     <div class="bus-pop-row"><span>Speed</span><b>${b.speed != null ? Math.round(b.speed) + ' km/h' : 'stopped'}</b></div>
     <div class="bus-pop-row"><span>GPS</span><b>${gpsAge(b.fix)}</b></div>
     ${b.distance != null ? `<div class="bus-pop-row"><span>From map centre</span><b>${distLabel(b.distance)}</b></div>` : ''}

@@ -9,6 +9,14 @@ describe('busMap', () => {
     expect(html).toContain('8A');
     expect(html).not.toContain('TS07Z4106');
     expect(html).toContain('rotate(90deg)');
+    expect(html).toContain('π');
+  });
+
+  it('colours the bus by occupancy', () => {
+    expect(busPinHtml({ ...bus, occupancy: 'full' })).toContain('#cf222e');
+    expect(busPinHtml({ ...bus, occupancy: 'seats' })).toContain('#16a34a');
+    expect(busPinHtml({ ...bus, occupancy: 'busy' })).toContain('#f97316');
+    expect(busPinHtml(bus)).toContain('#12b3c7');
   });
 
   it('marks moving buses for the motion trails', () => {

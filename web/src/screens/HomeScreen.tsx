@@ -11,6 +11,7 @@ import { getUser } from '../lib/api';
 import { tgBuses } from '../lib/tgSrc';
 import type { TGLiveBus } from '../lib/tgSrc';
 import { busPinHtml, busPopupHtml, distLabel, distanceM } from '../lib/busMap';
+import { loadCrowd, crowdRouteOf, occupancyOf } from '../lib/crowd';
 import { toast } from '../lib/toast';
 import { NearbyDrivers } from '../components/NearbyDrivers';
 import { RateEditor } from '../components/RateEditor';
@@ -67,6 +68,7 @@ export function HomeScreen({ name, history: historyProp, onNavigate, onRateSaved
   const [activeRoute, setActiveRoute] = useState<string | null>(null);
   const [showBuses, setShowBuses] = useState(true);
   const [aiDraft, setAiDraft] = useState('');
+  const [crowd] = useState(() => loadCrowd());
 
   useEffect(() => {
     try { localStorage.setItem('mp.followRoutes', JSON.stringify(followRoutes)); } catch { /* ignore */ }
@@ -212,8 +214,8 @@ export function HomeScreen({ name, history: historyProp, onNavigate, onRateSaved
                 lng: b.lon,
                 kind: 'driver' as const,
                 label: b.reg,
-                html: busPinHtml(b),
-                popupHtml: busPopupHtml(b),
+                html: busPinHtml({ ...b, route: b.route || crowdRouteOf(b.reg, crowd), occupancy: occupancyOf(b.reg, crowd) }),
+                popupHtml: busPopupHtml({ ...b, route: b.route || crowdRouteOf(b.reg, crowd), occupancy: occupancyOf(b.reg, crowd) }),
                 size: [56, 40] as [number, number],
                 anchor: [28, 34] as [number, number],
                 markerClass: 'bus-marker',
