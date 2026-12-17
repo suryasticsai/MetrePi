@@ -756,6 +756,84 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 }
 .chip:not(.on) .chip-count { background: var(--border); }
 
+/* ---------- Horizontal live-bus cards ---------- */
+.bus-strip {
+  display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 8px;
+  scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch;
+}
+.bus-card {
+  flex: 0 0 168px; scroll-snap-align: start; display: flex; flex-direction: column; gap: 6px;
+  text-align: left; background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+  padding: 10px; cursor: pointer; color: var(--fg); animation: card-in .28s ease both;
+}
+.bus-card.on { border-color: var(--primary); box-shadow: 0 0 0 2px rgba(11,107,58,.15); }
+.bus-card-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.bus-card-live {
+  display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 800;
+  text-transform: uppercase; letter-spacing: .05em; color: #16a34a; white-space: nowrap;
+}
+.bus-plate {
+  align-self: flex-start; background: #f5c518; color: #111; border: 1.5px solid #111; border-radius: 5px;
+  padding: 2px 5px; font: 800 11px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .03em;
+}
+.bus-card-meta { display: flex; justify-content: space-between; gap: 6px; align-items: center; font-size: 11px; color: var(--muted); }
+.speed-chip { background: #f97316; color: #fff; border-radius: 999px; padding: 2px 6px; font-weight: 800; font-size: 10px; white-space: nowrap; }
+
+.bus-detail { margin-top: 10px; border: 1px solid var(--border); border-radius: 14px; padding: 12px; background: var(--bg); animation: card-in .3s ease both; }
+.bus-detail-head { display: flex; gap: 8px; align-items: center; }
+.route-badge { background: #0b6b3a; color: #fff; border-radius: 8px; padding: 6px 8px; font-weight: 800; font-size: 12px; white-space: nowrap; }
+.bus-detail-chips { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+.bus-detail-chips .hint { font-size: 12px; }
+.bus-detail-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 4px; }
+.bus-detail-actions .busy-btn, .bus-detail-actions .btn { width: auto; }
+.bus-detail-sub { margin: 10px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.bus-strip.mini { padding-bottom: 4px; }
+.bus-mini {
+  flex: 0 0 auto; display: flex; gap: 7px; align-items: center; background: var(--card);
+  border: 1px solid var(--border); border-radius: 10px; padding: 6px 8px; color: var(--fg); cursor: pointer;
+  animation: card-in .28s ease both;
+}
+.bus-mini b { display: block; font-size: 12px; }
+.bus-mini small { display: block; font-size: 10px; color: var(--muted); }
+.bus-mini-icon { width: 26px; height: 26px; border-radius: 7px; background: #cf222e; color: #fff; display: grid; place-items: center; flex-shrink: 0; }
+@keyframes card-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .bus-card, .bus-mini, .bus-detail { animation: none; } }
+.dep-row { text-align: left; cursor: pointer; }
+
+/* ---------- Stop timeline ---------- */
+.stop-timeline { list-style: none; margin: 6px 0 0; padding: 0; }
+.stop-timeline li { position: relative; display: flex; gap: 10px; padding: 0 0 14px 2px; }
+.stop-timeline li::before { content: ''; position: absolute; left: 7px; top: 12px; bottom: -2px; width: 2px; background: var(--border); }
+.stop-timeline li:last-child::before { display: none; }
+.tl-dot { width: 14px; height: 14px; border-radius: 50%; border: 3px solid var(--primary); background: var(--card); flex-shrink: 0; margin-top: 2px; z-index: 1; }
+.stop-timeline li.now .tl-dot { background: var(--primary); box-shadow: 0 0 0 4px rgba(11,107,58,.15); }
+.tl-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tl-body b { font-size: 13px; }
+.tl-body span { font-size: 11px; color: var(--muted); }
+
+/* horizontal, swipeable timeline */
+.stop-timeline.strip {
+  display: flex; overflow-x: auto; gap: 0; padding: 4px 2px 8px;
+  scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch;
+}
+.stop-timeline.strip li {
+  flex: 0 0 auto; min-width: 136px; flex-direction: column; gap: 4px;
+  padding: 0 10px 0 0; scroll-snap-align: start; animation: card-in .3s ease both;
+}
+.stop-timeline.strip li::before {
+  left: 7px; right: -6px; top: 7px; bottom: auto; width: auto; height: 2px;
+}
+.stop-timeline.strip li:last-child::before { display: none; }
+.stop-timeline.strip .tl-dot { margin-top: 0; }
+.stop-timeline.strip .tl-body { padding-right: 4px; }
+
+/* ---------- Road advisories ---------- */
+.advisory { border-top: 1px dashed var(--border); padding: 8px 0; }
+.advisory summary { cursor: pointer; display: flex; gap: 7px; align-items: center; font-weight: 700; font-size: 13px; list-style: none; }
+.advisory summary::-webkit-details-marker { display: none; }
+.advisory-dot { width: 9px; height: 9px; border-radius: 2px; background: #b45309; flex-shrink: 0; }
+.advisory p { margin: 6px 0 0; font-size: 12px; color: var(--muted); line-height: 1.45; }
+
 /* ---------- Transit filters, itinerary, bus rows ---------- */
 .filter-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 8px; }
 .chip {

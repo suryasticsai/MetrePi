@@ -265,14 +265,22 @@ export async function tgAlerts(opts: {
   const data = await tg<any>('/alerts', {
     city: opts.city, kind: opts.kind, lat: opts.lat, lon: opts.lon, limit: opts.limit,
   });
-  const list: any[] = Array.isArray(data?.alerts) ? data.alerts : Array.isArray(data) ? data : [];
-  return list.map((a: any) => ({
-    title: String(a.title || 'Service alert'),
-    body: String(a.body || a.description || ''),
-    lat: a.lat != null ? Number(a.lat) : undefined,
-    lon: a.lon != null ? Number(a.lon) : undefined,
-    kind: a.kind,
-  }));
+  const list: any[] = Array.isArray(data?.features) ? data.features : Array.isArray(data?.alerts) ? data.alerts : [];
+  const plain = (s: unknown) => String(s || '')
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return list.map((a: any) => {
+    const p = a.properties || a;
+    const coords = a.geometry?.coordinates;
+    return {
+      title: plain(p.place || p.type || 'Service alert') || 'Service alert',
+      body: plain(p.text || p.description || ''),
+      lat: Array.isArray(coords) ? Number(coords[1]) : p.lat != null ? Number(p.lat) : undefined,
+      lon: Array.isArray(coords) ? Number(coords[0]) : p.lon != null ? Number(p.lon) : undefined,
+      kind: p.type,
+    };
+  });
 }
 
 export async function tgLiveVehicles(): Promise<TGLiveBus[]> {

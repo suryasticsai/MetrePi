@@ -1,19 +1,19 @@
 import { useEffect, useMemo, useState } from 'react';
 import { MapView } from '../components/MapView';
 import type { MapMarker, MapTheme } from '../components/MapView';
-import { BusIcon, BusStopIcon, PinIcon, ClockIcon, TrainIcon, PlusIcon, XIcon, RouteIcon } from '../components/Icons';
+import { BusIcon, BusStopIcon, PinIcon, ClockIcon, TrainIcon, PlusIcon, XIcon, RouteIcon, AlertIcon } from '../components/Icons';
 import { BusyButton, ClearInput } from '../components/ui';
 import { toast, haptic } from '../lib/toast';
 import {
-  tgStops, tgDepartures, tgPlan, tgBuses, findStop, suggestPlaces, resolvePlace,
+  tgStops, tgDepartures, tgPlan, tgBuses, tgAlerts, tgRoute, findStop, suggestPlaces, resolvePlace,
   TGSRC_CENTER, formatMins,
 } from '../lib/tgSrc';
-import type { TGStop, TGDeparture, TGLiveBus, TGPlan } from '../lib/tgSrc';
+import type { TGStop, TGDeparture, TGLiveBus, TGPlan, TGAlert } from '../lib/tgSrc';
 import type { Tab } from '../components/BottomNav';
 
 interface Props { onNavigate?: (t: Tab) => void }
 
-import { busPinHtml, busPopupHtml, sleepPopupHtml, stopPopupHtml, gpsAge, distLabel } from '../lib/busMap';
+import { busPinHtml, busPopupHtml, sleepPopupHtml, stopPopupHtml, gpsAge } from '../lib/busMap';
 
 const LAST_SEEN_KEY = 'mp.busLastSeen.v1';
 
@@ -34,6 +34,9 @@ function clockPlus(hhmm: string, add: number): string {
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/** "TS07Z4106" → "TS 07 Z 4106" for the plate style. */
+const plate = (reg: string) => reg.replace(/^([A-Z]{2})(\d{2})([A-Z]{1,3})(\d+)$/, '$1 $2 $3 $4');
 
 interface TripLeg { from: string; to: string; plan: TGPlan }
 interface Trip { legs: TripLeg[]; totalMins: number }
@@ -81,6 +84,11 @@ export function TransitScreen({ onNavigate }: Props) {
   const [showSleeping, setShowSleeping] = useState(true);
   const [focusId, setFocusId] = useState<string | undefined>(undefined);
   const [activeRoute, setActiveRoute] = useState<string | null>(null);
+  const [selectedBus, setSelectedBus] = useState<TGLiveBus | null>(null);
+  const [timeline, setTimeline] = useState<{ route: string; towards: string; stop: string; stops: Array<{ name: string; time: string; mins: number }> } | null>(null);
+  const [timelineErr, setTimelineErr] = useState('');
+  const [alerts, setAlerts] = useState<TGAlert[]>([]);
+  const [timelineMode, setTimelineMode] = useState<'list' | 'strip'>('list');
 
   useEffect(() => {
     try { localStorage.setItem('mp.mapTheme', theme); } catch { /* ignore */ }
@@ -147,6 +155,15 @@ export function TransitScreen({ onNavigate }: Props) {
     }
   };
   useEffect(() => { void loadStops(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+
+  // Road advisories for Hyderabad (optional).
+  useEffect(() => {
+    let alive = true;
+    tgAlerts({ city: 'hyderabad', limit: 5 })
+      .then((a) => { if (alive) setAlerts(a); })
+      .catch(() => { /* advisories are optional */ });
+    return () => { alive = false; };
+  }, []);
 
   // departures for the selected stop
   useEffect(() => {
@@ -236,6 +253,48 @@ export function TransitScreen({ onNavigate }: Props) {
     setRouteInput('');
     toast.success(`Tracking route ${r}`, 'Its buses now show the route number on the map.');
     haptic();
+  }
+
+  function selectBus(b: TGLiveBus) {
+    setSelectedBus(b);
+    setFocusId('bus-' + b.reg);
+    haptic();
+  }
+
+  function followBus(b: TGLiveBus) {
+    if (b.route) {
+      setTrackedRoutes((x) => (x.includes(b.route!) ? x : [...x, b.route!]));
+      setActiveRoute(b.route);
+      toast.success(`Following ${b.route}`, 'Only this route stays on the map.');
+    } else {
+      setFocusId('bus-' + b.reg);
+      toast.info('Following this bus', 'The map is centred on its live position.');
+    }
+    haptic();
+  }
+
+  async function openTimeline(route: string, stopName: string) {
+    setTimelineErr('');
+    try {
+      const d: any = await tgRoute(route);
+      const dirs: any[] = d?.directions || [];
+      const dir = dirs.find((x) => (x.stops || []).some((s: any) => s.name === stopName)) || dirs[0];
+      if (!dir) throw new Error(`No details for route ${route}`);
+      const idx = (dir.stops || []).findIndex((s: any) => s.name === stopName);
+      const start = idx >= 0 ? idx : 0;
+      const base = Number(dir.stops[start]?.min_from_start || 0);
+      const now = Date.now();
+      const stops = (dir.stops || []).slice(start).map((s: any) => {
+        const mins = Math.max(0, Number(s.min_from_start || 0) - base);
+        return { name: String(s.name), mins, time: new Date(now + mins * 60000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) };
+      });
+      setTimeline({ route, towards: String(dir.towards || ''), stop: stopName, stops });
+      toast.success(`Route ${route} timeline`, `${stops.length} stops from ${stopName}`);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : 'Route details unavailable';
+      setTimelineErr(msg);
+      toast.error('Could not load route', msg);
+    }
   }
 
   const now = Date.now();
@@ -444,20 +503,68 @@ export function TransitScreen({ onNavigate }: Props) {
           <ClearInput value={listFilter} onChange={setListFilter} placeholder="Filter buses by route or vehicle" aria-label="Filter buses" />
         </div>
 
-        <div className="bus-list">
-          {shownBuses.slice(0, 30).map((b) => (
-            <div key={b.reg} className="bus-row" style={{ cursor: 'pointer' }} onClick={() => setFocusId('bus-' + b.reg)}>
-              <span className="route-chip" style={b.route ? undefined : { background: '#475569' }}>{b.route || 'BUS'}</span>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div className="bus-row-reg">{b.reg}</div>
-                <div className="bus-row-sub">{b.fix != null && b.fix > 600 ? 'GPS ' + gpsAge(b.fix) : 'Live GPS'}{b.distance != null ? ' · ' + distLabel(b.distance) : ''}</div>
-              </div>
-              <div className="bus-row-speed">{b.speed != null ? Math.round(b.speed) + ' km/h' : 'stopped'}</div>
-            </div>
+        <div className="bus-strip" aria-label="Live buses">
+          {shownBuses.slice(0, 24).map((b) => (
+            <button key={b.reg} type="button" className={`bus-card${selectedBus?.reg === b.reg ? ' on' : ''}`} onClick={() => selectBus(b)}>
+              <span className="bus-card-top">
+                <span className="route-chip" style={b.route ? undefined : { background: '#475569' }}>{b.route || 'Bus'}</span>
+                <span className="bus-card-live"><i className="live-dot" /> live</span>
+              </span>
+              <span className="bus-plate">{plate(b.reg)}</span>
+              <span className="bus-card-meta">
+                <span className="speed-chip">{b.speed != null ? Math.round(b.speed) + ' km/h' : 'stopped'}</span>
+                <span>GPS {b.fix != null ? gpsAge(b.fix) : 'live'}</span>
+              </span>
+            </button>
           ))}
           {shownBuses.length === 0 && !busesErr && <p className="hint">No buses match.</p>}
         </div>
-        <p className="hint" style={{ fontSize: 12 }}>The TGSRTC feed doesn’t publish a route number for every bus: tracked routes show theirs, the rest show BUS.</p>
+        <p className="hint" style={{ fontSize: 12 }}>The TGSRTC feed doesn’t publish a route number for every bus: tracked routes show theirs, the rest show Bus.</p>
+
+        {selectedBus && (
+          <div className="bus-detail">
+            <div className="bus-detail-head">
+              <span className="route-badge">{selectedBus.route || 'Bus'}</span>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <b>{selectedBus.route ? `Route ${selectedBus.route}` : 'City bus'}</b>
+                <div className="hint" style={{ margin: 0, fontSize: 12 }}>Live GPS position</div>
+              </div>
+              <span className="bus-card-live"><i className="live-dot" /> live</span>
+              <button type="button" className="icon-btn" aria-label="Close bus details" onClick={() => setSelectedBus(null)}><XIcon size={14} /></button>
+            </div>
+            <div className="bus-detail-chips">
+              <span className="bus-plate">{plate(selectedBus.reg)}</span>
+              <span className="speed-chip">{selectedBus.speed != null ? Math.round(selectedBus.speed) + ' km/h' : 'stopped'}</span>
+              <span className="hint" style={{ margin: 0 }}>GPS {selectedBus.fix != null ? gpsAge(selectedBus.fix) : 'live'}</span>
+            </div>
+            <div className="bus-detail-actions">
+              <BusyButton className="primary" onClick={() => followBus(selectedBus)}>Follow this bus</BusyButton>
+              <button type="button" className="btn ghost small" data-copy={`${selectedBus.lat},${selectedBus.lon}`} onClick={(e) => {
+                const text = `${selectedBus.lat.toFixed(5)},${selectedBus.lon.toFixed(5)}`;
+                if (navigator.clipboard?.writeText) void navigator.clipboard.writeText(text).then(() => toast.success('Coordinates copied', text)).catch(() => toast.error('Could not copy'));
+                else toast.error('Could not copy');
+                haptic();
+                e.currentTarget.blur();
+              }}>Copy position</button>
+            </div>
+            {buses.filter((x) => x.reg !== selectedBus.reg).length > 0 && (
+              <>
+                <h4 className="bus-detail-sub">{selectedBus.route ? `Also on route ${selectedBus.route}` : 'Also nearby'}</h4>
+                <div className="bus-strip mini">
+                  {buses.filter((x) => x.reg !== selectedBus.reg).slice(0, 10).map((x) => (
+                    <button key={x.reg} type="button" className="bus-mini" onClick={() => { selectBus(x); }}>
+                      <span className="bus-mini-icon"><BusIcon size={14} /></span>
+                      <span style={{ minWidth: 0 }}>
+                        <b>{x.reg}</b>
+                        <small>moving · {x.fix != null ? gpsAge(x.fix) : 'live'}</small>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        )}
       </div>
 
       {/* ---------- stops ---------- */}
@@ -493,16 +600,58 @@ export function TransitScreen({ onNavigate }: Props) {
           {depErr && <p className="hint error">{depErr}</p>}
           {deps.length === 0 && !depErr && <p className="hint">No departures in the next hour.</p>}
           {deps.map((d) => (
-            <div key={`${d.route}-${d.time}`} className="bus-row" style={{ marginBottom: 6 }}>
+            <button key={`${d.route}-${d.time}`} type="button" className="bus-row dep-row" style={{ marginBottom: 6, width: '100%' }} onClick={() => void openTimeline(d.route, selectedStop.name)}>
               <span className="route-chip">{d.route}</span>
-              <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ flex: 1, minWidth: 0, textAlign: 'left' }}>
                 <div className="bus-row-reg">{d.to || 'Destination'}</div>
-                <div className="bus-row-sub">First at {d.time || '—'}</div>
+                <div className="bus-row-sub">First at {d.time || '—'} · tap for stops</div>
               </div>
               <div className="bus-row-speed" style={{ color: 'var(--primary)' }}>{d.live ? <span className="badge" style={{ marginRight: 4 }}>LIVE</span> : null}{d.mins} min</div>
-            </div>
+            </button>
           ))}
+          {timelineErr && <p className="hint error">{timelineErr}</p>}
           {deps.length > 0 && <p className="hint" style={{ fontSize: 12 }}>LIVE = bus reporting GPS · times from the TGSRTC timetable</p>}
+        </div>
+      )}
+
+      {timeline && (
+        <div className="card">
+          <div className="trip-head">
+            <h3><RouteIcon size={16} /> Route {timeline.route}{timeline.towards ? ` · towards ${timeline.towards}` : ''}</h3>
+            <div className="row">
+              <button type="button" className="btn ghost small" onClick={() => setTimelineMode((m) => (m === 'list' ? 'strip' : 'list'))}>
+                {timelineMode === 'list' ? 'Horizontal' : 'Vertical'}
+              </button>
+              <button type="button" className="btn ghost small" onClick={() => setTimeline(null)}>Close</button>
+            </div>
+          </div>
+          <p className="hint" style={{ fontSize: 12 }}>From {timeline.stop} · times estimated from the timetable.</p>
+          <ol className={`stop-timeline${timelineMode === 'strip' ? ' strip' : ''}`}>
+            {timeline.stops.map((s, i) => (
+              <li key={`${s.name}-${i}`} className={i === 0 ? 'now' : ''}>
+                <span className="tl-dot" aria-hidden="true" />
+                <div className="tl-body">
+                  <b>{s.name}</b>
+                  <span>{s.time} · {s.mins === 0 ? 'now' : `in ${s.mins} min`}</span>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+
+      {alerts.length > 0 && (
+        <div className="card">
+          <div className="trip-head">
+            <h3><AlertIcon size={16} /> Road advisories</h3>
+            <span className="badge">Hyderabad</span>
+          </div>
+          {alerts.slice(0, 3).map((a, i) => (
+            <details key={i} className="advisory" open={i === 0}>
+              <summary><span className="advisory-dot" /> {a.title}</summary>
+              <p>{a.body.slice(0, 300)}{a.body.length > 300 ? '…' : ''}</p>
+            </details>
+          ))}
         </div>
       )}
 
