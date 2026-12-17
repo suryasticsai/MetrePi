@@ -74,7 +74,7 @@ export function TransitScreen({ onNavigate }: Props) {
   // map
   const [theme, setTheme] = useState<MapTheme>(() => {
     const t = localStorage.getItem('mp.mapTheme');
-    return t === 'light' || t === 'dark' ? t : 'streets';
+    return t === 'light' || t === 'dark' || t === 'warm' || t === 'streets' ? t : 'warm';
   });
   const [showBuses, setShowBuses] = useState(true);
   const [showStops, setShowStops] = useState(true);
@@ -268,8 +268,8 @@ export function TransitScreen({ onNavigate }: Props) {
     label: b.reg,
     html: busPinHtml(b),
     popupHtml: busPopupHtml(b),
-    size: [56, 52],
-    anchor: [28, 46],
+    size: [56, 40],
+    anchor: [28, 34],
     markerClass: 'bus-marker',
   })) : [];
 
@@ -281,8 +281,8 @@ export function TransitScreen({ onNavigate }: Props) {
     label: reg,
     html: busPinHtml({ reg, lat: s.lat, lon: s.lon, bearing: s.bearing, route: s.route }, true),
     popupHtml: sleepPopupHtml(reg, s),
-    size: [56, 52],
-    anchor: [28, 46],
+    size: [56, 40],
+    anchor: [28, 34],
     markerClass: 'bus-marker',
   })) : [];
 
@@ -382,9 +382,9 @@ export function TransitScreen({ onNavigate }: Props) {
         </div>
 
         <div className="map-toolbar">
-          {(['streets', 'light', 'dark'] as MapTheme[]).map((t) => (
+          {(['streets', 'warm', 'light', 'dark'] as MapTheme[]).map((t) => (
             <button key={t} type="button" className={`chip${theme === t ? ' on' : ''}`} aria-pressed={theme === t} onClick={() => setTheme(t)}>
-              {t === 'streets' ? 'Streets' : t === 'light' ? 'Clean' : 'Dark'}
+              {t === 'streets' ? 'Streets' : t === 'warm' ? 'Warm' : t === 'light' ? 'Clean' : 'Dark'}
             </button>
           ))}
           <span className="map-toolbar-gap" />

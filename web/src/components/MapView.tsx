@@ -26,10 +26,14 @@ export interface MapMarker extends LatLng {
   actionLabel?: string;
 }
 
-export type MapTheme = 'streets' | 'light' | 'dark';
+export type MapTheme = 'streets' | 'warm' | 'light' | 'dark';
 
 const THEMES: Record<MapTheme, { url: string; attribution: string }> = {
   streets: { url: OSM_TILE_URL, attribution: OSM_ATTRIBUTION },
+  warm: {
+    url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+  },
   light: {
     url: 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',

@@ -214,8 +214,8 @@ export function HomeScreen({ name, history: historyProp, onNavigate, onRateSaved
                 label: b.reg,
                 html: busPinHtml(b),
                 popupHtml: busPopupHtml(b),
-                size: [56, 52] as [number, number],
-                anchor: [28, 46] as [number, number],
+                size: [56, 40] as [number, number],
+                anchor: [28, 34] as [number, number],
                 markerClass: 'bus-marker',
               })) : []),
           ]}

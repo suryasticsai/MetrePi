@@ -2,14 +2,15 @@
 
 export const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
 
-/** Top-view bus with a heading chevron at the front (the whole pin rotates with the bearing). */
-const TOP_BUS_SVG = `<svg width="18" height="30" viewBox="0 0 18 30" fill="none" aria-hidden="true">
-  <rect x="1.5" y="2" width="15" height="26" rx="4.5" fill="currentColor"/>
-  <path d="M9 5.5 L12 9 H6 Z" fill="#fff" fill-opacity=".9"/>
-  <rect x="3.5" y="11" width="11" height="3" rx="1" fill="#fff" fill-opacity=".55"/>
-  <rect x="3.5" y="16" width="11" height="3" rx="1" fill="#fff" fill-opacity=".35"/>
-  <rect x="3.5" y="23.5" width="11" height="2.5" rx="1" fill="#fff" fill-opacity=".3"/>
-</svg>`;
+/** Top-view bus: long rounded body, heading chevron at the front and the route badge at the rear. */
+const TOP_BUS_SVG = `<svg class="bus-body" width="18" height="34" viewBox="0 0 18 34" fill="none" aria-hidden="true">
+  <rect x=".8" y="1" width="16.4" height="32" rx="4.5" fill="currentColor"/>
+  <rect x="3" y="5" width="12" height="2" rx="1" fill="#fff" fill-opacity=".55"/>
+  <rect x="3" y="9" width="12" height="2" rx="1" fill="#fff" fill-opacity=".35"/>
+  <rect x="3" y="13" width="12" height="2" rx="1" fill="#fff" fill-opacity=".25"/>
+  <rect x="3" y="25" width="12" height="2" rx="1" fill="#fff" fill-opacity=".3"/>
+</svg>
+<svg class="bus-arrow" width="9" height="7" viewBox="0 0 10 8" fill="none" aria-hidden="true"><path d="M5 0 L10 8 H0 Z" fill="#0b1220"/></svg>`;
 
 export function gpsAge(fix?: number): string {
   if (fix == null) return 'live';
@@ -33,20 +34,20 @@ export interface PinBus {
   distance?: number;
 }
 
-/** Route-number pill above a top-view bus; the bus itself carries the heading. */
+/** Route-number badge on a top-view bus; the bus itself carries the heading. */
 export function busPinHtml(b: PinBus, sleeping = false): string {
-  const color = sleeping ? '#6b7280' : b.route ? '#0b6b3a' : '#475569';
+  const color = sleeping ? '#6b7280' : '#12b3c7';
   const stale = b.fix != null && b.fix > 600;
   const moving = !sleeping && b.speed != null && b.speed > 3;
-  const rot = b.bearing != null ? `transform:rotate(${Math.round(b.bearing)}deg);` : '';
-  const pill = sleeping
-    ? `<span class="bus-pin-no" style="border-color:${color};color:${color}">ZZ</span>`
-    : b.route
-      ? `<span class="bus-pin-no" style="border-color:${color};color:${color}">${esc(b.route)}</span>`
-      : '';
+  const deg = b.bearing != null ? Math.round(b.bearing) : 0;
+  const rot = b.bearing != null ? `transform:rotate(${deg}deg);` : '';
+  const badgeRot = b.bearing != null ? ` rotate(${-deg}deg)` : '';
+  const label = sleeping ? 'ZZ' : b.route || '';
   return `<div class="bus-pin${stale ? ' stale' : ''}${sleeping ? ' sleeping' : ''}">
-    ${pill}
-    <span class="bus-pin-veh${moving ? ' moving' : ''}" style="color:${color};${rot}">${TOP_BUS_SVG}</span>
+    <span class="bus-pin-veh${moving ? ' moving' : ''}" style="color:${color};${rot}">
+      ${TOP_BUS_SVG}
+      ${label ? `<span class="bus-pin-no" style="transform:translateX(-50%)${badgeRot}">${esc(label)}</span>` : ''}
+    </span>
   </div>`;
 }
 

@@ -554,11 +554,20 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 @media (prefers-reduced-motion: reduce) { .radar-rings span { animation: none; opacity: .4; } }
 
 /* ---------- TGSRTC transit: bus pins, popups, chips ---------- */
-.bus-pin { display: flex; flex-direction: column; align-items: center; line-height: 1; filter: drop-shadow(0 2px 4px rgba(0,0,0,.35)); }
+.bus-pin { position: relative; display: flex; align-items: center; justify-content: center; line-height: 1; }
+.bus-pin::before {
+  content: ''; position: absolute; inset: -10px -12px; border-radius: 50%; z-index: -1; pointer-events: none;
+  background: radial-gradient(closest-side, rgba(18,179,199,.28), transparent 72%);
+}
+.bus-pin-veh { position: relative; width: 18px; height: 34px; display: block; filter: drop-shadow(0 2px 4px rgba(0,0,0,.3)); }
+.bus-body { position: absolute; inset: 0; }
+.bus-arrow { position: absolute; top: 3px; left: 50%; transform: translateX(-50%); opacity: .9; }
 .bus-pin-no {
-  font: 800 10px/1 ui-sans-serif, system-ui, sans-serif; background: #fff; border: 1.5px solid #0b6b3a;
-  border-radius: 7px; padding: 2px 5px; margin-bottom: -3px; z-index: 2; white-space: nowrap; max-width: 54px;
-  overflow: hidden; text-overflow: ellipsis;
+  position: absolute; bottom: 3px; left: 50%;
+  font: 800 7px/1 ui-sans-serif, system-ui, sans-serif; letter-spacing: .02em;
+  background: #1f2a44; color: #fff; border-radius: 3px; padding: 1.5px 3px;
+  white-space: nowrap; max-width: 26px; overflow: hidden; text-overflow: ellipsis;
+  box-shadow: 0 0 0 1px rgba(255,255,255,.55);
 }
 .bus-pin-body {
   width: 26px; height: 22px; border-radius: 6px; border: 2px solid #fff; display: grid; place-items: center;
@@ -588,11 +597,11 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .live-dot { width: 7px; height: 7px; border-radius: 50%; background: #16a34a; box-shadow: 0 0 0 3px rgba(22,163,74,.18); }
 
 .bus-marker { transition: transform 1.2s linear; }
-.bus-pin-veh { position: relative; display: grid; place-items: center; transition: transform .9s ease; filter: drop-shadow(0 2px 3px rgba(0,0,0,.35)); }
+.bus-pin-veh { transition: transform .9s ease; }
 .bus-pin-veh.moving::before,
 .bus-pin-veh.moving::after {
   content: ''; position: absolute; left: 50%; width: 2px; border-radius: 2px; pointer-events: none;
-  background: linear-gradient(to top, rgba(11,107,58,0), rgba(11,107,58,.55));
+  background: linear-gradient(to top, rgba(18,179,199,0), rgba(18,179,199,.6));
   animation: bus-trail .9s linear infinite;
 }
 .bus-pin-veh.moving::before { top: -8px; height: 7px; transform: translateX(-50%); }
@@ -618,10 +627,10 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .chip.on { background: var(--primary); border-color: var(--primary); color: #fff; }
 .map-legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11px; color: var(--muted); margin: 4px 0 2px; }
 .map-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
-.lg-bus { background: #475569; }
-.lg-route { background: #0b6b3a; }
-.lg-stop { background: #fff; border: 2px solid #0b6b3a; border-radius: 50%; }
-.lg-sleep { background: #6b7280; }
+.lg-bus { background:#12b3c7; }
+.lg-route { background:#0e8fa0; }
+.lg-stop { background:#fff; border:2px solid #0b6b3a; border-radius:50%; }
+.lg-sleep { background:#6b7280; }
 
 .bus-list { display: grid; gap: 6px; overflow-y: auto; padding-right: 4px; }
 .bus-row {
