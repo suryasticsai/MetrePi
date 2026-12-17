@@ -757,7 +757,8 @@ function updateServiceBooking(payload, params) {
   return upsert('ServiceBookings', 'id', b.id, { status: status, updatedAt: now() });
 }
 
-// Passenger taps a nearby driver on the radar map → that driver gets pinged.function pingDriver(payload, params) {
+// Passenger taps a nearby driver on the radar map → that driver gets pinged.
+function pingDriver(payload, params) {
   var s = requireAuth(params);
   var drv = findRow('Drivers', 'id', String(payload.driverId || ''));
   if (!drv) throw new Error('Driver not found');
