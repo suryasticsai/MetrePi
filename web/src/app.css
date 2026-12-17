@@ -588,6 +588,7 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .live-dot { width: 7px; height: 7px; border-radius: 50%; background: #16a34a; box-shadow: 0 0 0 3px rgba(22,163,74,.18); }
 
 .bus-marker { transition: transform 1.2s linear; }
+.bus-pin-veh { display: grid; place-items: center; transition: transform .9s ease; filter: drop-shadow(0 2px 3px rgba(0,0,0,.35)); }
 .bus-pin-body { display: grid; place-items: center; transition: transform .6s ease; }
 .bus-pin.sleeping { opacity: .7; filter: grayscale(1); }
 
@@ -631,6 +632,72 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .trip-step-main { font-size: 13px; font-weight: 600; }
 .trip-step-sub { font-size: 12px; color: var(--muted); }
 .trip-transfer { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); margin-top: 6px; }
+
+/* ---------- Clearable text fields ---------- */
+.clear-input { position: relative; display: flex; flex: 1; min-width: 0; }
+.clear-input input { flex: 1; min-width: 0; padding-right: 30px; }
+.clear-btn {
+  position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+  width: 20px; height: 20px; border-radius: 50%; border: 0; padding: 0;
+  display: grid; place-items: center; cursor: pointer;
+  background: var(--border); color: var(--fg); opacity: .85;
+}
+.clear-btn:hover { opacity: 1; }
+
+/* ---------- Toasts ---------- */
+.toaster {
+  position: fixed; top: 64px; left: 50%; transform: translateX(-50%);
+  z-index: 4000; display: grid; gap: 8px; width: min(420px, calc(100vw - 24px));
+  pointer-events: none;
+}
+.toast {
+  position: relative; overflow: hidden; pointer-events: auto;
+  display: flex; align-items: flex-start; gap: 9px;
+  background: var(--card); color: var(--fg);
+  border: 1px solid var(--border); border-left: 4px solid var(--primary);
+  border-radius: 12px; padding: 10px 34px 10px 10px;
+  box-shadow: 0 10px 30px rgba(0,0,0,.22);
+  animation: toast-in .28s cubic-bezier(.2,.9,.3,1.2);
+}
+.toast.success { border-left-color: #16a34a; }
+.toast.error { border-left-color: #cf222e; }
+.toast.info { border-left-color: #0969da; }
+.toast-icon {
+  width: 24px; height: 24px; border-radius: 50%; flex-shrink: 0;
+  display: grid; place-items: center; color: #fff; background: var(--primary);
+}
+.toast.success .toast-icon { background: #16a34a; }
+.toast.error .toast-icon { background: #cf222e; }
+.toast.info .toast-icon { background: #0969da; }
+.toast-body { display: grid; gap: 2px; font-size: 13px; line-height: 1.35; min-width: 0; }
+.toast-body b { font-size: 13px; }
+.toast-body span { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.toast-x {
+  position: absolute; top: 7px; right: 7px; width: 22px; height: 22px;
+  border: 0; background: transparent; color: var(--muted); border-radius: 50%;
+  display: grid; place-items: center; cursor: pointer;
+}
+.toast-x:hover { background: var(--bg); color: var(--fg); }
+.toast-bar {
+  position: absolute; left: 0; bottom: 0; height: 2px; width: 100%;
+  background: currentColor; opacity: .35; transform-origin: left;
+  animation-name: toast-bar; animation-timing-function: linear; animation-fill-mode: forwards;
+}
+.toast.success .toast-bar { color: #16a34a; }
+.toast.error .toast-bar { color: #cf222e; }
+.toast.info .toast-bar { color: #0969da; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(-8px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes toast-bar { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) {
+  .toast { animation: none; }
+  .toast-bar { animation: none; opacity: .2; }
+}
+
+.bus-pop-coord {
+  border: 0; background: transparent; padding: 0; cursor: pointer;
+  color: var(--primary); font: inherit; font-weight: 700; text-align: right;
+  text-decoration: underline dotted;
+}
 
 /* ---------- Transit filters, itinerary, bus rows ---------- */
 .filter-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 8px; }

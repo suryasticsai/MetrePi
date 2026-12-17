@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { BrainIcon, SparkIcon } from '../components/Icons';
-import { BusyButton } from '../components/ui';
+import { BusyButton, ClearInput } from '../components/ui';
+import { toast } from '../lib/toast';
 import { askAI, askLocally } from '../lib/ai';
 import { askTransit } from '../lib/transitAI';
 import { api } from '../lib/api';
@@ -65,7 +66,9 @@ export function AIScreen(_props: Props) {
       }
       setQuestion('');
     } catch (e: any) {
-      patch({ a: e?.message || 'Something went wrong. Try rephrasing the question.', error: true, pending: false });
+      const msg = e?.message || 'Something went wrong. Try rephrasing the question.';
+      patch({ a: msg, error: true, pending: false });
+      toast.error('AI could not answer', msg);
     } finally { setBusy(false); }
   };
 
@@ -85,8 +88,9 @@ export function AIScreen(_props: Props) {
         )}
 
         <div className="field-row single">
-          <input
-            type="text" value={question} onChange={(e) => setQuestion(e.target.value)}
+          <ClearInput
+            value={question}
+            onChange={setQuestion}
             onKeyDown={(e) => { if (e.key === 'Enter') void ask(question); }}
             placeholder="e.g. Who drove the most trips this month?"
             aria-label="Ask about trips/drivers"

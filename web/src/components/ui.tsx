@@ -1,5 +1,5 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
-import { RefreshIcon } from './Icons';
+import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from 'react';
+import { RefreshIcon, XIcon } from './Icons';
 
 interface BusyButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   busy?: boolean;
@@ -24,6 +24,32 @@ export function BusyButton({ busy, progress, busyLabel, className = '', children
       <span>{busy && busyLabel ? busyLabel : children}</span>
       {busy && <span className={`btn-progress${pct === undefined ? ' indeterminate' : ''}`} style={pct !== undefined ? { width: `${pct}%` } : undefined} aria-hidden="true" />}
     </button>
+  );
+}
+
+interface ClearInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'> {
+  value: string;
+  onChange: (v: string) => void;
+  onClear?: () => void;
+  wrapClassName?: string;
+}
+
+/** Text input with a one-tap clear (×) button, sized to sit inside field rows. */
+export function ClearInput({ value, onChange, onClear, wrapClassName = '', ...rest }: ClearInputProps) {
+  return (
+    <span className={`clear-input ${wrapClassName}`.trim()}>
+      <input {...rest} value={value} onChange={(e) => onChange(e.target.value)} />
+      {value ? (
+        <button
+          type="button"
+          className="clear-btn"
+          aria-label="Clear"
+          onClick={() => { onChange(''); onClear?.(); }}
+        >
+          <XIcon size={13} />
+        </button>
+      ) : null}
+    </span>
   );
 }
 

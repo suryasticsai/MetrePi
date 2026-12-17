@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { MapView } from '../components/MapView';
 import type { MapMarker, MapTheme } from '../components/MapView';
 import { BusIcon, BusStopIcon, PinIcon, ClockIcon, TrainIcon, PlusIcon, XIcon, RouteIcon } from '../components/Icons';
-import { BusyButton } from '../components/ui';
+import { BusyButton, ClearInput } from '../components/ui';
+import { toast, haptic } from '../lib/toast';
 import {
   tgStops, tgDepartures, tgPlan, tgBuses, findStop, suggestPlaces, resolvePlace,
   TGSRC_CENTER, formatMins,
@@ -14,7 +15,15 @@ interface Props { onNavigate?: (t: Tab) => void }
 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
 
-const BUS_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="14" rx="2"/><path d="M4 9h16"/><path d="M8 21h.01M16 21h.01"/><path d="M7 17v2M17 17v2"/></svg>';
+/** Top-view bus with a heading triangle at the front (rotated with the bearing). */
+const TOP_BUS_SVG = `<svg width="20" height="34" viewBox="0 0 20 34" fill="none" aria-hidden="true">
+  <path d="M10 0 L15.5 6.5 H4.5 Z" fill="currentColor"/>
+  <rect x="2" y="6" width="16" height="27" rx="5" fill="currentColor"/>
+  <rect x="4.5" y="9" width="11" height="4" rx="1.5" fill="#fff" fill-opacity=".85"/>
+  <rect x="4.5" y="26" width="11" height="4" rx="1.5" fill="#fff" fill-opacity=".3"/>
+  <path d="M5 15.5h10M5 18.5h10M5 21.5h10" stroke="#fff" stroke-opacity=".35" stroke-width="1"/>
+  <path d="M6.5 31.5h7" stroke="#fff" stroke-opacity=".55" stroke-width="1.2" stroke-linecap="round"/>
+</svg>`;
 
 const LAST_SEEN_KEY = 'mp.busLastSeen.v1';
 
@@ -47,15 +56,19 @@ function clockPlus(hhmm: string, add: number): string {
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 
-/** Stacked pin: route-number pill sitting on top of a bus body pointing along its bearing. */
+/** Stacked pin: route-number pill sitting on top of a top-view bus that points along its bearing. */
 function busPinHtml(b: TGLiveBus, sleeping = false): string {
   const color = sleeping ? '#6b7280' : b.route ? '#0b6b3a' : '#475569';
-  const label = sleeping ? 'ZZ' : b.route || 'BUS';
   const stale = b.fix != null && b.fix > 600;
   const rot = b.bearing != null ? `transform:rotate(${Math.round(b.bearing)}deg);` : '';
+  const pill = sleeping
+    ? `<span class="bus-pin-no" style="border-color:${color};color:${color}">ZZ</span>`
+    : b.route
+      ? `<span class="bus-pin-no" style="border-color:${color};color:${color}">${esc(b.route)}</span>`
+      : '';
   return `<div class="bus-pin${stale ? ' stale' : ''}${sleeping ? ' sleeping' : ''}">
-    <span class="bus-pin-no" style="border-color:${color};color:${color}">${esc(label)}</span>
-    <span class="bus-pin-body" style="background:${color};${rot}">${BUS_SVG}</span>
+    ${pill}
+    <span class="bus-pin-veh" style="color:${color};${rot}">${TOP_BUS_SVG}</span>
   </div>`;
 }
 
@@ -68,7 +81,7 @@ function busPopupHtml(b: TGLiveBus): string {
     <div class="bus-pop-row"><span>Speed</span><b>${b.speed != null ? Math.round(b.speed) + ' km/h' : 'stopped'}</b></div>
     <div class="bus-pop-row"><span>GPS</span><b>${gpsAge(b.fix)}</b></div>
     ${b.distance != null ? `<div class="bus-pop-row"><span>From map centre</span><b>${distLabel(b.distance)}</b></div>` : ''}
-    <div class="bus-pop-row"><span>Position</span><b><a class="bus-pop-coord" href="https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=17/${lat}/${lon}" target="_blank" rel="noreferrer">${lat}, ${lon}</a></b></div>
+    <div class="bus-pop-row"><span>Position</span><b><button type="button" class="bus-pop-coord" data-copy="${lat},${lon}" title="Copy coordinates">${lat}, ${lon}</button></b></div>
     <a class="bus-pop-link" href="https://maps.reclaim.city/tgsrtc/b/${encodeURIComponent(b.reg)}" target="_blank" rel="noreferrer">Open on TGSRTC map</a>
   </div>`;
 }
@@ -81,7 +94,7 @@ function sleepPopupHtml(reg: string, s: LastSeen): string {
     <div class="bus-pop-head"><span class="bus-pop-no" style="border-color:#6b7280;color:#6b7280">ZZ</span><b>Parked / offline</b></div>
     <div class="bus-pop-row"><span>Vehicle</span><b>${esc(reg)}</b></div>
     <div class="bus-pop-row"><span>Last seen</span><b>${esc(when)}</b></div>
-    <div class="bus-pop-row"><span>Last position</span><b><a class="bus-pop-coord" href="https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=17/${lat}/${lon}" target="_blank" rel="noreferrer">${lat}, ${lon}</a></b></div>
+    <div class="bus-pop-row"><span>Last position</span><b><button type="button" class="bus-pop-coord" data-copy="${lat},${lon}" title="Copy coordinates">${lat}, ${lon}</button></b></div>
     <a class="bus-pop-link" href="https://maps.reclaim.city/tgsrtc/?stop=${lat},${lon}" target="_blank" rel="noreferrer">Open on TGSRTC map</a>
   </div>`;
 }
@@ -139,6 +152,7 @@ export function TransitScreen({ onNavigate }: Props) {
   const [showBuses, setShowBuses] = useState(true);
   const [showStops, setShowStops] = useState(true);
   const [showSleeping, setShowSleeping] = useState(true);
+  const [focusId, setFocusId] = useState<string | undefined>(undefined);
 
   useEffect(() => {
     try { localStorage.setItem('mp.mapTheme', theme); } catch { /* ignore */ }
@@ -223,14 +237,17 @@ export function TransitScreen({ onNavigate }: Props) {
   }, [selectedStop]);
 
   async function useMyLocation(which: 'from' | 'to') {
-    if (!navigator.geolocation) { setLocNote('Location is not available on this device.'); return; }
+    if (!navigator.geolocation) { setLocNote('Location is not available on this device.'); toast.error('Location unavailable', 'This device has no location service.'); return; }
     setLocNote('Finding your location…');
     navigator.geolocation.getCurrentPosition(async (p) => {
       const raw = `${p.coords.latitude.toFixed(4)},${p.coords.longitude.toFixed(4)}`;
       const name = await resolvePlace(raw).catch(() => raw);
       if (which === 'from') setFrom(name); else setTo(name);
-      setLocNote(name === raw ? `No TGSRTC stop near you — using ${raw}.` : `Using ${name} (nearest stop to you).`);
-    }, () => setLocNote('Could not get your location. Type a place instead.'), { timeout: 8000, maximumAge: 60000 });
+      const note = name === raw ? `No TGSRTC stop near you — using ${raw}.` : `Using ${name} (nearest stop to you).`;
+      setLocNote(note);
+      (name === raw ? toast.info : toast.success)('Location set', note);
+      haptic();
+    }, () => { setLocNote('Could not get your location. Type a place instead.'); toast.error('Location failed', 'Type a place instead.'); }, { timeout: 8000, maximumAge: 60000 });
   }
 
   /** Resolve a place and refuse silently-wrong fuzzy matches (e.g. Warangal → Wargal). */
@@ -266,8 +283,12 @@ export function TransitScreen({ onNavigate }: Props) {
       }
       const totalMins = legs.reduce((s, l) => s + l.plan.totalMins, 0) + Math.max(0, legs.length - 1) * 10;
       setTrip({ legs, totalMins });
+      toast.success('Trip planned', `${legs.length} leg${legs.length === 1 ? '' : 's'} · ${formatMins(totalMins)} total`);
+      haptic();
     } catch (e) {
-      setTripErr(e instanceof Error ? e.message : 'Journey planner unavailable');
+      const msg = e instanceof Error ? e.message : 'Journey planner unavailable';
+      setTripErr(msg);
+      toast.error('Could not plan trip', msg);
     } finally { setTripBusy(false); }
   }
 
@@ -276,13 +297,17 @@ export function TransitScreen({ onNavigate }: Props) {
     if (!v || vias.length >= 3) return;
     setVias((x) => [...x, v]);
     setViaInput('');
+    toast.info(`Via ${v} added`, 'The trip will stop there between legs.');
   }
 
   function trackRoute() {
     const r = routeInput.trim().toUpperCase();
     if (!r) return;
-    setTrackedRoutes((x) => (x.includes(r) ? x : [...x, r]));
+    if (trackedRoutes.includes(r)) { toast.info(`Route ${r} already tracked`); return; }
+    setTrackedRoutes((x) => [...x, r]);
     setRouteInput('');
+    toast.success(`Tracking route ${r}`, 'Its buses now show the route number on the map.');
+    haptic();
   }
 
   const now = Date.now();
@@ -313,8 +338,8 @@ export function TransitScreen({ onNavigate }: Props) {
     label: b.reg,
     html: busPinHtml(b),
     popupHtml: busPopupHtml(b),
-    size: [56, 48],
-    anchor: [28, 40],
+    size: [56, 52],
+    anchor: [28, 46],
     markerClass: 'bus-marker',
   })) : [];
 
@@ -326,8 +351,8 @@ export function TransitScreen({ onNavigate }: Props) {
     label: reg,
     html: busPinHtml({ id: reg, reg, lat: s.lat, lon: s.lon, bearing: s.bearing, route: s.route }, true),
     popupHtml: sleepPopupHtml(reg, s),
-    size: [56, 48],
-    anchor: [28, 40],
+    size: [56, 52],
+    anchor: [28, 46],
     markerClass: 'bus-marker',
   })) : [];
 
@@ -352,11 +377,11 @@ export function TransitScreen({ onNavigate }: Props) {
         <p className="hint">Plan multi-leg bus trips, track live buses, find stops, or combine bus + auto for the last mile.</p>
 
         <div className="field-row single" style={{ marginBottom: 8 }}>
-          <input type="text" value={from} onChange={(e) => setFrom(e.target.value)} placeholder="From (e.g. Charminar)" aria-label="From" />
+          <ClearInput value={from} onChange={setFrom} placeholder="From (e.g. Charminar)" aria-label="From" />
           <button type="button" className="btn icon small" aria-label="Use my location for From" onClick={() => void useMyLocation('from')}><PinIcon size={14} /></button>
         </div>
         <div className="field-row single" style={{ marginBottom: 8 }}>
-          <input type="text" value={to} onChange={(e) => setTo(e.target.value)} placeholder="To (e.g. Uppal, ECIL, Secunderabad)" aria-label="To" />
+          <ClearInput value={to} onChange={setTo} placeholder="To (e.g. Uppal, ECIL, Secunderabad)" aria-label="To" />
           <button type="button" className="btn icon small" aria-label="Use my location for To" onClick={() => void useMyLocation('to')}><PinIcon size={14} /></button>
         </div>
 
@@ -368,7 +393,7 @@ export function TransitScreen({ onNavigate }: Props) {
         ))}
         {vias.length < 3 && (
           <div className="field-row single" style={{ marginBottom: 8 }}>
-            <input type="text" value={viaInput} onChange={(e) => setViaInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') addVia(); }} placeholder="Via (optional) — e.g. Uppal" aria-label="Via place" />
+            <ClearInput value={viaInput} onChange={setViaInput} onKeyDown={(e) => { if (e.key === 'Enter') addVia(); }} placeholder="Via (optional) — e.g. Uppal" aria-label="Via place" />
             <button type="button" className="btn ghost small" onClick={addVia} disabled={!viaInput.trim()}><PlusIcon size={13} /> Add</button>
           </div>
         )}
@@ -438,7 +463,7 @@ export function TransitScreen({ onNavigate }: Props) {
           <button type="button" className={`chip${showSleeping ? ' on' : ''}`} aria-pressed={showSleeping} onClick={() => setShowSleeping((v) => !v)}>Parked</button>
         </div>
 
-        <MapView controls autoFit={false} center={TGSRC_CENTER} markers={allMarkers} height={380} zoom={12} theme={theme} />
+        <MapView controls autoFit={false} center={TGSRC_CENTER} markers={allMarkers} height={380} zoom={12} theme={theme} focusId={focusId} />
 
         <div className="map-legend">
           <span><i className="lg-bus" /> Live bus</span>
@@ -454,7 +479,7 @@ export function TransitScreen({ onNavigate }: Props) {
         {busesErr && <p className="hint error" role="alert">{busesErr}</p>}
 
         <div className="field-row single" style={{ marginBottom: 8 }}>
-          <input type="text" value={routeInput} onChange={(e) => setRouteInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') trackRoute(); }} placeholder="Track a route no. (e.g. 8A)" aria-label="Track route" />
+          <ClearInput value={routeInput} onChange={setRouteInput} onKeyDown={(e) => { if (e.key === 'Enter') trackRoute(); }} placeholder="Track a route no. (e.g. 8A)" aria-label="Track route" />
           <button type="button" className="btn ghost small" onClick={trackRoute} disabled={!routeInput.trim()}>Track</button>
           <select value={radiusKm} onChange={(e) => setRadiusKm(Number(e.target.value))} aria-label="Search radius">
             {[5, 15, 25, 60].map((r) => <option key={r} value={r}>{r} km</option>)}
@@ -472,11 +497,13 @@ export function TransitScreen({ onNavigate }: Props) {
           </div>
         )}
 
-        <input type="text" value={listFilter} onChange={(e) => setListFilter(e.target.value)} placeholder="Filter buses by route or vehicle" aria-label="Filter buses" style={{ marginBottom: 8 }} />
+        <div style={{ marginBottom: 8 }}>
+          <ClearInput value={listFilter} onChange={setListFilter} placeholder="Filter buses by route or vehicle" aria-label="Filter buses" />
+        </div>
 
         <div className="bus-list">
           {shownBuses.slice(0, 30).map((b) => (
-            <div key={b.reg} className="bus-row">
+            <div key={b.reg} className="bus-row" style={{ cursor: 'pointer' }} onClick={() => setFocusId('bus-' + b.reg)}>
               <span className="route-chip" style={b.route ? undefined : { background: '#475569' }}>{b.route || 'BUS'}</span>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div className="bus-row-reg">{b.reg}</div>
@@ -497,13 +524,13 @@ export function TransitScreen({ onNavigate }: Props) {
           <button type="button" className="btn ghost small" onClick={() => void loadStops()}>Refresh</button>
         </div>
         <div className="field-row single" style={{ marginBottom: 8 }}>
-          <input type="text" value={stopQuery} onChange={(e) => setStopQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void loadStops(stopQuery); }} placeholder="Search stops (e.g. Charminar)" aria-label="Search stops" />
+          <ClearInput value={stopQuery} onChange={setStopQuery} onKeyDown={(e) => { if (e.key === 'Enter') void loadStops(stopQuery); }} placeholder="Search stops (e.g. Charminar)" aria-label="Search stops" />
           <button type="button" className="btn ghost small" onClick={() => void loadStops(stopQuery)}>Search</button>
         </div>
         {stopsErr && <p className="hint error" role="alert">{stopsErr}</p>}
         <div className="bus-list" style={{ maxHeight: 260 }}>
           {shownStops.length === 0 ? (stopsErr ? null : <p className="hint">No stops found.</p>) : shownStops.map((s) => (
-            <div key={s.id} className="bus-row" style={{ cursor: 'pointer' }} onClick={() => setSelectedStop(s)}>
+            <div key={s.id} className="bus-row" style={{ cursor: 'pointer' }} onClick={() => { setSelectedStop(s); setFocusId('stop-' + s.id); }}>
               <div className="stop-pin" style={{ flexShrink: 0 }}>S</div>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div className="bus-row-reg">{s.name}</div>

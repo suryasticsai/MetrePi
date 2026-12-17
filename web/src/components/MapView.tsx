@@ -3,6 +3,7 @@ import L from 'leaflet';
 import { CompressIcon, ExpandIcon, LocateIcon } from './Icons';
 import 'leaflet/dist/leaflet.css';
 import { OSM_ATTRIBUTION, OSM_TILE_URL } from '../lib/constants';
+import { toast, haptic } from '../lib/toast';
 import type { LatLng } from '../lib/types';
 
 export interface MapMarker extends LatLng {
@@ -73,6 +74,8 @@ interface Props {
   autoFit?: boolean;
   /** Base map style. */
   theme?: MapTheme;
+  /** Marker id to pan to (and open) when it changes. */
+  focusId?: string;
 }
 
 const KIND_COLOR: Record<string, string> = {
@@ -97,6 +100,7 @@ export function MapView({
   controls = false,
   autoFit = true,
   theme = 'streets',
+  focusId,
 }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const [isFs, setIsFs] = useState(false);
@@ -105,6 +109,7 @@ export function MapView({
   const layersRef = useRef<L.LayerGroup | null>(null);
   const stableRef = useRef<Map<string, L.Marker>>(new Map());
   const iconHtmlRef = useRef<Map<string, string>>(new Map());
+  const focusIdRef = useRef<string | undefined>(undefined);
   const tilesRef = useRef<L.TileLayer | null>(null);
   const onPickRef = useRef(onPick);
   onPickRef.current = onPick;
@@ -132,6 +137,14 @@ export function MapView({
       btn?.addEventListener('click', () => {
         const id = btn.getAttribute('data-presence-action');
         if (id) onMarkerActionRef.current?.(id);
+      });
+      const copy = el?.querySelector?.('[data-copy]') as HTMLElement | null;
+      copy?.addEventListener('click', () => {
+        const text = copy.getAttribute('data-copy') || '';
+        const done = () => { toast.success('Coordinates copied', text); haptic(); };
+        const fail = () => toast.error('Could not copy', 'Select the coordinates and copy manually.');
+        if (navigator.clipboard?.writeText) void navigator.clipboard.writeText(text).then(done).catch(fail);
+        else fail();
       });
     });
     mapRef.current = map;
@@ -206,8 +219,13 @@ export function MapView({
           // CSS transform transition animates the bus to its new position.
           group.addLayer(existing);
           existing.setLatLng([m.lat, m.lng]);
-          if (iconHtmlRef.current.get(m.id) !== m.html) {
-            existing.setIcon(icon);
+          const prevHtml = iconHtmlRef.current.get(m.id);
+          if (prevHtml !== (m.html || '')) {
+            const el = existing.getElement();
+            // Patch the pin in place (keeps the outer element and its glide
+            // transition); fall back to setIcon when there is no element yet.
+            if (el && m.html) el.innerHTML = m.html;
+            else existing.setIcon(icon);
             iconHtmlRef.current.set(m.id, m.html || '');
           }
           existing.setPopupContent(popup);
@@ -251,6 +269,17 @@ export function MapView({
       }).addTo(group);
     }
 
+    // focus a marker selected in a list beside the map
+    if (!focusId) focusIdRef.current = undefined;
+    else if (focusIdRef.current !== focusId) {
+      const mk = stableRef.current.get(focusId);
+      if (mk) {
+        focusIdRef.current = focusId;
+        map.panTo(mk.getLatLng(), { animate: true });
+        mk.openPopup();
+      }
+    }
+
     // fit bounds to everything we have
     const pts: [number, number][] = [];
     for (const m of safeMarkers) pts.push([m.lat, m.lng]);
@@ -267,7 +296,7 @@ export function MapView({
     } else if (pts.length === 1 && pts[0]) {
       map.setView(pts[0], map.getZoom());
     }
-  }, [markers, route, track, followDriver, autoFit]);
+  }, [markers, route, track, followDriver, autoFit, focusId]);
 
   useEffect(() => {
     if (!controls) return;

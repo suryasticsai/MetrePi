@@ -16,6 +16,7 @@ import { BellIcon, LogoutIcon, SettingsIcon, ShieldIcon, SunIcon, MoonIcon, User
 import { AuthCard } from './components/AuthCard';
 import { ProfileCard } from './components/ProfileCard';
 import { NotificationsPanel } from './components/NotificationsPanel';
+import { Toaster } from './components/Toaster';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { DriverAlerts } from './components/DriverAlerts';
 import { api, getToken, getUser, isConfigured, logout as apiLogout, type AccountUser, type DriverRecord } from './lib/api';
@@ -284,6 +285,7 @@ export function App() {
         <footer className="app-footer">MetrePi · agree a per-km fare · zero commission · pay the driver directly</footer>
       </div>
 
+      <Toaster />
       <BottomNav tab={tab} onChange={setTab} requestsBadge={openRidesCount} />
     </div>
   );
