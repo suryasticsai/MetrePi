@@ -860,6 +860,17 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .crowd-summary { display: flex; flex-wrap: wrap; gap: 6px; }
 .crowd-pill { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--border); background: var(--bg); border-radius: 999px; padding: 4px 9px; font-size: 12px; }
 
+/* agreement / confidence meter for crowd reports */
+.conf { margin-top: 6px; display: grid; gap: 3px; }
+.conf-head { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--muted); }
+.conf-head b { color: var(--fg); font-size: 11px; }
+.conf-bar { height: 5px; border-radius: 999px; background: var(--border); overflow: hidden; }
+.conf-bar i { display: block; height: 100%; border-radius: 999px; transition: width .35s ease; }
+
+.bus-card { user-select: none; }
+.bus-card .route-chip { border: 0; cursor: pointer; font-family: inherit; }
+.bus-card.iso { border-color: #1f2a44; box-shadow: 0 0 0 2px rgba(31,42,68,.18); }
+
 /* ---------- Nearby services ---------- */
 .seg { display: flex; gap: 4px; background: var(--bg); border: 1px solid var(--border); border-radius: 999px; padding: 3px; margin-bottom: 10px; }
 .seg button { flex: 1; border: 0; background: transparent; color: var(--muted); font-weight: 700; border-radius: 999px; padding: 7px 10px; cursor: pointer; }

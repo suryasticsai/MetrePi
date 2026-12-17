@@ -8,6 +8,7 @@
 
 import { tgPlan, tgBuses, tgStops, tgDepartures, resolvePlace, estimateBusFare, formatMins, minutesBetween, TGSRC_CENTER } from './tgSrc';
 import type { TGPlan } from './tgSrc';
+import { todaySummary } from './crowd';
 
 export interface TransitAIResult {
   a: string;
@@ -129,6 +130,18 @@ export async function askTransit(question: string): Promise<TransitAIResult | nu
     : question;
   const { from: askedFrom, to } = parsePlaces(qNoVia);
   const wantsTrain = /\b(train|trains|mmts|metro)\b/.test(text);
+
+  // Crowd-sourced occupancy: "how full is 8A", "any seats?".
+  if (!to && /\b(crowd|crowded|occup|occupied|full|seats?|empty)\b/.test(text)) {
+    const s = todaySummary();
+    return {
+      a: `Passenger reports right now: ${s.byOcc.seats} bus${s.byOcc.seats === 1 ? '' : 'es'} with seats, ${s.byOcc.busy} busy, ${s.byOcc.full} full (${s.occReports} occupancy reports, ${s.routeReports} route numbers suggested). Add yours by tapping a bus on the Transit map.`,
+      table: {
+        cols: ['Status', 'Buses'],
+        rows: [['Seats available', s.byOcc.seats], ['Mostly occupied', s.byOcc.busy], ['Fully occupied', s.byOcc.full]],
+      },
+    };
+  }
 
   // Route tracking: "where is 8A", "track 8A bus".
   const routeM = !budget ? question.match(/\b(\d{1,3}[a-z]{0,2}(?:\/[a-z0-9]+)?)\b/i) : null;

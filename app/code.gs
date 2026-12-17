@@ -43,7 +43,8 @@ var TABS = {
   SOS: ['at', 'rideId', 'phone', 'note', 'lat', 'lng'],
   Disputes: ['id', 'at', 'rideId', 'raisedBy', 'reason', 'status'],
   Notifications: ['id', 'at', 'target', 'title', 'body', 'from', 'read', 'rideId'],
-  Presence: ['userId', 'phone', 'email', 'name', 'role', 'lat', 'lng', 'vehicleNo', 'vehicleType', 'preferredRate', 'updatedAt']
+  Presence: ['userId', 'phone', 'email', 'name', 'role', 'lat', 'lng', 'vehicleNo', 'vehicleType', 'preferredRate', 'updatedAt'],
+  CrowdReports: ['id', 'reg', 'route', 'occ', 'lat', 'lon', 'userId', 'at']
 };
 
 var CONFIG = {
@@ -553,6 +554,48 @@ function listPresence(params) {
   });
 }
 
+// Passenger crowd reports for buses: missing route numbers and how full it is.
+// Public read/write (no PII beyond an optional user id) so every device sees
+// the same picture; identical reports from one user are de-duplicated.
+function saveCrowdReport(payload, params) {
+  var s = sessionOf(params);
+  var userId = s && s.user ? s.user.id : (payload.userId ? String(payload.userId).slice(0, 40) : 'guest');
+  var reg = String(payload.reg || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20);
+  if (!reg) throw new Error('Bus registration required');
+  var route = payload.route ? String(payload.route).toUpperCase().replace(/[^A-Z0-9\/-]/g, '').slice(0, 12) : '';
+  var occ = String(payload.occ || '').toLowerCase();
+  if (['', 'none', 'seats', 'busy', 'full'].indexOf(occ) === -1) throw new Error('Invalid occupancy');
+  if (!route && (!occ || occ === 'none')) throw new Error('Send a route or occupancy');
+  var lat = payload.lat !== undefined ? coord_(payload.lat, -90, 90) : '';
+  var lng = payload.lon !== undefined ? coord_(payload.lon, -180, 180) : '';
+  var id = String(payload.id || uid('crowd')).slice(0, 60);
+  var at = now();
+
+  var rows = readTab('CrowdReports');
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i];
+    // one user's identical report within 30 min counts once
+    if (String(r.id) === id) return { ok: true, id: id, duplicate: true };
+    if (String(r.userId) === userId && String(r.reg) === reg && String(r.route || '') === route &&
+        String(r.occ || '') === (occ === 'none' ? '' : occ) && at - Number(r.at || 0) < 30 * 60 * 1000) {
+      return { ok: true, id: r.id, duplicate: true };
+    }
+  }
+  appendObj('CrowdReports', { id: id, reg: reg, route: route, occ: occ === 'none' ? '' : occ, lat: lat, lon: lng, userId: userId, at: at });
+  return { ok: true, id: id };
+}
+
+function listCrowdReports(params) {
+  var since = Number(params.since || 0) || (now() - 24 * 60 * 60 * 1000);
+  var cutoff = now() - 7 * 24 * 60 * 60 * 1000;
+  return readTab('CrowdReports').filter(function (r) {
+    return Number(r.at || 0) >= Math.max(since, cutoff) && r.reg;
+  }).slice(-800).map(function (r) {
+    // no user ids leave the backend
+    return { id: r.id, reg: r.reg, route: r.route || '', occ: r.occ || '', lat: r.lat, lon: r.lon, at: Number(r.at || 0) };
+  });
+}
+
 // Passenger taps a nearby driver on the radar map → that driver gets pinged.
 function pingDriver(payload, params) {
   var s = requireAuth(params);
@@ -1040,6 +1083,8 @@ function route(action, p, params) {
     case 'listOpenRides': return listOpenRides(params);
     case 'savePresence': return savePresence(p, params);
     case 'listPresence': return listPresence(params);
+    case 'saveCrowdReport': return saveCrowdReport(p, params);
+    case 'listCrowdReports': return listCrowdReports(params);
     case 'pingDriver': return pingDriver(p, params);
     case 'emailReceipt': return emailReceipt(p, params);
 

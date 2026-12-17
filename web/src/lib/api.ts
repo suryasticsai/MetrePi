@@ -91,6 +91,17 @@ export interface PresenceEntry {
   updatedAt: number;
 }
 
+/** A crowd report for a bus: a suggested route number or an occupancy level. */
+export interface CrowdReportRecord {
+  id: string;
+  reg: string;
+  route?: string;
+  occ?: string;
+  lat?: number | string;
+  lon?: number | string;
+  at: number;
+}
+
 interface BackendPayload { ok?: boolean; data?: unknown; error?: string }
 declare global { interface Window { MP_BACKEND_URL?: string } }
 
@@ -177,6 +188,8 @@ export const api = {
   listNotifications: () => call<BackendNotification[]>('listNotifications'),
   savePresence: (p: { lat: number; lng: number }) => call('savePresence', p),
   listPresence: () => call<PresenceEntry[]>('listPresence'),
+  saveCrowdReport: (p: { id: string; reg: string; route?: string; occ?: string; lat?: number; lon?: number }) => call<{ ok: boolean; id: string }>('saveCrowdReport', p),
+  listCrowdReports: (since?: number) => call<CrowdReportRecord[]>('listCrowdReports', undefined, since ? { since } : undefined),
   pingDriver: (p: { driverId: string; rideId?: string; from?: string; to?: string; km?: number; rate?: number }) => call<{ ok: boolean; id?: string }>('pingDriver', p),
   emailReceipt: (p: Record<string, unknown>) => call<{ sent: boolean; email?: string }>('emailReceipt', p),
   saveLocation: (p: { rideId: string; lat: number; lng: number; ts?: number; qrToken?: string }) => call('saveLocation', p),

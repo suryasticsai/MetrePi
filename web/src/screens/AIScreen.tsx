@@ -90,7 +90,11 @@ export function AIScreen(_props: Props) {
       <div className="card">
         <div className="trip-head">
           <h2><BrainIcon size={18} /> AI Assistant</h2>
-          <span className="badge">Local-first AI</span>
+          {history.length > 0 ? (
+            <button type="button" className="btn ghost small" onClick={() => { setHistory([]); setErr(''); toast.info('Chat cleared'); }}>Clear chat</button>
+          ) : (
+            <span className="badge">Local-first AI</span>
+          )}
         </div>
         <p className="hint">Ask about trips, drivers, rates, buses or a budget in plain English. Answers come from your data first; the AI wrapper only sees anonymized summaries.</p>
 
