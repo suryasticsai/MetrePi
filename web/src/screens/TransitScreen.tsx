@@ -13,17 +13,7 @@ import type { Tab } from '../components/BottomNav';
 
 interface Props { onNavigate?: (t: Tab) => void }
 
-const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
-
-/** Top-view bus with a heading triangle at the front (rotated with the bearing). */
-const TOP_BUS_SVG = `<svg width="20" height="34" viewBox="0 0 20 34" fill="none" aria-hidden="true">
-  <path d="M10 0 L15.5 6.5 H4.5 Z" fill="currentColor"/>
-  <rect x="2" y="6" width="16" height="27" rx="5" fill="currentColor"/>
-  <rect x="4.5" y="9" width="11" height="4" rx="1.5" fill="#fff" fill-opacity=".85"/>
-  <rect x="4.5" y="26" width="11" height="4" rx="1.5" fill="#fff" fill-opacity=".3"/>
-  <path d="M5 15.5h10M5 18.5h10M5 21.5h10" stroke="#fff" stroke-opacity=".35" stroke-width="1"/>
-  <path d="M6.5 31.5h7" stroke="#fff" stroke-opacity=".55" stroke-width="1.2" stroke-linecap="round"/>
-</svg>`;
+import { busPinHtml, busPopupHtml, sleepPopupHtml, stopPopupHtml, gpsAge, distLabel } from '../lib/busMap';
 
 const LAST_SEEN_KEY = 'mp.busLastSeen.v1';
 
@@ -36,17 +26,6 @@ function saveLastSeen(o: Record<string, LastSeen>) {
   try { localStorage.setItem(LAST_SEEN_KEY, JSON.stringify(o)); } catch { /* storage full/blocked */ }
 }
 
-function gpsAge(fix?: number): string {
-  if (fix == null) return 'live';
-  if (fix < 60) return Math.round(fix) + ' sec old';
-  return Math.round(fix / 60) + ' min old';
-}
-
-function distLabel(m?: number): string {
-  if (m == null) return '';
-  return m < 1000 ? Math.round(m) + ' m' : (m / 1000).toFixed(1) + ' km';
-}
-
 function clockPlus(hhmm: string, add: number): string {
   const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm);
   if (!m) return hhmm;
@@ -55,58 +34,6 @@ function clockPlus(hhmm: string, add: number): string {
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
-
-/** Stacked pin: route-number pill sitting on top of a top-view bus that points along its bearing. */
-function busPinHtml(b: TGLiveBus, sleeping = false): string {
-  const color = sleeping ? '#6b7280' : b.route ? '#0b6b3a' : '#475569';
-  const stale = b.fix != null && b.fix > 600;
-  const rot = b.bearing != null ? `transform:rotate(${Math.round(b.bearing)}deg);` : '';
-  const pill = sleeping
-    ? `<span class="bus-pin-no" style="border-color:${color};color:${color}">ZZ</span>`
-    : b.route
-      ? `<span class="bus-pin-no" style="border-color:${color};color:${color}">${esc(b.route)}</span>`
-      : '';
-  return `<div class="bus-pin${stale ? ' stale' : ''}${sleeping ? ' sleeping' : ''}">
-    ${pill}
-    <span class="bus-pin-veh" style="color:${color};${rot}">${TOP_BUS_SVG}</span>
-  </div>`;
-}
-
-function busPopupHtml(b: TGLiveBus): string {
-  const lat = b.lat.toFixed(5);
-  const lon = b.lon.toFixed(5);
-  return `<div class="bus-pop">
-    <div class="bus-pop-head"><span class="bus-pop-no">${esc(b.route || 'TGS')}</span><b>${esc(b.route ? 'Route ' + b.route : 'City bus')}</b></div>
-    <div class="bus-pop-row"><span>Vehicle</span><b>${esc(b.reg)}</b></div>
-    <div class="bus-pop-row"><span>Speed</span><b>${b.speed != null ? Math.round(b.speed) + ' km/h' : 'stopped'}</b></div>
-    <div class="bus-pop-row"><span>GPS</span><b>${gpsAge(b.fix)}</b></div>
-    ${b.distance != null ? `<div class="bus-pop-row"><span>From map centre</span><b>${distLabel(b.distance)}</b></div>` : ''}
-    <div class="bus-pop-row"><span>Position</span><b><button type="button" class="bus-pop-coord" data-copy="${lat},${lon}" title="Copy coordinates">${lat}, ${lon}</button></b></div>
-    <a class="bus-pop-link" href="https://maps.reclaim.city/tgsrtc/b/${encodeURIComponent(b.reg)}" target="_blank" rel="noreferrer">Open on TGSRTC map</a>
-  </div>`;
-}
-
-function sleepPopupHtml(reg: string, s: LastSeen): string {
-  const lat = s.lat.toFixed(5);
-  const lon = s.lon.toFixed(5);
-  const when = new Date(s.ts).toLocaleString([], { hour: '2-digit', minute: '2-digit', day: '2-digit', month: 'short' });
-  return `<div class="bus-pop">
-    <div class="bus-pop-head"><span class="bus-pop-no" style="border-color:#6b7280;color:#6b7280">ZZ</span><b>Parked / offline</b></div>
-    <div class="bus-pop-row"><span>Vehicle</span><b>${esc(reg)}</b></div>
-    <div class="bus-pop-row"><span>Last seen</span><b>${esc(when)}</b></div>
-    <div class="bus-pop-row"><span>Last position</span><b><button type="button" class="bus-pop-coord" data-copy="${lat},${lon}" title="Copy coordinates">${lat}, ${lon}</button></b></div>
-    <a class="bus-pop-link" href="https://maps.reclaim.city/tgsrtc/?stop=${lat},${lon}" target="_blank" rel="noreferrer">Open on TGSRTC map</a>
-  </div>`;
-}
-
-function stopPopupHtml(s: TGStop): string {
-  const routes = s.routes.length ? s.routes.slice(0, 10).join(', ') + (s.routes.length > 10 ? ` +${s.routes.length - 10} more` : '') : 'No routes listed';
-  return `<div class="bus-pop">
-    <div class="bus-pop-head"><span class="bus-pop-no" style="border-color:#0b6b3a;color:#0b6b3a">S</span><b>${esc(s.name)}</b></div>
-    <div class="bus-pop-row"><span>Routes</span><b>${esc(routes)}</b></div>
-    <a class="bus-pop-link" href="https://maps.reclaim.city/tgsrtc/?stop=${encodeURIComponent(s.lat + ',' + s.lon)}" target="_blank" rel="noreferrer">Open stop on map</a>
-  </div>`;
-}
 
 interface TripLeg { from: string; to: string; plan: TGPlan }
 interface Trip { legs: TripLeg[]; totalMins: number }
@@ -153,6 +80,7 @@ export function TransitScreen({ onNavigate }: Props) {
   const [showStops, setShowStops] = useState(true);
   const [showSleeping, setShowSleeping] = useState(true);
   const [focusId, setFocusId] = useState<string | undefined>(undefined);
+  const [activeRoute, setActiveRoute] = useState<string | null>(null);
 
   useEffect(() => {
     try { localStorage.setItem('mp.mapTheme', theme); } catch { /* ignore */ }
@@ -330,7 +258,9 @@ export function TransitScreen({ onNavigate }: Props) {
     anchor: [13, 13],
   })) : [];
 
-  const busMarkers: MapMarker[] = showBuses ? buses.map((b) => ({
+  const visibleBuses = activeRoute ? buses.filter((b) => b.route === activeRoute) : buses;
+
+  const busMarkers: MapMarker[] = showBuses ? visibleBuses.map((b) => ({
     id: 'bus-' + b.reg,
     lat: b.lat,
     lng: b.lon,
@@ -349,7 +279,7 @@ export function TransitScreen({ onNavigate }: Props) {
     lng: s.lon,
     kind: 'sleep' as const,
     label: reg,
-    html: busPinHtml({ id: reg, reg, lat: s.lat, lon: s.lon, bearing: s.bearing, route: s.route }, true),
+    html: busPinHtml({ reg, lat: s.lat, lon: s.lon, bearing: s.bearing, route: s.route }, true),
     popupHtml: sleepPopupHtml(reg, s),
     size: [56, 52],
     anchor: [28, 46],
@@ -360,8 +290,8 @@ export function TransitScreen({ onNavigate }: Props) {
 
   const filter = listFilter.trim().toLowerCase();
   const shownBuses = filter
-    ? buses.filter((b) => b.reg.toLowerCase().includes(filter) || (b.route || '').toLowerCase().includes(filter))
-    : buses;
+    ? visibleBuses.filter((b) => b.reg.toLowerCase().includes(filter) || (b.route || '').toLowerCase().includes(filter))
+    : visibleBuses;
   const shownStops = stops;
 
   const updatedLabel = updatedAt ? new Date(updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
@@ -461,6 +391,19 @@ export function TransitScreen({ onNavigate }: Props) {
           <button type="button" className={`chip${showBuses ? ' on' : ''}`} aria-pressed={showBuses} onClick={() => setShowBuses((v) => !v)}>Buses</button>
           <button type="button" className={`chip${showStops ? ' on' : ''}`} aria-pressed={showStops} onClick={() => setShowStops((v) => !v)}>Stops</button>
           <button type="button" className={`chip${showSleeping ? ' on' : ''}`} aria-pressed={showSleeping} onClick={() => setShowSleeping((v) => !v)}>Parked</button>
+        </div>
+
+        <div className="chip-row" style={{ margin: '6px 0 2px' }}>
+          <button type="button" className={`chip${activeRoute ? '' : ' on'}`} aria-pressed={!activeRoute} onClick={() => setActiveRoute(null)}>All buses</button>
+          {allTracked.map((r) => {
+            const n = buses.filter((b) => b.route === r).length;
+            return (
+              <button key={r} type="button" className={`chip${activeRoute === r ? ' on' : ''}`} aria-pressed={activeRoute === r} onClick={() => setActiveRoute(activeRoute === r ? null : r)}>
+                Route {r} <span className="chip-count">{n}</span>
+              </button>
+            );
+          })}
+          {allTracked.length === 0 && <span className="hint" style={{ fontSize: 11, alignSelf: 'center' }}>Track a route below to filter it on the map.</span>}
         </div>
 
         <MapView controls autoFit={false} center={TGSRC_CENTER} markers={allMarkers} height={380} zoom={12} theme={theme} focusId={focusId} />
@@ -570,11 +513,12 @@ export function TransitScreen({ onNavigate }: Props) {
           <span className="badge">No live feed</span>
         </div>
         <p className="hint">
-          Live train data isn’t available from the TGSRTC source this app uses (it covers buses). For MMTS, suburban and long-distance trains use the official railway services below.
+          Live train data isn’t available from the TGSRTC source this app uses (it covers buses). For MMTS, metro and long-distance trains use the official services below.
         </p>
         <div className="row">
-          <a className="btn ghost small" href="https://enquiry.indianrail.gov.in" target="_blank" rel="noreferrer">National train enquiry</a>
+          <a className="btn ghost small" href="https://enquiry.indianrail.gov.in" target="_blank" rel="noreferrer">Train enquiry</a>
           <a className="btn ghost small" href="https://www.irctc.co.in" target="_blank" rel="noreferrer">Book on IRCTC</a>
+          <a className="btn ghost small" href="https://www.ltmetro.com" target="_blank" rel="noreferrer">Hyderabad Metro</a>
         </div>
       </div>
     </div>

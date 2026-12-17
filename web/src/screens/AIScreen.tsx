@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BrainIcon, SparkIcon } from '../components/Icons';
 import { BusyButton, ClearInput } from '../components/ui';
 import { toast } from '../lib/toast';
@@ -73,6 +73,17 @@ export function AIScreen(_props: Props) {
   };
 
   const hasData = trips.length > 0 || drivers.length > 0;
+
+  // A question handed over from the Home mini-AI runs once the screen is ready.
+  const draftAsked = useRef(false);
+  useEffect(() => {
+    if (loading || draftAsked.current) return;
+    draftAsked.current = true;
+    let d = '';
+    try { d = sessionStorage.getItem('mp.aiDraft') || ''; sessionStorage.removeItem('mp.aiDraft'); } catch { /* ignore */ }
+    if (d) { setQuestion(d); void ask(d); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading]);
 
   return (
     <div className="screen">
