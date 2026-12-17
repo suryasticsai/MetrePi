@@ -9,7 +9,11 @@ describe('busMap', () => {
     expect(html).toContain('8A');
     expect(html).not.toContain('TS07Z4106');
     expect(html).toContain('rotate(90deg)');
-    expect(html).toContain('π');
+  });
+
+  it('falls back to the pi mark when the route is unknown', () => {
+    expect(busPinHtml({ ...bus, route: '' })).toContain('π');
+    expect(busPinHtml(bus)).not.toContain('π');
   });
 
   it('colours the bus by occupancy', () => {
@@ -24,9 +28,9 @@ describe('busMap', () => {
     expect(busPinHtml({ ...bus, speed: 0 })).not.toContain('moving');
   });
 
-  it('draws parked buses as ZZ', () => {
-    const html = busPinHtml(bus, true);
-    expect(html).toContain('ZZ');
+  it('draws parked buses dimmed with the pi fallback', () => {
+    const html = busPinHtml({ ...bus, route: '' }, true);
+    expect(html).toContain('π');
     expect(html).toContain('sleeping');
   });
 

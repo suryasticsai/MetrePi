@@ -555,11 +555,14 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* ---------- TGSRTC transit: bus pins, popups, chips ---------- */
 .bus-pin { position: relative; display: flex; align-items: center; justify-content: center; line-height: 1; }
-.bus-pi {
-  position: absolute; top: -7px; right: -9px; z-index: 3; width: 14px; height: 14px; border-radius: 50%;
-  background: #0b6b3a; color: #fff; font: 800 9px/14px Georgia, 'Times New Roman', serif; text-align: center;
-  box-shadow: 0 1px 3px rgba(0,0,0,.35); pointer-events: none;
+.bus-top {
+  position: absolute; top: -8px; right: -10px; z-index: 3; min-width: 14px; height: 14px; padding: 0 3px;
+  border-radius: 7px; background: #0b6b3a; color: #fff; text-align: center;
+  font: 800 9px/14px ui-sans-serif, system-ui, sans-serif;
+  box-shadow: 0 1px 3px rgba(0,0,0,.35); pointer-events: none; white-space: nowrap; max-width: 34px;
+  overflow: hidden; text-overflow: ellipsis;
 }
+.bus-top.is-route { background: #1f2a44; }
 .occ-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; flex-shrink: 0; }
 .occ-inline { display: inline-flex; align-items: center; gap: 2px; font-size: 10px; font-weight: 700; color: var(--muted); }
 .bus-pin::before {
@@ -603,7 +606,7 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .leg-tag.walk { color: var(--muted); }
 .live-dot { width: 7px; height: 7px; border-radius: 50%; background: #16a34a; box-shadow: 0 0 0 3px rgba(22,163,74,.18); }
 
-.bus-marker { transition: transform 1.2s linear; }
+.bus-marker { transition: transform 14s linear; }
 .bus-pin-veh { transition: transform .9s ease; }
 .bus-pin-veh.moving::before,
 .bus-pin-veh.moving::after {

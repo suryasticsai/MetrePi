@@ -95,7 +95,7 @@ export function HomeScreen({ name, history: historyProp, onNavigate, onRateSaved
       }
     };
     void load();
-    timer = window.setInterval(() => void load(), 30000);
+    timer = window.setInterval(() => void load(), 15000);
     return () => { alive = false; if (timer) window.clearInterval(timer); };
   }, [me, followRoutes]);
 

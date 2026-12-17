@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { MapView } from '../components/MapView';
 import type { MapMarker, MapTheme } from '../components/MapView';
-import { BusIcon, BusStopIcon, PinIcon, ClockIcon, TrainIcon, PlusIcon, XIcon, RouteIcon, AlertIcon } from '../components/Icons';
+import { BusIcon, BusStopIcon, PinIcon, ClockIcon, TrainIcon, PlusIcon, XIcon, RouteIcon, AlertIcon, BellIcon } from '../components/Icons';
 import { BusyButton, ClearInput } from '../components/ui';
 import { toast, haptic } from '../lib/toast';
 import {
@@ -19,6 +19,8 @@ import {
   routeSuggestions, todaySummary, OCCUPANCY_META,
 } from '../lib/crowd';
 import type { Occupancy } from '../lib/crowd';
+import { loadReminders, addReminder, removeReminder, markReminderDone, dueReminders } from '../lib/reminders';
+import type { BusReminder } from '../lib/reminders';
 
 const LAST_SEEN_KEY = 'mp.busLastSeen.v1';
 
@@ -96,10 +98,28 @@ export function TransitScreen({ onNavigate }: Props) {
   const [timelineMode, setTimelineMode] = useState<'list' | 'strip'>('list');
   const [crowd, setCrowd] = useState(() => loadCrowd());
   const [suggestDraft, setSuggestDraft] = useState('');
+  const [userPos, setUserPos] = useState<{ lat: number; lng: number } | null>(null);
+  const [searchCenter, setSearchCenter] = useState<{ lat: number; lng: number } | null>(null);
+  const [mapQuery, setMapQuery] = useState('');
+  const [mapBusy, setMapBusy] = useState(false);
+  const [locErr, setLocErr] = useState('');
+  const [reminders, setReminders] = useState<BusReminder[]>(() => loadReminders());
 
   useEffect(() => {
     try { localStorage.setItem('mp.mapTheme', theme); } catch { /* ignore */ }
   }, [theme]);
+
+  // Buses are always shown around the user's current position (until they search elsewhere).
+  useEffect(() => {
+    if (!navigator.geolocation) { setLocErr('Location is not available on this device.'); return; }
+    navigator.geolocation.getCurrentPosition(
+      (p) => { setUserPos({ lat: p.coords.latitude, lng: p.coords.longitude }); setLocErr(''); },
+      () => setLocErr('Allow location to see buses near you — showing Hyderabad centre for now.'),
+      { timeout: 10000, maximumAge: 120000 },
+    );
+  }, []);
+
+  const mapCenter = searchCenter ?? userPos ?? TGSRC_CENTER;
 
   const planRoutes = useMemo(
     () => Array.from(new Set((trip?.legs || []).flatMap((l) => l.plan.legs).filter((l) => l.mode === 'bus' && l.route).map((l) => String(l.route)))),
@@ -113,11 +133,12 @@ export function TransitScreen({ onNavigate }: Props) {
     let timer: number | undefined;
     const load = async () => {
       try {
-        const base = await tgBuses({ lat: TGSRC_CENTER.lat, lon: TGSRC_CENTER.lng, radius_m: radiusKm * 1000, limit: 300 });
+        const at = mapCenter;
+        const base = await tgBuses({ lat: at.lat, lon: at.lng, radius_m: radiusKm * 1000, limit: 300 });
         let merged = base;
         if (allTracked.length) {
           const per = await Promise.all(
-            allTracked.map((r) => tgBuses({ route: r, lat: TGSRC_CENTER.lat, lon: TGSRC_CENTER.lng, radius_m: 80_000, limit: 60 }).catch(() => [] as TGLiveBus[])),
+            allTracked.map((r) => tgBuses({ route: r, lat: at.lat, lon: at.lng, radius_m: 80_000, limit: 60 }).catch(() => [] as TGLiveBus[])),
           );
           const byReg = new Map(base.map((b) => [b.reg, b]));
           per.flat().forEach((b) => byReg.set(b.reg, b)); // route-labelled copies win
@@ -149,12 +170,32 @@ export function TransitScreen({ onNavigate }: Props) {
     void load();
     timer = window.setInterval(() => void load(), 15000);
     return () => { alive = false; if (timer) window.clearInterval(timer); };
-  }, [allTracked, radiusKm]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allTracked, radiusKm, mapCenter.lat, mapCenter.lng]);
+
+  // Reminder check: notify when a watched bus is inside its radius.
+  useEffect(() => {
+    if (!buses.length) return;
+    const hits = dueReminders(reminders, buses);
+    if (!hits.length) return;
+    for (const h of hits) {
+      const dist = h.distance < 1000 ? Math.round(h.distance) + ' m' : (h.distance / 1000).toFixed(1) + ' km';
+      const msg = `${h.reminder.route || h.reg} is ${dist} away from you`;
+      toast.success('Bus arriving near you', msg);
+      if ('Notification' in window && Notification.permission === 'granted') {
+        try { new Notification('Bus arriving near you', { body: msg, tag: h.reminder.id }); } catch { /* unsupported */ }
+      }
+      markReminderDone(h.reminder.id);
+    }
+    haptic(20);
+    setReminders(loadReminders());
+  }, [buses, reminders]);
 
   // nearby stops (or a stop search)
   const loadStops = async (q?: string) => {
     try {
-      const s = await tgStops(q || undefined, q ? undefined : TGSRC_CENTER.lat, q ? undefined : TGSRC_CENTER.lng, 30);
+      const at = searchCenter ?? userPos ?? TGSRC_CENTER;
+      const s = await tgStops(q || undefined, q ? undefined : at.lat, q ? undefined : at.lng, 30);
       setStops(s);
       setStopsErr('');
     } catch (e) {
@@ -193,6 +234,7 @@ export function TransitScreen({ onNavigate }: Props) {
     setLocNote('Finding your location…');
     navigator.geolocation.getCurrentPosition(async (p) => {
       const raw = `${p.coords.latitude.toFixed(4)},${p.coords.longitude.toFixed(4)}`;
+      setUserPos({ lat: p.coords.latitude, lng: p.coords.longitude });
       const name = await resolvePlace(raw).catch(() => raw);
       if (which === 'from') setFrom(name); else setTo(name);
       const note = name === raw ? `No TGSRTC stop near you — using ${raw}.` : `Using ${name} (nearest stop to you).`;
@@ -277,6 +319,37 @@ export function TransitScreen({ onNavigate }: Props) {
       setFocusId('bus-' + b.reg);
       toast.info('Following this bus', 'The map is centred on its live position.');
     }
+    haptic();
+  }
+
+  async function searchMap() {
+    const q = mapQuery.trim();
+    if (!q) return;
+    setMapBusy(true);
+    try {
+      const r = await findStop(q);
+      if (!r) {
+        const sug = await suggestPlaces(q).catch(() => []);
+        toast.error('Place not found', sug.length ? `Did you mean ${sug.slice(0, 3).join(', ')}?` : 'Try a landmark or stop name.');
+        return;
+      }
+      setSearchCenter({ lat: r.lat, lng: r.lon });
+      toast.success('Map moved', `Showing buses around ${r.name}.`);
+      haptic();
+    } catch (e) {
+      toast.error('Search failed', e instanceof Error ? e.message : 'Try again.');
+    } finally { setMapBusy(false); }
+  }
+
+  function requestReminder(b: TGLiveBus, radiusM: number) {
+    if ('Notification' in window && Notification.permission === 'default') void Notification.requestPermission();
+    const at = userPos ?? { lat: b.lat, lng: b.lon };
+    const item = addReminder({
+      reg: b.reg, route: b.route || undefined, lat: at.lat, lon: at.lng, radiusM,
+      note: `${b.route || 'Bus ' + b.reg} within ${radiusM < 1000 ? radiusM + ' m' : radiusM / 1000 + ' km'}`,
+    });
+    setReminders(loadReminders());
+    toast.success('Reminder set', item.note);
     haptic();
   }
 
@@ -367,6 +440,7 @@ export function TransitScreen({ onNavigate }: Props) {
 
   const updatedLabel = updatedAt ? new Date(updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
   const crowdSummary = todaySummary(crowd);
+  const activeReminders = reminders.filter((r) => !r.done);
 
   return (
     <div className="screen">
@@ -450,8 +524,17 @@ export function TransitScreen({ onNavigate }: Props) {
       <div className="card">
         <div className="trip-head">
           <h3><RouteIcon size={16} /> Live map</h3>
-          <span className="badge">{buses.length} buses</span>
+          <span className="badge">{searchCenter ? 'Around search' : userPos ? 'Near you' : 'Hyderabad'}</span>
         </div>
+
+        <div className="field-row single" style={{ marginBottom: 6 }}>
+          <ClearInput value={mapQuery} onChange={setMapQuery} onKeyDown={(e) => { if (e.key === 'Enter') void searchMap(); }} placeholder="Search a place on the map (e.g. Uppal, ECIL)" aria-label="Search map" />
+          <button type="button" className="btn ghost small" onClick={() => void searchMap()} disabled={!mapQuery.trim() || mapBusy}>{mapBusy ? '…' : 'Search'}</button>
+          {(searchCenter || userPos) && (
+            <button type="button" className="btn ghost small" onClick={() => { setSearchCenter(null); toast.info('Back to your location'); }}>Near me</button>
+          )}
+        </div>
+        {locErr && <p className="hint" style={{ fontSize: 12 }}>{locErr}</p>}
 
         <div className="map-toolbar">
           {(['streets', 'warm', 'light', 'dark'] as MapTheme[]).map((t) => (
@@ -478,7 +561,7 @@ export function TransitScreen({ onNavigate }: Props) {
           {allTracked.length === 0 && <span className="hint" style={{ fontSize: 11, alignSelf: 'center' }}>Track a route below to filter it on the map.</span>}
         </div>
 
-        <MapView controls autoFit={false} center={TGSRC_CENTER} markers={allMarkers} height={380} zoom={12} theme={theme} focusId={focusId} />
+        <MapView controls autoFit={false} center={mapCenter} markers={allMarkers} height={380} zoom={13} theme={theme} focusId={focusId} />
 
         <div className="map-legend">
           <span><i className="lg-bus" /> Live bus</span>
@@ -593,6 +676,16 @@ export function TransitScreen({ onNavigate }: Props) {
               {suggestions.length > 0 && (
                 <p className="hint" style={{ fontSize: 12 }}>Crowd says: {suggestions.map((s) => `${s.route} (${s.votes})`).join(', ')}</p>
               )}
+              <div className="remind-box">
+                <div className="crowd-label">Remind me when it’s near</div>
+                <div className="occ-btns">
+                  {[500, 1000, 2000].map((m) => (
+                    <button key={m} type="button" className="occ-btn" onClick={() => requestReminder(selectedBus, m)}>
+                      <BellIcon size={12} /> {m < 1000 ? `${m} m` : `${m / 1000} km`}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
 
             {buses.filter((x) => x.reg !== selectedBus.reg).length > 0 && (
@@ -634,6 +727,28 @@ export function TransitScreen({ onNavigate }: Props) {
         </div>
         <p className="hint" style={{ fontSize: 12 }}>Tap any bus pin or card to add your report. Bus colour: blue = no info, green = seats, orange = busy, red = full.</p>
       </div>
+
+      {activeReminders.length > 0 && (
+        <div className="card">
+          <div className="trip-head">
+            <h3><BellIcon size={16} /> Bus reminders</h3>
+            <span className="badge">{activeReminders.length} active</span>
+          </div>
+          {activeReminders.map((r) => (
+            <div key={r.id} className="bus-row" style={{ marginBottom: 6 }}>
+              <span className="route-chip">{r.route || 'Bus'}</span>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div className="bus-row-reg">{r.note}</div>
+                <div className="bus-row-sub">Checked every 15 s while this screen is open</div>
+              </div>
+              <button type="button" className="icon-btn" aria-label={`Remove reminder ${r.note}`} onClick={() => { removeReminder(r.id); setReminders(loadReminders()); toast.info('Reminder removed'); }}>
+                <XIcon size={13} />
+              </button>
+            </div>
+          ))}
+          <p className="hint" style={{ fontSize: 12 }}>Allow notifications to get an alert even when the app is in another tab.</p>
+        </div>
+      )}
 
       {/* ---------- stops ---------- */}
       <div className="card">
