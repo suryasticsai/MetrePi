@@ -99,7 +99,50 @@ export interface CrowdReportRecord {
   occ?: string;
   lat?: number | string;
   lon?: number | string;
+  role?: string;
+  weight?: number;
   at: number;
+}
+
+export interface ServiceRecord {
+  id: string;
+  ownerId?: string;
+  ownerName?: string;
+  name: string;
+  category?: string;
+  phone?: string;
+  upiId?: string;
+  area?: string;
+  lat: number;
+  lon: number;
+  note?: string;
+  rating?: number;
+  createdAt?: number;
+  mine?: boolean;
+}
+
+export interface ServiceChatRecord {
+  id: string;
+  serviceId: string;
+  fromId: string;
+  fromName: string;
+  text: string;
+  at: number;
+}
+
+export interface ServiceBookingRecord {
+  id: string;
+  serviceId: string;
+  serviceName: string;
+  ownerId: string;
+  userId: string;
+  userName?: string;
+  status: string;
+  note?: string;
+  amount?: number | string;
+  upiLink?: string;
+  createdAt: number;
+  updatedAt?: number;
 }
 
 interface BackendPayload { ok?: boolean; data?: unknown; error?: string }
@@ -188,8 +231,16 @@ export const api = {
   listNotifications: () => call<BackendNotification[]>('listNotifications'),
   savePresence: (p: { lat: number; lng: number }) => call('savePresence', p),
   listPresence: () => call<PresenceEntry[]>('listPresence'),
-  saveCrowdReport: (p: { id: string; reg: string; route?: string; occ?: string; lat?: number; lon?: number }) => call<{ ok: boolean; id: string }>('saveCrowdReport', p),
+  saveCrowdReport: (p: { id: string; reg: string; route?: string; occ?: string; lat?: number; lon?: number; role?: string }) => call<{ ok: boolean; id: string }>('saveCrowdReport', p),
   listCrowdReports: (since?: number) => call<CrowdReportRecord[]>('listCrowdReports', undefined, since ? { since } : undefined),
+  listServices: (q?: string) => call<ServiceRecord[]>('listServices', undefined, q ? { q } : undefined),
+  saveService: (p: { name: string; category?: string; phone?: string; upiId?: string; area?: string; lat?: number; lon?: number; note?: string }) => call<ServiceRecord>('saveService', p),
+  deleteService: (id: string) => call<{ ok: boolean }>('deleteService', { id }),
+  listServiceMessages: (serviceId: string) => call<ServiceChatRecord[]>('listServiceMessages', undefined, { serviceId }),
+  sendServiceMessage: (p: { serviceId: string; text: string }) => call<ServiceChatRecord>('sendServiceMessage', p),
+  createServiceBooking: (p: { serviceId: string; amount?: number; note?: string }) => call<ServiceBookingRecord>('createServiceBooking', p),
+  listServiceBookings: () => call<ServiceBookingRecord[]>('listServiceBookings'),
+  updateServiceBooking: (p: { id: string; status: string }) => call<ServiceBookingRecord>('updateServiceBooking', p),
   pingDriver: (p: { driverId: string; rideId?: string; from?: string; to?: string; km?: number; rate?: number }) => call<{ ok: boolean; id?: string }>('pingDriver', p),
   emailReceipt: (p: Record<string, unknown>) => call<{ sent: boolean; email?: string }>('emailReceipt', p),
   saveLocation: (p: { rideId: string; lat: number; lng: number; ts?: number; qrToken?: string }) => call('saveLocation', p),

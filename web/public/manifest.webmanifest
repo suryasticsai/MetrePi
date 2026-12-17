@@ -14,5 +14,11 @@
     { "src": "./icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
     { "src": "./icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
     { "src": "./favicon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ],
+  "shortcuts": [
+    { "name": "Plan a trip", "short_name": "Plan", "url": "./#transit", "description": "Plan a bus journey" },
+    { "name": "Buses near me", "short_name": "Buses", "url": "./#transit", "description": "Live buses around you" },
+    { "name": "Find a service", "short_name": "Services", "url": "./#nearby", "description": "Maid, store, meat shop nearby" },
+    { "name": "Ask AI", "short_name": "AI", "url": "./#ai", "description": "Ask about trips, buses or fares" }
   ]
 }

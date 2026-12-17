@@ -1,5 +1,8 @@
 /* Local-first nearby services directory + chat threads.
- * Providers and conversations live on this device; a backend can sync later. */
+ * Providers and conversations live on this device, and sync through the
+ * MetrePi backend when it is configured (real two-way chat + bookings). */
+
+import { api, isConfigured, getToken, getUser } from './api';
 
 export type ServiceCategory = 'maid' | 'meat' | 'grocery' | 'electrician' | 'plumber' | 'laundry' | 'pharmacy' | 'other';
 
@@ -15,6 +18,10 @@ export interface ServiceProvider {
   rating: number;
   createdAt: number;
   demo?: boolean;
+  /** Set for listings that live in the shared backend. */
+  remote?: boolean;
+  ownerId?: string;
+  upiId?: string;
 }
 
 export interface ServiceMessage {
@@ -22,6 +29,18 @@ export interface ServiceMessage {
   from: 'me' | 'provider';
   text: string;
   at: number;
+  fromName?: string;
+}
+
+export interface ServiceBooking {
+  id: string;
+  serviceName: string;
+  status: string;
+  amount?: number;
+  upiLink?: string;
+  createdAt: number;
+  ownerId: string;
+  userId: string;
 }
 
 export const SERVICE_CATEGORIES: Array<{ id: ServiceCategory; label: string; color: string }> = [
@@ -139,3 +158,103 @@ export function sendMessage(providerId: string, text: string, provider?: Service
   kvSet(C_KEY, JSON.stringify(chats));
   return chats[providerId];
 }
+
+/* ------------------------- backend sync ------------------------- */
+
+export function canSync(): boolean {
+  return isConfigured() && !!getToken();
+}
+
+export function mergeProviders(local: ServiceProvider[], remote: ServiceProvider[]): ServiceProvider[] {
+  const seen = new Set<string>();
+  const out: ServiceProvider[] = [];
+  for (const p of [...remote, ...local]) {
+    const key = p.remote ? 'r-' + p.id : 'l-' + p.id;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(p);
+  }
+  return out;
+}
+
+export async function fetchRemoteProviders(q?: string): Promise<ServiceProvider[]> {
+  if (!isConfigured()) return [];
+  const rows = await api.listServices(q);
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    category: (SERVICE_CATEGORIES.some((c) => c.id === r.category) ? r.category : 'other') as ServiceCategory,
+    phone: r.phone,
+    upiId: r.upiId,
+    area: r.area || 'Hyderabad',
+    lat: Number(r.lat) || 0,
+    lon: Number(r.lon) || 0,
+    note: r.note || '',
+    rating: Number(r.rating || 0),
+    createdAt: Number(r.createdAt || 0),
+    ownerId: r.ownerId,
+    remote: true,
+  }));
+}
+
+export async function publishProvider(p: {
+  name: string; category: ServiceCategory; phone?: string; area: string; lat: number; lon: number; note: string;
+}): Promise<ServiceProvider | null> {
+  if (!canSync()) return null;
+  const r = await api.saveService(p);
+  return {
+    id: r.id, name: r.name, category: p.category, phone: r.phone, upiId: r.upiId,
+    area: r.area || p.area, lat: Number(r.lat) || p.lat, lon: Number(r.lon) || p.lon,
+    note: r.note || p.note, rating: Number(r.rating || 0), createdAt: Number(r.createdAt || Date.now()),
+    ownerId: r.ownerId, remote: true,
+  };
+}
+
+function chatFromRemote(rows: Array<{ id: string; fromId: string; fromName: string; text: string; at: number }>): ServiceMessage[] {
+  const me = getUser()?.id;
+  return rows.map((m) => ({
+    id: m.id,
+    from: m.fromId === me ? 'me' : 'provider',
+    fromName: m.fromName,
+    text: m.text,
+    at: Number(m.at) || 0,
+  }));
+}
+
+export async function fetchRemoteMessages(serviceId: string): Promise<ServiceMessage[]> {
+  if (!canSync()) return [];
+  return chatFromRemote(await api.listServiceMessages(serviceId));
+}
+
+export async function postRemoteMessage(serviceId: string, text: string): Promise<ServiceMessage[]> {
+  if (!canSync()) throw new Error('Sign in to chat with this provider.');
+  await api.sendServiceMessage({ serviceId, text });
+  return fetchRemoteMessages(serviceId);
+}
+
+export async function requestBooking(provider: ServiceProvider, amount: number, note: string): Promise<ServiceBooking | null> {
+  if (!canSync() || !provider.remote) return null;
+  const b = await api.createServiceBooking({ serviceId: provider.id, amount: amount > 0 ? amount : undefined, note });
+  return {
+    id: b.id, serviceName: b.serviceName, status: b.status,
+    amount: b.amount != null && b.amount !== '' ? Number(b.amount) : undefined,
+    upiLink: b.upiLink, createdAt: Number(b.createdAt) || Date.now(),
+    ownerId: b.ownerId, userId: b.userId,
+  };
+}
+
+export async function fetchBookings(): Promise<ServiceBooking[]> {
+  if (!canSync()) return [];
+  const rows = await api.listServiceBookings();
+  return rows.map((b) => ({
+    id: b.id, serviceName: b.serviceName, status: b.status,
+    amount: b.amount != null && b.amount !== '' ? Number(b.amount) : undefined,
+    upiLink: b.upiLink, createdAt: Number(b.createdAt) || 0,
+    ownerId: b.ownerId, userId: b.userId,
+  }));
+}
+
+export async function updateBooking(id: string, status: string): Promise<void> {
+  await api.updateServiceBooking({ id, status });
+}
+

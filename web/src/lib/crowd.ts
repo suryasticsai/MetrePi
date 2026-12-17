@@ -11,6 +11,13 @@ export interface CrowdVote {
   route?: string;
   occ?: Occupancy;
   ts: number;
+  /** Bus position when reported (expires the report if the bus moves away). */
+  lat?: number;
+  lon?: number;
+  /** Driver/conductor reports carry more weight. */
+  role?: 'driver' | 'passenger' | 'admin';
+  /** Server-computed reputation weight (1 = new reporter). */
+  weight?: number;
 }
 
 export interface CrowdEntry {
@@ -102,15 +109,20 @@ function pushVote(reg: string, vote: CrowdVote): CrowdMap {
 }
 
 /** Add a route-number suggestion; returns the updated merged map. */
-export function suggestRoute(reg: string, route: string): CrowdMap {
+export function suggestRoute(reg: string, route: string, pos?: { lat: number; lon: number }, role?: CrowdVote['role']): CrowdMap {
   const clean = route.trim().toUpperCase().slice(0, 12);
   if (!clean) return crowdSnapshot();
-  return pushVote(reg, { route: clean, ts: Date.now() });
+  return pushVote(reg, { route: clean, ts: Date.now(), lat: pos?.lat, lon: pos?.lon, role });
+}
+
+export interface VoteOpts {
+  pos?: { lat: number; lon: number };
+  role?: CrowdVote['role'];
 }
 
 /** Vote on how full a bus is; returns the updated merged map. */
-export function voteOccupancy(reg: string, occ: Occupancy): CrowdMap {
-  return pushVote(reg, { occ, ts: Date.now() });
+export function voteOccupancy(reg: string, occ: Occupancy, opts: VoteOpts = {}): CrowdMap {
+  return pushVote(reg, { occ, ts: Date.now(), lat: opts.pos?.lat, lon: opts.pos?.lon, role: opts.role });
 }
 
 /** Last vote added for a bus (used to send it to the shared backend). */
@@ -128,7 +140,10 @@ export async function shareVote(reg: string, pos?: { lat: number; lon: number })
   const v = lastVoteFor(reg);
   if (!v || !v.id) return false;
   try {
-    await api.saveCrowdReport({ id: v.id, reg, route: v.route, occ: v.occ === 'none' ? undefined : v.occ, lat: pos?.lat, lon: pos?.lon });
+    await api.saveCrowdReport({
+      id: v.id, reg, route: v.route, occ: v.occ === 'none' ? undefined : v.occ,
+      lat: v.lat ?? pos?.lat, lon: v.lon ?? pos?.lon, role: v.role,
+    });
     return true;
   } catch {
     return false;
@@ -150,6 +165,10 @@ export async function syncCrowd(): Promise<CrowdMap> {
         route: r.route || undefined,
         occ: (r.occ as Occupancy) || undefined,
         ts: Number(r.at) || 0,
+        lat: r.lat != null && r.lat !== '' ? Number(r.lat) : undefined,
+        lon: r.lon != null && r.lon !== '' ? Number(r.lon) : undefined,
+        role: (r.role as CrowdVote['role']) || undefined,
+        weight: r.weight != null ? Number(r.weight) : undefined,
       });
       remote[reg] = entry;
     }
@@ -173,43 +192,101 @@ export function routeSuggestions(reg: string, all: CrowdMap = crowdSnapshot()): 
   return [...counts.entries()].map(([route, n]) => ({ route, votes: n })).sort((a, b) => b.votes - a.votes);
 }
 
+/** Reports stop counting once the bus has moved far from where they were made. */
+const MOVE_M = 800;
+
+function metersBetween(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
+  const R = 6371000;
+  const rad = (d: number) => (d * Math.PI) / 180;
+  const dLat = rad(b.lat - a.lat);
+  const dLon = rad(b.lon - a.lon);
+  const s = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(s));
+}
+
+function freshVotes(reg: string, all: CrowdMap, key: 'occ' | 'route', ttl: number, at?: { lat: number; lon: number }): CrowdVote[] {
+  return (all[reg]?.votes || []).filter((v) => {
+    if (!v[key] || Date.now() - v.ts >= ttl) return false;
+    if (at && v.lat != null && v.lon != null && metersBetween(at, { lat: v.lat, lon: v.lon }) > MOVE_M) return false;
+    return true;
+  });
+}
+
+/** Weight of a report: driver confirmations and accurate reporters count more. */
+export function weightOf(v: CrowdVote): number {
+  if (v.weight != null && Number.isFinite(v.weight)) return Math.max(0.2, v.weight);
+  return v.role === 'driver' ? 2.5 : 1;
+}
+
 /** Latest occupancy vote within the freshness window, else 'none'. */
-export function occupancyOf(reg: string, all: CrowdMap = crowdSnapshot()): Occupancy {
-  const votes = (all[reg]?.votes || []).filter((v) => v.occ && Date.now() - v.ts < OCC_TTL_MS);
+export function occupancyOf(reg: string, all: CrowdMap = crowdSnapshot(), at?: { lat: number; lon: number }): Occupancy {
+  const votes = freshVotes(reg, all, 'occ', OCC_TTL_MS, at);
   const last = votes[votes.length - 1];
   return last?.occ || 'none';
 }
 
-export function occupancyVotes(reg: string, all: CrowdMap = crowdSnapshot()): number {
-  return (all[reg]?.votes || []).filter((v) => v.occ && Date.now() - v.ts < OCC_TTL_MS).length;
+export function occupancyVotes(reg: string, all: CrowdMap = crowdSnapshot(), at?: { lat: number; lon: number }): number {
+  return freshVotes(reg, all, 'occ', OCC_TTL_MS, at).length;
 }
 
 export interface Breakdown {
   counts: Record<string, number>;
   total: number;
   leader?: string;
-  confidence: number; // 0-100: share of reports agreeing with the leader
+  /** Weighted share of reports agreeing with the leader (0-100). */
+  confidence: number;
+  /** Where this confidence ranks among all buses with reports (0-100, higher = stronger agreement). */
+  percentile?: number;
 }
 
-function breakdown(values: string[]): Breakdown {
+function breakdown(votes: CrowdVote[], key: 'occ' | 'route'): Breakdown {
   const counts: Record<string, number> = {};
-  values.forEach((v) => { counts[v] = (counts[v] || 0) + 1; });
+  let total = 0;
+  votes.forEach((v) => {
+    const val = v[key]!;
+    const w = weightOf(v);
+    counts[val] = (counts[val] || 0) + w;
+    total += w;
+  });
   const sorted = Object.entries(counts).sort((a, b) => b[1] - a[1]);
-  const total = values.length;
   const leader = sorted[0]?.[0];
-  return { counts, total, leader, confidence: total ? Math.round((sorted[0]![1] / total) * 100) : 0 };
+  return {
+    counts,
+    total: votes.length,
+    leader,
+    confidence: total ? Math.round((sorted[0]![1] / total) * 100) : 0,
+  };
+}
+
+/** Shared confidence values, used to rank a bus against the others. */
+function allConfidences(all: CrowdMap, key: 'occ' | 'route'): number[] {
+  const ttl = key === 'occ' ? OCC_TTL_MS : DAY_MS;
+  return Object.keys(all)
+    .map((reg) => {
+      const bd = breakdown(freshVotes(reg, all, key, ttl), key);
+      return bd.total >= 2 ? bd.confidence : 0;
+    })
+    .filter((c) => c > 0);
+}
+
+function percentileOf(value: number, pool: number[]): number {
+  if (!pool.length) return 0;
+  const below = pool.filter((x) => x < value).length;
+  return Math.round((below / pool.length) * 100);
 }
 
 /** How strongly people agree on the occupancy of a bus. */
-export function occupancyBreakdown(reg: string, all: CrowdMap = crowdSnapshot()): Breakdown {
-  const vals = (all[reg]?.votes || []).filter((v) => v.occ && Date.now() - v.ts < OCC_TTL_MS).map((v) => v.occ!) as string[];
-  return breakdown(vals);
+export function occupancyBreakdown(reg: string, all: CrowdMap = crowdSnapshot(), at?: { lat: number; lon: number }): Breakdown {
+  const bd = breakdown(freshVotes(reg, all, 'occ', OCC_TTL_MS, at), 'occ');
+  if (bd.total >= 2) bd.percentile = percentileOf(bd.confidence, allConfidences(all, 'occ'));
+  return bd;
 }
 
 /** How strongly people agree on the route number of a bus. */
 export function routeBreakdown(reg: string, all: CrowdMap = crowdSnapshot()): Breakdown {
-  const vals = (all[reg]?.votes || []).filter((v) => v.route && Date.now() - v.ts < DAY_MS).map((v) => v.route!) as string[];
-  return breakdown(vals);
+  const bd = breakdown(freshVotes(reg, all, 'route', DAY_MS), 'route');
+  if (bd.total >= 2) bd.percentile = percentileOf(bd.confidence, allConfidences(all, 'route'));
+  return bd;
 }
 
 /** Summary of today's crowd reports for the Transit screen. */

@@ -649,6 +649,7 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 }
 .bus-row-reg { font-weight: 700; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bus-row-sub { font-size: 12px; color: var(--muted); }
+.bus-row-te { font-size: 12px; color: var(--muted); }
 .bus-row-speed { font-size: 12px; color: var(--muted); white-space: nowrap; }
 
 .via-chip {
@@ -656,6 +657,10 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
   padding: 4px 8px; font-size: 12px; font-weight: 700; background: var(--bg); margin: 0 4px 6px 0;
 }
 .via-chip button { border: 0; background: transparent; color: inherit; display: inline-flex; padding: 0; cursor: pointer; }
+.commute-btn {
+  border: 0; background: transparent; color: inherit; font: inherit; font-weight: 700;
+  padding: 0; cursor: pointer; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .chip-row { display: flex; flex-wrap: wrap; margin-bottom: 4px; }
 
 .trip-plan { display: grid; gap: 10px; margin-top: 10px; }
@@ -896,6 +901,9 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
   animation: sheet-up .25s ease;
 }
 .sheet-head { display: flex; gap: 8px; align-items: center; }
+.booking-box { border-top: 1px dashed var(--border); padding-top: 8px; display: grid; gap: 6px; }
+.booking-row { display: flex; gap: 8px; align-items: center; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; margin-bottom: 6px; background: var(--bg); }
+.booking-actions { display: flex; gap: 5px; flex-wrap: wrap; justify-content: flex-end; }
 @keyframes sheet-up { from { transform: translateY(24px); opacity: .6; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .sheet { animation: none; } }
 

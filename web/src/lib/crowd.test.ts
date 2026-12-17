@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { crowdRouteOf, loadCrowd, occupancyOf, routeSuggestions, suggestRoute, todaySummary, voteOccupancy } from './crowd';
+import { crowdRouteOf, loadCrowd, occupancyBreakdown, occupancyOf, routeSuggestions, suggestRoute, todaySummary, voteOccupancy } from './crowd';
 
 describe('crowd reports', () => {
   it('keeps the most suggested route', () => {
@@ -32,5 +32,32 @@ describe('crowd reports', () => {
     const before = JSON.stringify(loadCrowd());
     suggestRoute('TS03TEST', '   ');
     expect(JSON.stringify(loadCrowd())).toBe(before);
+  });
+
+  it('weights agreement by reputation and driver confirmations', () => {
+    const now = Date.now();
+    const all = {
+      TS05TEST: { votes: [
+        { id: 'a', occ: 'full' as const, ts: now, weight: 1 },
+        { id: 'b', occ: 'full' as const, ts: now, weight: 1 },
+        { id: 'c', occ: 'seats' as const, ts: now, weight: 0.5 },
+      ] },
+      TS06TEST: { votes: [
+        { id: 'd', occ: 'seats' as const, ts: now, role: 'driver' as const },
+        { id: 'e', occ: 'busy' as const, ts: now, weight: 1 },
+      ] },
+    };
+    const bd = occupancyBreakdown('TS05TEST', all);
+    expect(bd.leader).toBe('full');
+    expect(bd.confidence).toBe(80); // 2 / 2.5
+    expect(bd.percentile).toBeDefined();
+    // a driver confirmation weighs 2.5, so it leads even 1 vs 1
+    expect(occupancyBreakdown('TS06TEST', all).leader).toBe('seats');
+  });
+
+  it('expires occupancy reports once the bus has moved away', () => {
+    voteOccupancy('TS07TEST', 'busy', { pos: { lat: 17.385, lon: 78.4867 } });
+    expect(occupancyOf('TS07TEST', loadCrowd(), { lat: 17.385, lon: 78.4867 })).toBe('busy');
+    expect(occupancyOf('TS07TEST', loadCrowd(), { lat: 17.45, lon: 78.55 })).toBe('none');
   });
 });

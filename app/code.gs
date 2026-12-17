@@ -44,7 +44,10 @@ var TABS = {
   Disputes: ['id', 'at', 'rideId', 'raisedBy', 'reason', 'status'],
   Notifications: ['id', 'at', 'target', 'title', 'body', 'from', 'read', 'rideId'],
   Presence: ['userId', 'phone', 'email', 'name', 'role', 'lat', 'lng', 'vehicleNo', 'vehicleType', 'preferredRate', 'updatedAt'],
-  CrowdReports: ['id', 'reg', 'route', 'occ', 'lat', 'lon', 'userId', 'at']
+  CrowdReports: ['id', 'reg', 'route', 'occ', 'lat', 'lon', 'userId', 'role', 'at'],
+  Services: ['id', 'ownerId', 'ownerName', 'name', 'category', 'phone', 'upiId', 'area', 'lat', 'lon', 'note', 'rating', 'status', 'createdAt'],
+  ServiceMessages: ['id', 'serviceId', 'fromId', 'fromName', 'text', 'at'],
+  ServiceBookings: ['id', 'serviceId', 'serviceName', 'ownerId', 'userId', 'userName', 'status', 'note', 'amount', 'upiLink', 'createdAt', 'updatedAt']
 };
 
 var CONFIG = {
@@ -568,6 +571,13 @@ function saveCrowdReport(payload, params) {
   if (!route && (!occ || occ === 'none')) throw new Error('Send a route or occupancy');
   var lat = payload.lat !== undefined ? coord_(payload.lat, -90, 90) : '';
   var lng = payload.lon !== undefined ? coord_(payload.lon, -180, 180) : '';
+  var role = String(payload.role || '');
+  if (['driver', 'passenger', 'admin'].indexOf(role) === -1) role = s && s.user && s.user.role === 'admin' ? 'admin' : 'passenger';
+  // Only a real driver account can claim a driver confirmation.
+  if (role === 'driver') {
+    var drv = s && s.user ? findRow('Drivers', 'userId', s.user.id) : null;
+    if (!drv || String(drv.status) !== 'APPROVED') role = 'passenger';
+  }
   var id = String(payload.id || uid('crowd')).slice(0, 60);
   var at = now();
 
@@ -581,23 +591,173 @@ function saveCrowdReport(payload, params) {
       return { ok: true, id: r.id, duplicate: true };
     }
   }
-  appendObj('CrowdReports', { id: id, reg: reg, route: route, occ: occ === 'none' ? '' : occ, lat: lat, lon: lng, userId: userId, at: at });
+  appendObj('CrowdReports', { id: id, reg: reg, route: route, occ: occ === 'none' ? '' : occ, lat: lat, lon: lng, userId: userId, role: role, at: at });
   return { ok: true, id: id };
 }
 
 function listCrowdReports(params) {
   var since = Number(params.since || 0) || (now() - 24 * 60 * 60 * 1000);
   var cutoff = now() - 7 * 24 * 60 * 60 * 1000;
-  return readTab('CrowdReports').filter(function (r) {
+  var rows = readTab('CrowdReports').filter(function (r) {
     return Number(r.at || 0) >= Math.max(since, cutoff) && r.reg;
-  }).slice(-800).map(function (r) {
+  }).slice(-800);
+
+  // Majority occupancy per bus per hour, then each reporter's agreement rate.
+  var groups = {};
+  rows.forEach(function (r) {
+    if (!r.occ) return;
+    var key = String(r.reg) + '|' + Math.floor(Number(r.at) / 3600000);
+    groups[key] = groups[key] || {};
+    groups[key][r.occ] = (groups[key][r.occ] || 0) + 1;
+  });
+  var majority = {};
+  Object.keys(groups).forEach(function (k) {
+    var best = '', n = -1;
+    Object.keys(groups[k]).forEach(function (v) { if (groups[k][v] > n) { n = groups[k][v]; best = v; } });
+    majority[k] = best;
+  });
+  var users = {};
+  rows.forEach(function (r) {
+    if (!r.occ || !r.userId) return;
+    var u = users[r.userId] = users[r.userId] || { n: 0, ok: 0 };
+    var key = String(r.reg) + '|' + Math.floor(Number(r.at) / 3600000);
+    u.n++;
+    if (majority[key] === r.occ) u.ok++;
+  });
+
+  return rows.map(function (r) {
+    var u = users[r.userId];
+    var acc = u && u.n >= 3 ? u.ok / u.n : 0.5;         // no history → neutral
+    var base = String(r.role) === 'driver' ? 2.5 : 1;    // driver confirmations count more
+    var weight = Math.round(base * (0.5 + acc) * 10) / 10;
     // no user ids leave the backend
-    return { id: r.id, reg: r.reg, route: r.route || '', occ: r.occ || '', lat: r.lat, lon: r.lon, at: Number(r.at || 0) };
+    return { id: r.id, reg: r.reg, route: r.route || '', occ: r.occ || '', lat: r.lat, lon: r.lon, role: r.role || '', weight: weight, at: Number(r.at || 0) };
   });
 }
 
-// Passenger taps a nearby driver on the radar map → that driver gets pinged.
-function pingDriver(payload, params) {
+/* ------------------------- Nearby services marketplace ------------------------- */
+
+function listServices(params) {
+  var s = sessionOf(params);
+  var q = String(params.q || '').toLowerCase();
+  return readTab('Services').filter(function (x) {
+    if (String(x.status || 'active') !== 'active') return false;
+    if (!q) return true;
+    return (String(x.name || '') + ' ' + String(x.category || '') + ' ' + String(x.area || '')).toLowerCase().indexOf(q) !== -1;
+  }).map(function (x) {
+    var out = {
+      id: x.id, ownerId: x.ownerId, ownerName: x.ownerName, name: x.name, category: x.category,
+      area: x.area, lat: Number(x.lat), lon: Number(x.lon), note: x.note,
+      rating: Number(x.rating || 0), createdAt: Number(x.createdAt || 0), mine: !!(s && s.user && s.user.id === x.ownerId)
+    };
+    // contact details only for signed-in users
+    if (s) { out.phone = x.phone || ''; out.upiId = x.upiId || ''; }
+    return out;
+  });
+}
+
+function saveService(payload, params) {
+  var s = requireAuth(params);
+  var name = String(payload.name || '').trim().slice(0, 60);
+  if (!name) throw new Error('Service name required');
+  var lat = coord_(payload.lat, -90, 90);
+  var lon = coord_(payload.lon, -180, 180);
+  var existing = findRow('Services', 'ownerId', s.user.id);
+  var saved = upsert('Services', 'ownerId', s.user.id, {
+    id: existing ? existing.id : uid('svc'),
+    ownerId: s.user.id,
+    ownerName: (s.user && s.user.name) || '',
+    name: name,
+    category: String(payload.category || 'other').slice(0, 20),
+    phone: String(payload.phone || (s.user && s.user.phone) || '').slice(0, 20),
+    upiId: String(payload.upiId || (s.user && s.user.upiId) || '').slice(0, 60),
+    area: String(payload.area || '').slice(0, 60),
+    lat: lat, lon: lon,
+    note: String(payload.note || '').slice(0, 240),
+    rating: Number(payload.rating || 0),
+    status: 'active',
+    createdAt: existing ? existing.createdAt : now()
+  });
+  return saved;
+}
+
+function deleteService(payload, params) {
+  var s = requireAuth(params);
+  var svc = findRow('Services', 'id', String(payload.id || ''));
+  if (!svc) throw new Error('Service not found');
+  if (String(svc.ownerId) !== String(s.user.id) && s.user.role !== 'admin') throw new Error('Not your service');
+  upsert('Services', 'id', svc.id, { status: 'deleted' });
+  return { ok: true };
+}
+
+function listServiceMessages(params) {
+  requireAuth(params);
+  var id = String(params.serviceId || '');
+  return readTab('ServiceMessages').filter(function (m) { return String(m.serviceId) === id; }).slice(-100);
+}
+
+function sendServiceMessage(payload, params) {
+  var s = requireAuth(params);
+  var svc = findRow('Services', 'id', String(payload.serviceId || ''));
+  if (!svc) throw new Error('Service not found');
+  var text = String(payload.text || '').trim().slice(0, 500);
+  if (!text) throw new Error('Message required');
+  var msg = appendObj('ServiceMessages', {
+    id: uid('smsg'), serviceId: svc.id, fromId: s.user.id,
+    fromName: (s.user && s.user.name) || 'User', text: text, at: now()
+  });
+  // ping the provider (unless they wrote it)
+  if (String(svc.ownerId) !== String(s.user.id)) {
+    appendObj('Notifications', {
+      id: uid('notif'), at: now(), target: svc.ownerId, title: 'New service message',
+      body: text.slice(0, 120) + ' — ' + ((s.user && s.user.name) || 'A customer'),
+      from: (s.user && s.user.name) || 'MetrePi', read: '', rideId: ''
+    });
+  }
+  return msg;
+}
+
+function createServiceBooking(payload, params) {
+  var s = requireAuth(params);
+  var svc = findRow('Services', 'id', String(payload.serviceId || ''));
+  if (!svc) throw new Error('Service not found');
+  var amount = Number(payload.amount || 0);
+  if (!(amount >= 0)) amount = 0;
+  var upi = '';
+  if (svc.upiId && amount > 0) {
+    upi = 'upi://pay?pa=' + encodeURIComponent(svc.upiId) + '&pn=' + encodeURIComponent(svc.name || 'Service') +
+      '&am=' + encodeURIComponent(amount) + '&cu=INR&tn=' + encodeURIComponent('MetrePi service booking');
+  }
+  return appendObj('ServiceBookings', {
+    id: uid('sbook'), serviceId: svc.id, serviceName: svc.name, ownerId: svc.ownerId,
+    userId: s.user.id, userName: (s.user && s.user.name) || '', status: 'requested',
+    note: String(payload.note || '').slice(0, 200), amount: amount ? String(amount) : '',
+    upiLink: upi, createdAt: now(), updatedAt: now()
+  });
+}
+
+function listServiceBookings(params) {
+  var s = requireAuth(params);
+  return readTab('ServiceBookings').filter(function (b) {
+    return String(b.userId) === String(s.user.id) || String(b.ownerId) === String(s.user.id) || s.user.role === 'admin';
+  }).slice(-100);
+}
+
+function updateServiceBooking(payload, params) {
+  var s = requireAuth(params);
+  var b = findRow('ServiceBookings', 'id', String(payload.id || ''));
+  if (!b) throw new Error('Booking not found');
+  var mine = String(b.userId) === String(s.user.id);
+  var owner = String(b.ownerId) === String(s.user.id);
+  if (!mine && !owner && s.user.role !== 'admin') throw new Error('Not your booking');
+  var status = String(payload.status || '').toLowerCase();
+  var allowed = owner ? ['accepted', 'declined', 'completed'] : ['cancelled'];
+  if (s.user.role === 'admin') allowed = ['accepted', 'declined', 'completed', 'cancelled'];
+  if (allowed.indexOf(status) === -1) throw new Error('Invalid status');
+  return upsert('ServiceBookings', 'id', b.id, { status: status, updatedAt: now() });
+}
+
+// Passenger taps a nearby driver on the radar map → that driver gets pinged.function pingDriver(payload, params) {
   var s = requireAuth(params);
   var drv = findRow('Drivers', 'id', String(payload.driverId || ''));
   if (!drv) throw new Error('Driver not found');
@@ -1085,6 +1245,14 @@ function route(action, p, params) {
     case 'listPresence': return listPresence(params);
     case 'saveCrowdReport': return saveCrowdReport(p, params);
     case 'listCrowdReports': return listCrowdReports(params);
+    case 'listServices': return listServices(params);
+    case 'saveService': return saveService(p, params);
+    case 'deleteService': return deleteService(p, params);
+    case 'listServiceMessages': return listServiceMessages(params);
+    case 'sendServiceMessage': return sendServiceMessage(p, params);
+    case 'createServiceBooking': return createServiceBooking(p, params);
+    case 'listServiceBookings': return listServiceBookings(params);
+    case 'updateServiceBooking': return updateServiceBooking(p, params);
     case 'pingDriver': return pingDriver(p, params);
     case 'emailReceipt': return emailReceipt(p, params);
 

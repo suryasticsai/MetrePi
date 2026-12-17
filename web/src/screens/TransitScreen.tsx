@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { MapView } from '../components/MapView';
 import type { MapMarker, MapTheme } from '../components/MapView';
 import { BusIcon, BusStopIcon, PinIcon, ClockIcon, TrainIcon, PlusIcon, XIcon, RouteIcon, AlertIcon, BellIcon } from '../components/Icons';
@@ -21,7 +21,12 @@ import {
 } from '../lib/crowd';
 import type { Occupancy } from '../lib/crowd';
 import { parseTransitQuery } from '../lib/transitSearch';
-import { loadReminders, addReminder, removeReminder, markReminderDone, dueReminders } from '../lib/reminders';
+import { getUser } from '../lib/api';
+import { getRoute } from '../lib/osrm';
+import { loadCommutes, saveCommute, removeCommute } from '../lib/commutes';
+import { useLang, t, placeTe } from '../lib/i18n';
+import type { Commute } from '../lib/commutes';
+import { loadReminders, addReminder, removeReminder } from '../lib/reminders';
 import type { BusReminder } from '../lib/reminders';
 
 const LAST_SEEN_KEY = 'mp.busLastSeen.v1';
@@ -39,6 +44,13 @@ function clockPlus(hhmm: string, add: number): string {
   const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm);
   if (!m) return hhmm;
   const t = (Number(m[1]) * 60 + Number(m[2]) + add) % 1440;
+  return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
+}
+
+function clockMinus(hhmm: string, sub: number): string {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm);
+  if (!m) return hhmm;
+  const t = (Number(m[1]) * 60 + Number(m[2]) - sub + 2880) % 1440;
   return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
 }
 
@@ -108,6 +120,12 @@ export function TransitScreen({ onNavigate }: Props) {
   const [locErr, setLocErr] = useState('');
   const [reminders, setReminders] = useState<BusReminder[]>(() => loadReminders());
   const [onlyReg, setOnlyReg] = useState<string | null>(null);
+  const [commutes, setCommutes] = useState<Commute[]>(() => loadCommutes());
+  const [arriveBy, setArriveBy] = useState(false);
+  const [snap, setSnap] = useState<{ reg: string; lat: number; lon: number; path?: number[][] } | null>(null);
+  const snapPrev = useRef<{ reg: string; lat: number; lon: number } | null>(null);
+  const snapTimer = useRef<number | null>(null);
+  const [lang, setLang] = useLang();
 
   useEffect(() => {
     try { localStorage.setItem('mp.mapTheme', theme); } catch { /* ignore */ }
@@ -186,23 +204,45 @@ export function TransitScreen({ onNavigate }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allTracked, radiusKm, mapCenter.lat, mapCenter.lng]);
 
-  // Reminder check: notify when a watched bus is inside its radius.
+  useEffect(() => { setReminders(loadReminders()); }, [buses]);
+
+  // Focused bus: follow the road between the last two GPS fixes instead of a straight hop.
   useEffect(() => {
-    if (!buses.length) return;
-    const hits = dueReminders(reminders, buses);
-    if (!hits.length) return;
-    for (const h of hits) {
-      const dist = h.distance < 1000 ? Math.round(h.distance) + ' m' : (h.distance / 1000).toFixed(1) + ' km';
-      const msg = `${h.reminder.route || h.reg} is ${dist} away from you`;
-      toast.success('Bus arriving near you', msg);
-      if ('Notification' in window && Notification.permission === 'granted') {
-        try { new Notification('Bus arriving near you', { body: msg, tag: h.reminder.id }); } catch { /* unsupported */ }
-      }
-      markReminderDone(h.reminder.id);
+    if (!onlyReg) {
+      snapPrev.current = null;
+      setSnap(null);
+      if (snapTimer.current) { window.clearInterval(snapTimer.current); snapTimer.current = null; }
+      return;
     }
-    haptic(20);
-    setReminders(loadReminders());
-  }, [buses, reminders]);
+    const bus = buses.find((b) => b.reg === onlyReg);
+    if (!bus) return;
+    const prev = snapPrev.current;
+    snapPrev.current = { reg: bus.reg, lat: bus.lat, lon: bus.lon };
+    if (!prev || prev.reg !== bus.reg) {
+      setSnap({ reg: bus.reg, lat: bus.lat, lon: bus.lon });
+      return;
+    }
+    if (prev.lat === bus.lat && prev.lon === bus.lon) return;
+    void getRoute({ lat: prev.lat, lng: prev.lon }, { lat: bus.lat, lng: bus.lon })
+      .then((r) => {
+        const path = r.geometry || [];
+        const pts = path
+          .map((c) => ({ lat: c[1] as number, lon: c[0] as number }))
+          .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon));
+        if (pts.length < 2) { setSnap({ reg: bus.reg, lat: bus.lat, lon: bus.lon }); return; }
+        if (snapTimer.current) window.clearInterval(snapTimer.current);
+        let i = 0;
+        snapTimer.current = window.setInterval(() => {
+          i++;
+          const p = pts[i];
+          if (!p) { if (snapTimer.current) window.clearInterval(snapTimer.current); snapTimer.current = null; return; }
+          setSnap({ reg: bus.reg, lat: p.lat, lon: p.lon, path });
+        }, 900);
+      })
+      .catch(() => setSnap({ reg: bus.reg, lat: bus.lat, lon: bus.lon }));
+  }, [buses, onlyReg]);
+
+  useEffect(() => () => { if (snapTimer.current) window.clearInterval(snapTimer.current); }, []);
 
   // nearby stops (or a stop search)
   const loadStops = async (q?: string) => {
@@ -270,6 +310,23 @@ export function TransitScreen({ onNavigate }: Props) {
     return r.name;
   }
 
+  /** Plan every leg of a multi-stop journey starting at a clock time. */
+  async function buildLegs(named: string[], start?: string): Promise<Trip> {
+    let clock = start || '';
+    const legs: TripLeg[] = [];
+    for (let i = 0; i < named.length - 1; i++) {
+      const a = named[i];
+      const b = named[i + 1];
+      if (!a || !b) continue;
+      const p = await tgPlan(a, b, clock ? { time: clock } : undefined);
+      if (!p.legs.length) throw new Error(`No TGSRTC bus route found from ${a} to ${b}. Try a nearby stop.`);
+      legs.push({ from: a, to: b, plan: p });
+      if (p.arrive) clock = clockPlus(p.arrive, 10);
+    }
+    const totalMins = legs.reduce((s, l) => s + l.plan.totalMins, 0) + Math.max(0, legs.length - 1) * 10;
+    return { legs, totalMins };
+  }
+
   async function planTrip() {
     const points = [from, ...vias, to].map((s) => s.trim()).filter(Boolean);
     if (points.length < 2) { setTripErr('Enter a start and a destination'); return; }
@@ -277,20 +334,16 @@ export function TransitScreen({ onNavigate }: Props) {
     try {
       const named: string[] = [];
       for (const p of points) named.push(await resolveOrThrow(p));
-      let clock = time;
-      const legs: TripLeg[] = [];
-      for (let i = 0; i < named.length - 1; i++) {
-        const a = named[i];
-        const b = named[i + 1];
-        if (!a || !b) continue;
-        const p = await tgPlan(a, b, clock ? { time: clock } : undefined);
-        if (!p.legs.length) throw new Error(`No TGSRTC bus route found from ${a} to ${b}. Try a nearby stop.`);
-        legs.push({ from: a, to: b, plan: p });
-        if (p.arrive) clock = clockPlus(p.arrive, 10);
+      let start = time;
+      if (arriveBy && time) {
+        // Probe with the target time to learn the duration, then leave earlier.
+        const probe = await buildLegs(named, time);
+        start = clockMinus(time, probe.totalMins);
+        toast.info('Arrive by ' + time, 'Leaving around ' + start + '.');
       }
-      const totalMins = legs.reduce((s, l) => s + l.plan.totalMins, 0) + Math.max(0, legs.length - 1) * 10;
-      setTrip({ legs, totalMins });
-      toast.success('Trip planned', `${legs.length} leg${legs.length === 1 ? '' : 's'} · ${formatMins(totalMins)} total`);
+      const built = await buildLegs(named, start);
+      setTrip(built);
+      toast.success('Trip planned', `${built.legs.length} leg${built.legs.length === 1 ? '' : 's'} · ${formatMins(built.totalMins)} total`);
       haptic();
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Journey planner unavailable';
@@ -450,16 +503,18 @@ export function TransitScreen({ onNavigate }: Props) {
 
   const visibleBuses = activeRoute ? buses.filter((b) => b.route === activeRoute) : buses;
   const routeOf = (b: TGLiveBus) => b.route || crowdRouteOf(b.reg, crowd);
-  const occOf = (b: TGLiveBus) => occupancyOf(b.reg, crowd);
+  const occOf = (b: TGLiveBus) => occupancyOf(b.reg, crowd, { lat: b.lat, lon: b.lon });
+  const myRole = getUser()?.role === 'driver' ? 'driver' : 'passenger';
   // Tapping a route number isolates that bus on the map.
   const shownOnMap = onlyReg ? buses.filter((b) => b.reg === onlyReg) : visibleBuses;
 
   const busMarkers: MapMarker[] = showBuses ? shownOnMap.map((b) => {
-    const pin = { ...b, route: routeOf(b), occupancy: occOf(b) };
+    const at = onlyReg && snap && snap.reg === b.reg ? snap : null;
+    const pin = { ...b, lat: at?.lat ?? b.lat, lon: at?.lon ?? b.lon, route: routeOf(b), occupancy: occOf(b) };
     return {
       id: 'bus-' + b.reg,
-      lat: b.lat,
-      lng: b.lon,
+      lat: pin.lat,
+      lng: pin.lon,
       kind: 'driver' as const,
       label: b.reg,
       html: busPinHtml(pin),
@@ -500,17 +555,21 @@ export function TransitScreen({ onNavigate }: Props) {
       {/* ---------- journey planner ---------- */}
       <div className="card">
         <div className="trip-head">
-          <h2><BusIcon size={18} /> TGSRTC Transit</h2>
+          <h2><BusIcon size={18} /> {t('title', lang)}</h2>
           <span className="badge">Buses + Auto</span>
         </div>
-        <p className="hint">Plan multi-leg bus trips, track live buses, find stops, or combine bus + auto for the last mile.</p>
+        <p className="hint">{t('subtitle', lang)}</p>
+        <div className="chip-row" style={{ margin: '4px 0 8px' }}>
+          <button type="button" className={`chip${lang === 'en' ? ' on' : ''}`} aria-pressed={lang === 'en'} onClick={() => setLang('en')}>English</button>
+          <button type="button" className={`chip${lang === 'te' ? ' on' : ''}`} aria-pressed={lang === 'te'} onClick={() => setLang('te')}>తెలుగు</button>
+        </div>
 
         <div className="field-row single" style={{ marginBottom: 8 }}>
-          <ClearInput value={from} onChange={setFrom} placeholder="From (e.g. Charminar)" aria-label="From" />
+          <ClearInput value={from} onChange={setFrom} placeholder={t('from', lang)} aria-label="From" />
           <button type="button" className="btn icon small" aria-label="Use my location for From" onClick={() => void useMyLocation('from')}><PinIcon size={14} /></button>
         </div>
         <div className="field-row single" style={{ marginBottom: 8 }}>
-          <ClearInput value={to} onChange={setTo} placeholder="To (e.g. Uppal, ECIL, Secunderabad)" aria-label="To" />
+          <ClearInput value={to} onChange={setTo} placeholder={t('to', lang)} aria-label="To" />
           <button type="button" className="btn icon small" aria-label="Use my location for To" onClick={() => void useMyLocation('to')}><PinIcon size={14} /></button>
         </div>
 
@@ -522,16 +581,38 @@ export function TransitScreen({ onNavigate }: Props) {
         ))}
         {vias.length < 3 && (
           <div className="field-row single" style={{ marginBottom: 8 }}>
-            <ClearInput value={viaInput} onChange={setViaInput} onKeyDown={(e) => { if (e.key === 'Enter') addVia(); }} placeholder="Via (optional) — e.g. Uppal" aria-label="Via place" />
-            <button type="button" className="btn ghost small" onClick={addVia} disabled={!viaInput.trim()}><PlusIcon size={13} /> Add</button>
+            <ClearInput value={viaInput} onChange={setViaInput} onKeyDown={(e) => { if (e.key === 'Enter') addVia(); }} placeholder={t('via', lang)} aria-label="Via place" />
+            <button type="button" className="btn ghost small" onClick={addVia} disabled={!viaInput.trim()}><PlusIcon size={13} /> {t('add', lang)}</button>
           </div>
         )}
 
+        <div className="chip-row" style={{ marginBottom: 6 }}>
+          <button type="button" className={`chip${arriveBy ? '' : ' on'}`} aria-pressed={!arriveBy} onClick={() => setArriveBy(false)}>{t('leaveNow', lang)}</button>
+          <button type="button" className={`chip${arriveBy ? ' on' : ''}`} aria-pressed={arriveBy} onClick={() => setArriveBy(true)}>{t('arriveBy', lang)}</button>
+          {commutes.map((c) => (
+            <span key={c.id} className="via-chip">
+              <button type="button" className="commute-btn" onClick={() => { setFrom(c.from); setTo(c.to); setVias(c.vias); toast.info('Commute loaded', c.name); }}>
+                {c.name}
+              </button>
+              <button type="button" aria-label={`Remove ${c.name}`} onClick={() => { removeCommute(c.id); setCommutes(loadCommutes()); }}><XIcon size={12} /></button>
+            </span>
+          ))}
+        </div>
+
         <div className="field-row single" style={{ marginBottom: 8 }}>
-          <input type="time" value={time} onChange={(e) => setTime(e.target.value)} placeholder="Leave at" aria-label="Leave at" />
-          <BusyButton className="primary" busy={tripBusy} busyLabel="Planning…" onClick={() => void planTrip()}>Plan trip</BusyButton>
+          <input type="time" value={time} onChange={(e) => setTime(e.target.value)} placeholder={arriveBy ? 'Arrive by' : 'Leave at'} aria-label={arriveBy ? 'Arrive by' : 'Leave at'} />
+          <BusyButton className="primary" busy={tripBusy} busyLabel={t('planning', lang)} onClick={() => void planTrip()}>{t('planTrip', lang)}</BusyButton>
           {time && <button type="button" className="btn ghost small" onClick={() => setTime('')}>Clear</button>}
         </div>
+        {from.trim() && to.trim() && (
+          <div className="row" style={{ marginBottom: 8 }}>
+            <button type="button" className="btn ghost small" onClick={() => {
+              saveCommute({ from: from.trim(), to: to.trim(), vias });
+              setCommutes(loadCommutes());
+              toast.success('Commute saved', 'One tap loads it next time.');
+            }}>Save as my commute</button>
+          </div>
+        )}
         {locNote && <p className="hint" style={{ fontSize: 12 }}>{locNote}</p>}
         {tripErr && <p className="hint error" role="alert">{tripErr}</p>}
 
@@ -576,18 +657,18 @@ export function TransitScreen({ onNavigate }: Props) {
       {/* ---------- live map ---------- */}
       <div className="card">
         <div className="trip-head">
-          <h3><RouteIcon size={16} /> Live map</h3>
+          <h3><RouteIcon size={16} /> {t('liveMap', lang)}</h3>
           <span className="badge">{searchCenter ? 'Around search' : userPos ? 'Near you' : 'Hyderabad'}</span>
         </div>
 
         <div className="field-row single" style={{ marginBottom: 6 }}>
-          <ClearInput value={smartQuery} onChange={setSmartQuery} onKeyDown={(e) => { if (e.key === 'Enter') void runSmart(); }} placeholder='Smart search: "8A live", "buses near Uppal", "from Charminar to Uppal"' aria-label="Smart search" />
+          <ClearInput value={smartQuery} onChange={setSmartQuery} onKeyDown={(e) => { if (e.key === 'Enter') void runSmart(); }} placeholder={t('smartSearch', lang) + ': "8A live", "buses near Uppal"'} aria-label="Smart search" />
           <button type="button" className="btn ghost small" onClick={() => void runSmart()} disabled={!smartQuery.trim()}>Go</button>
         </div>
         <p className="hint" style={{ fontSize: 11, margin: '0 0 6px' }}>Smart search understands route numbers, places and “from X to Y”.</p>
 
         <div className="field-row single" style={{ marginBottom: 6 }}>
-          <ClearInput value={mapQuery} onChange={setMapQuery} onKeyDown={(e) => { if (e.key === 'Enter') void searchMap(); }} placeholder="Search a place on the map (e.g. Uppal, ECIL)" aria-label="Search map" />
+          <ClearInput value={mapQuery} onChange={setMapQuery} onKeyDown={(e) => { if (e.key === 'Enter') void searchMap(); }} placeholder={t('searchPlace', lang)} aria-label="Search map" />
           <button type="button" className="btn ghost small" onClick={() => void searchMap()} disabled={!mapQuery.trim() || mapBusy}>{mapBusy ? '…' : 'Search'}</button>
           {(searchCenter || userPos) && (
             <button type="button" className="btn ghost small" onClick={() => { setSearchCenter(null); toast.info('Back to your location'); }}>Near me</button>
@@ -629,7 +710,7 @@ export function TransitScreen({ onNavigate }: Props) {
           </div>
         )}
 
-        <MapView controls autoFit={false} center={mapCenter} markers={allMarkers} height={380} zoom={13} theme={theme} focusId={focusId} />
+        <MapView controls autoFit={false} center={mapCenter} markers={allMarkers} route={snap?.path} height={380} zoom={13} theme={theme} focusId={focusId} />
 
         <div className="map-legend">
           <span><i className="lg-bus" /> Live bus</span>
@@ -713,9 +794,8 @@ export function TransitScreen({ onNavigate }: Props) {
           const rt = routeOf(selectedBus);
           const occ = OCCUPANCY_META[occOf(selectedBus)];
           const suggestions = routeSuggestions(selectedBus.reg, crowd);
-          const occBd = occupancyBreakdown(selectedBus.reg, crowd);
+          const occBd = occupancyBreakdown(selectedBus.reg, crowd, { lat: selectedBus.lat, lon: selectedBus.lon });
           const routeBd = routeBreakdown(selectedBus.reg, crowd);
-          const pos = userPos ? { lat: userPos.lat, lon: userPos.lng } : undefined;
           return (
           <div className="bus-detail">
             <div className="bus-detail-head">
@@ -753,8 +833,8 @@ export function TransitScreen({ onNavigate }: Props) {
               <div className="occ-btns">
                 {(['seats', 'busy', 'full'] as Occupancy[]).map((o) => (
                   <button key={o} type="button" className={`occ-btn${o}${occOf(selectedBus) === o ? ' on' : ''}`} onClick={() => {
-                    setCrowd(voteOccupancy(selectedBus.reg, o));
-                    void shareVote(selectedBus.reg, pos).then((ok) =>
+                    setCrowd(voteOccupancy(selectedBus.reg, o, { pos: { lat: selectedBus.lat, lon: selectedBus.lon }, role: myRole }));
+                    void shareVote(selectedBus.reg, { lat: selectedBus.lat, lon: selectedBus.lon }).then((ok) =>
                       ok ? toast.success('Shared with everyone', OCCUPANCY_META[o].label) : toast.info('Saved on this device', 'It will be shared when the backend is reachable.'));
                     haptic();
                   }}>
@@ -762,9 +842,10 @@ export function TransitScreen({ onNavigate }: Props) {
                   </button>
                 ))}
               </div>
+              {myRole === 'driver' && <p className="hint" style={{ fontSize: 11 }}>Driver account: your confirmation counts 2.5×.</p>}
               {occBd.total > 0 ? (
                 <div className="conf">
-                  <div className="conf-head"><span>{occBd.total} report{occBd.total === 1 ? '' : 's'} · {occBd.confidence}% agree</span><b>{OCCUPANCY_META[(occBd.leader as Occupancy) || 'none'].short}</b></div>
+                  <div className="conf-head"><span>{occBd.total} report{occBd.total === 1 ? '' : 's'} · {occBd.confidence}% agree{occBd.percentile != null ? ` · top ${Math.max(1, 100 - occBd.percentile)}%` : ''}</span><b>{OCCUPANCY_META[(occBd.leader as Occupancy) || 'none'].short}</b></div>
                   <div className="conf-bar"><i style={{ width: `${occBd.confidence}%`, background: OCCUPANCY_META[(occBd.leader as Occupancy) || 'none'].color }} /></div>
                 </div>
               ) : (
@@ -775,8 +856,8 @@ export function TransitScreen({ onNavigate }: Props) {
                 <ClearInput value={suggestDraft} onChange={setSuggestDraft} placeholder="Missing route no.? Suggest it" aria-label="Suggest route number" />
                 <button type="button" className="btn ghost small" disabled={!suggestDraft.trim()} onClick={() => {
                   const r = suggestDraft.trim().toUpperCase();
-                  setCrowd(suggestRoute(selectedBus.reg, r));
-                  void shareVote(selectedBus.reg, pos).then((ok) =>
+                  setCrowd(suggestRoute(selectedBus.reg, r, { lat: selectedBus.lat, lon: selectedBus.lon }, myRole));
+                  void shareVote(selectedBus.reg, { lat: selectedBus.lat, lon: selectedBus.lon }).then((ok) =>
                     ok ? toast.success('Route shared', `${r} is visible to everyone.`) : toast.info('Saved on this device', 'It will be shared when the backend is reachable.'));
                   setSuggestDraft('');
                   haptic();
@@ -868,7 +949,7 @@ export function TransitScreen({ onNavigate }: Props) {
       {/* ---------- stops ---------- */}
       <div className="card">
         <div className="trip-head">
-          <h3><BusStopIcon size={16} /> Bus stops</h3>
+          <h3><BusStopIcon size={16} /> {t('stops', lang)}</h3>
           <button type="button" className="btn ghost small" onClick={() => void loadStops()}>Refresh</button>
         </div>
         <div className="field-row single" style={{ marginBottom: 8 }}>
@@ -882,6 +963,7 @@ export function TransitScreen({ onNavigate }: Props) {
               <div className="stop-pin" style={{ flexShrink: 0 }}>S</div>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div className="bus-row-reg">{s.name}</div>
+                {lang === 'te' && placeTe(s.name) && <div className="bus-row-te">{placeTe(s.name)}</div>}
                 <div className="bus-row-sub">{s.routes.length ? s.routes.slice(0, 6).join(', ') : 'tap for departures'}</div>
               </div>
             </div>
