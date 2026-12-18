@@ -1192,6 +1192,14 @@ function doPost(e) {
   return handle(params, payload);
 }
 
+// Compatibility shim: the editor (or an old trigger) may still point at the
+// default `myFunction`, which shows "Attempted to execute myFunction, but it
+// was deleted." This harmless health check keeps that reference working.
+// Run setupAll() once instead for real setup.
+function myFunction() {
+  return { ok: true, now: now(), app: 'MetrePi' };
+}
+
 function handle(params, payload) {
   payload = payload || {};
   var action = params.action || payload.action || 'ping';
