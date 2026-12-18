@@ -86,6 +86,7 @@ export function NearbyScreen({ onNavigate }: Props) {
               center={center}
               markers={toPresenceMarkers(entries, { meId: myId, driverActionLabel: 'Request this driver' })}
               height={300}
+              theme="warm"
               onMarkerAction={(driverId) => {
                 const d = entries.find((e) => e.driverId === driverId);
                 if (d) requestDriver(d);

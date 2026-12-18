@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { MapView } from '../components/MapView';
 import type { MapMarker, MapTheme } from '../components/MapView';
-import { BusIcon, BusStopIcon, PinIcon, ClockIcon, TrainIcon, PlusIcon, XIcon, RouteIcon, AlertIcon, BellIcon, CarIcon, SparkIcon } from '../components/Icons';
+import { BusIcon, BusStopIcon, PinIcon, ClockIcon, TrainIcon, PlusIcon, XIcon, RouteIcon, AlertIcon, BellIcon, CarIcon, SparkIcon, BrainIcon } from '../components/Icons';
 import { BusyButton, ClearInput } from '../components/ui';
 import { toast, haptic } from '../lib/toast';
 import {
@@ -13,7 +13,7 @@ import type { Tab } from '../components/BottomNav';
 
 interface Props { onNavigate?: (t: Tab) => void }
 
-import { busPinHtml, busPopupHtml, sleepPopupHtml, stopPopupHtml, gpsAge } from '../lib/busMap';
+import { busPinHtml, busPopupHtml, sleepPopupHtml, stopPopupHtml, gpsAge, distanceM, distLabel } from '../lib/busMap';
 import {
   loadCrowd, suggestRoute, voteOccupancy, crowdRouteOf, occupancyOf,
   routeSuggestions, todaySummary, OCCUPANCY_META, syncCrowd, shareVote,
@@ -26,6 +26,9 @@ import { getRoute } from '../lib/osrm';
 import { loadCommutes, saveCommute, removeCommute, matchCommute, recordCommuteResult, weekStats } from '../lib/commutes';
 import { addHandoff, loadHandoffs, removeHandoff, updateHandoff } from '../lib/handoff';
 import type { Handoff } from '../lib/handoff';
+import { addRoutes, suggestRoutes } from '../lib/routeCatalog';
+import { recommendMode } from '../lib/modeAI';
+import { askCallAI } from '../lib/ai';
 import { useLang, t, placeTe } from '../lib/i18n';
 import type { Commute } from '../lib/commutes';
 import { loadReminders, addReminder, removeReminder } from '../lib/reminders';
@@ -126,6 +129,11 @@ export function TransitScreen({ onNavigate }: Props) {
   const [arriveBy, setArriveBy] = useState(false);
   const [handoffs, setHandoffs] = useState<Handoff[]>(() => loadHandoffs());
   const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
+  const [routeSug, setRouteSug] = useState<string[]>([]);
+  const [busNearStops, setBusNearStops] = useState<TGStop[]>([]);
+  const [aiQ, setAiQ] = useState('');
+  const [aiA, setAiA] = useState('');
+  const [aiBusy, setAiBusy] = useState(false);
   const [snap, setSnap] = useState<{ reg: string; lat: number; lon: number; path?: number[][] } | null>(null);
   const snapPrev = useRef<{ reg: string; lat: number; lon: number } | null>(null);
   const snapTimer = useRef<number | null>(null);
@@ -262,6 +270,7 @@ export function TransitScreen({ onNavigate }: Props) {
       const at = searchCenter ?? userPos ?? TGSRC_CENTER;
       const s = await tgStops(q || undefined, q ? undefined : at.lat, q ? undefined : at.lng, 30);
       setStops(s);
+      addRoutes(s.flatMap((x) => x.routes));
       setStopsErr('');
     } catch (e) {
       setStopsErr(e instanceof Error ? e.message : 'Stops unavailable');
@@ -277,6 +286,16 @@ export function TransitScreen({ onNavigate }: Props) {
       .catch(() => { /* advisories are optional */ });
     return () => { alive = false; };
   }, []);
+
+  // Which stations is the selected bus near right now?
+  useEffect(() => {
+    if (!selectedBus) { setBusNearStops([]); return; }
+    let alive = true;
+    tgStops(undefined, selectedBus.lat, selectedBus.lon, 3)
+      .then((list) => { if (alive) setBusNearStops(list); })
+      .catch(() => { /* offline */ });
+    return () => { alive = false; };
+  }, [selectedBus?.reg, selectedBus?.lat, selectedBus?.lon]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // departures for the selected stop
   useEffect(() => {
@@ -355,6 +374,7 @@ export function TransitScreen({ onNavigate }: Props) {
       }
       const built = await buildLegs(named, start);
       setTrip(built);
+      addRoutes(built.legs.flatMap((l) => l.plan.legs.filter((x) => x.route).map((x) => x.route!)));
       toast.success('Trip planned', `${built.legs.length} leg${built.legs.length === 1 ? '' : 's'} · ${formatMins(built.totalMins)} total`);
       haptic();
       // Commute Arena: compare this run with your saved commute.
@@ -384,11 +404,14 @@ export function TransitScreen({ onNavigate }: Props) {
     toast.info(`Via ${v} added`, 'The trip will stop there between legs.');
   }
 
-  function trackRoute() {
-    const r = routeInput.trim().toUpperCase();
+  function trackRoute(routeArg?: string) {
+    const r = (routeArg || routeInput).trim().toUpperCase();
     if (!r) return;
-    if (trackedRoutes.includes(r)) { toast.info(`Route ${r} already tracked`); return; }
+    addRoutes([r]);
+    setRouteSug([]);
+    if (trackedRoutes.includes(r)) { setActiveRoute(r); toast.info(`Route ${r} already tracked`); return; }
     setTrackedRoutes((x) => [...x, r]);
+    setActiveRoute(r);
     setRouteInput('');
     toast.success(`Tracking route ${r}`, 'Its buses now show the route number on the map.');
     haptic();
@@ -513,6 +536,19 @@ export function TransitScreen({ onNavigate }: Props) {
     }
   }
 
+  async function askBusAI() {
+    if (!selectedBus || !aiQ.trim() || aiBusy) return;
+    setAiBusy(true); setAiA('');
+    try {
+      const near = busNearStops[0];
+      const ctx = `Bus registration ${selectedBus.reg}, route ${routeOf(selectedBus) || 'unknown'}, speed ${selectedBus.speed ?? 0} km/h, GPS age ${selectedBus.fix ?? 0} seconds, occupancy ${OCCUPANCY_META[occOf(selectedBus)].label}, near ${near ? near.name : 'unknown stop'} in Hyderabad, India.`;
+      const ans = await askCallAI(`You are MetrePi's bus assistant in Hyderabad. Context: ${ctx} Question: ${aiQ}. Answer in 1-3 short sentences, plain English.`);
+      setAiA(ans);
+    } catch (e) {
+      toast.error('AI unavailable', e instanceof Error ? e.message : 'Try again.');
+    } finally { setAiBusy(false); }
+  }
+
   async function openTimeline(route: string, stopName: string) {
     setTimelineErr('');
     try {
@@ -605,6 +641,17 @@ export function TransitScreen({ onNavigate }: Props) {
   const updatedLabel = updatedAt ? new Date(updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
   const crowdSummary = todaySummary(crowd);
   const activeReminders = reminders.filter((r) => !r.done);
+  const modeAdvice = (() => {
+    if (!trip) return null;
+    const first = trip.legs[0];
+    const last = trip.legs[trip.legs.length - 1];
+    const saved = first && last ? matchCommute(first.from, last.to, commutes) : undefined;
+    const hist = saved?.history || [];
+    const avg = hist.length ? hist.reduce((sum, h) => sum + h.mins, 0) / hist.length : undefined;
+    const walk = trip.legs.reduce((sum, l) => sum + l.plan.legs.filter((x) => x.mode === 'walk').reduce((a, x) => a + x.mins, 0), 0);
+    return recommendMode({ hour: new Date().getHours(), busLegs: trip.legs.reduce((sum, l) => sum + l.plan.buses, 0), totalMins: trip.totalMins, walkMins: walk, hasRoute: true, savedAvgMins: avg });
+  })();
+  const nearCount = buses.filter((b) => (b.distance ?? Infinity) < 2000).length;
 
   return (
     <div className="screen">
@@ -679,6 +726,15 @@ export function TransitScreen({ onNavigate }: Props) {
               <span><b>{trip.legs.reduce((s, l) => s + l.plan.buses, 0)}</b> buses</span>
               <span><b>{trip.legs.length - 1}</b> transfers</span>
             </div>
+            {modeAdvice && (
+              <div className={`mode-advice ${modeAdvice.mode}`}>
+                <div className="mode-head"><SparkIcon size={13} /> <b>{modeAdvice.title}</b></div>
+                <ul>{modeAdvice.why.map((w, i) => <li key={i}>{w}</li>)}</ul>
+                {modeAdvice.mode !== 'bus' && (
+                  <button type="button" className="btn ghost small" onClick={() => onNavigate?.('ride')}>Book an auto</button>
+                )}
+              </div>
+            )}
             {trip.legs.map((leg, li) => (
               <div key={`${leg.from}-${leg.to}-${li}`} className="trip-leg">
                 <div className="trip-leg-head">
@@ -777,7 +833,7 @@ export function TransitScreen({ onNavigate }: Props) {
       <div className="card">
         <div className="trip-head">
           <h3><RouteIcon size={16} /> {t('liveMap', lang)}</h3>
-          <span className="badge">{searchCenter ? 'Around search' : userPos ? 'Near you' : 'Hyderabad'}</span>
+          <span className="badge">{nearCount} within 2 km · {searchCenter ? 'search' : userPos ? 'near you' : 'Hyderabad'}</span>
         </div>
 
         <div className="field-row single" style={{ marginBottom: 6 }}>
@@ -846,8 +902,29 @@ export function TransitScreen({ onNavigate }: Props) {
         {busesErr && <p className="hint error" role="alert">{busesErr}</p>}
 
         <div className="field-row single" style={{ marginBottom: 8 }}>
-          <ClearInput value={routeInput} onChange={setRouteInput} onKeyDown={(e) => { if (e.key === 'Enter') trackRoute(); }} placeholder="Track a route no. (e.g. 8A)" aria-label="Track route" />
-          <button type="button" className="btn ghost small" onClick={trackRoute} disabled={!routeInput.trim()}>Track</button>
+          <span className="route-input-wrap">
+            <ClearInput
+              value={routeInput}
+              onChange={(v) => { setRouteInput(v); setRouteSug(suggestRoutes(v)); }}
+              onFocus={() => setRouteSug(suggestRoutes(routeInput))}
+              onKeyDown={(e) => { if (e.key === 'Enter') trackRoute(); if (e.key === 'Escape') setRouteSug([]); }}
+              placeholder="Track a route no. (e.g. 8A)"
+              aria-label="Track route"
+            />
+            {routeSug.length > 0 && (
+              <ul className="route-sug" role="listbox" aria-label="Route suggestions">
+                {routeSug.map((r) => (
+                  <li key={r}>
+                    <button type="button" role="option" aria-selected={false} onClick={() => trackRoute(r)}>
+                      <span className="route-chip" style={{ minWidth: 28 }}>{r}</span>
+                      <span>Track route {r}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </span>
+          <button type="button" className="btn ghost small" onClick={() => trackRoute()} disabled={!routeInput.trim()}>Track</button>
           <select value={radiusKm} onChange={(e) => setRadiusKm(Number(e.target.value))} aria-label="Search radius">
             {[5, 15, 25, 60].map((r) => <option key={r} value={r}>{r} km</option>)}
           </select>
@@ -922,7 +999,10 @@ export function TransitScreen({ onNavigate }: Props) {
               <span className="route-badge">{rt || 'Bus'}</span>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <b>{rt ? `Route ${rt}` : 'City bus'}</b>
-                <div className="hint" style={{ margin: 0, fontSize: 12 }}>{occ.label}{rt && !selectedBus.route ? ' · route from crowd' : ''}</div>
+                <div className="hint" style={{ margin: 0, fontSize: 12 }}>
+                  {occ.label}{rt && !selectedBus.route ? ' · route from crowd' : ''}
+                  {busNearStops[0] ? ` · near ${busNearStops[0].name}` : ''}
+                </div>
               </div>
               <span className="bus-card-live"><i className="live-dot" /> live</span>
               <button type="button" className="icon-btn" aria-label="Close bus details" onClick={() => setSelectedBus(null)}><XIcon size={14} /></button>
@@ -932,6 +1012,11 @@ export function TransitScreen({ onNavigate }: Props) {
               <span className="speed-chip">{selectedBus.speed != null ? Math.round(selectedBus.speed) + ' km/h' : 'stopped'}</span>
               <span className="hint" style={{ margin: 0 }}>GPS {selectedBus.fix != null ? gpsAge(selectedBus.fix) : 'live'}</span>
             </div>
+            {busNearStops.length > 0 && (
+              <p className="hint" style={{ fontSize: 12, margin: '0 0 6px' }}>
+                Currently near: {busNearStops.slice(0, 2).map((st) => `${st.name} (${distLabel(distanceM({ lat: selectedBus.lat, lon: selectedBus.lon }, { lat: st.lat, lon: st.lon }))})`).join(' · ')}
+              </p>
+            )}
             <div className="bus-detail-actions">
               <BusyButton className="primary" onClick={() => followBus(selectedBus)}>Follow this bus</BusyButton>
               <button type="button" className="btn ghost small" onClick={() => {
@@ -946,6 +1031,14 @@ export function TransitScreen({ onNavigate }: Props) {
                 else toast.error('Could not copy');
                 haptic();
               }}>Copy position</button>
+              <button type="button" className="btn ghost small" onClick={() => {
+                const lat = selectedBus.lat.toFixed(5);
+                const lon = selectedBus.lon.toFixed(5);
+                const link = `https://maps.reclaim.city/tgsrtc/?stop=${lat},${lon}`;
+                if (navigator.share) { void navigator.share({ title: `Bus ${routeOf(selectedBus) || selectedBus.reg}`, text: `Live bus position ${lat}, ${lon}`, url: link }).catch(() => {}); return; }
+                if (navigator.clipboard?.writeText) void navigator.clipboard.writeText(link).then(() => toast.success('Live link copied', link)).catch(() => toast.error('Could not copy'));
+                else toast.error('Could not share');
+              }}>Share</button>
             </div>
 
             <div className="crowd-box">
@@ -1001,6 +1094,15 @@ export function TransitScreen({ onNavigate }: Props) {
                     </button>
                   ))}
                 </div>
+              </div>
+
+              <div className="ai-bus">
+                <div className="crowd-label"><BrainIcon size={12} /> Ask AI about this bus</div>
+                <div className="field-row single">
+                  <ClearInput value={aiQ} onChange={setAiQ} onKeyDown={(e) => { if (e.key === 'Enter') void askBusAI(); }} placeholder="e.g. Is it heading towards Uppal?" aria-label="Ask AI about this bus" />
+                  <button type="button" className="btn ghost small" disabled={!aiQ.trim() || aiBusy} onClick={() => void askBusAI()}>{aiBusy ? '…' : 'Ask'}</button>
+                </div>
+                {aiA && <p className="ai-answer">{aiA}</p>}
               </div>
             </div>
 

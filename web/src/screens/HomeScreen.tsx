@@ -222,6 +222,7 @@ export function HomeScreen({ name, history: historyProp, onNavigate, onRateSaved
               })) : []),
           ]}
           height={260}
+          theme="warm"
           onMarkerAction={(driverId) => {
             const d = presenceEntries.find((e) => e.driverId === driverId);
             if (d) requestDriver(d);
