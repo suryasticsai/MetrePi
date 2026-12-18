@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { BrainIcon, SparkIcon } from '../components/Icons';
+import { BrainIcon, SparkIcon, CopyIcon } from '../components/Icons';
 import { BusyButton, ClearInput } from '../components/ui';
 import { toast } from '../lib/toast';
 import { askAI, askLocally } from '../lib/ai';
@@ -129,8 +129,16 @@ export function AIScreen(_props: Props) {
               <div key={entry.id} style={{ border: '1px solid var(--border)', borderRadius: 10, padding: 10, background: entry.error ? '#fdf0f0' : 'var(--bg)' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, marginBottom: 4 }}>
                   <span style={{ fontWeight: 700, fontSize: 13 }}>{entry.q}</span>
-                  <span style={{ fontSize: 11, color: 'var(--muted)', whiteSpace: 'nowrap' }}>
-                    {entry.pending ? 'thinking…' : entry.source === 'local' ? 'Local' : entry.source === 'transit' ? 'Transit' : entry.source === 'ai' ? 'AI' : 'Table'}
+                  <span style={{ display: 'flex', gap: 4, alignItems: 'center', whiteSpace: 'nowrap' }}>
+                    <span style={{ fontSize: 11, color: 'var(--muted)' }}>
+                      {entry.pending ? 'thinking…' : entry.source === 'local' ? 'Local' : entry.source === 'transit' ? 'Transit' : entry.source === 'ai' ? 'AI' : 'Table'}
+                    </span>
+                    {!entry.pending && entry.a ? (
+                      <button type="button" className="icon-btn" aria-label="Copy answer" title="Copy answer" onClick={() => {
+                        if (navigator.clipboard?.writeText) void navigator.clipboard.writeText(entry.a).then(() => toast.success('Answer copied')).catch(() => toast.error('Could not copy'));
+                        else toast.error('Could not copy');
+                      }}><CopyIcon size={12} /></button>
+                    ) : null}
                   </span>
                 </div>
                 <div style={{ whiteSpace: 'pre-wrap', fontSize: 13, marginBottom: entry.table ? 6 : 0 }}>{entry.a}</div>

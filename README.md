@@ -107,15 +107,31 @@
 - 💌 OTPs by email only — never flashed on screen, never by SMS
 - 🌗 Matte minimal UI, dark mode, installable PWA, refresh buttons everywhere data moves
 
-### 🚌 Transit — Hyderabad TGSRTC (buses)
+### 🚌 Transit, maps & travel planner (Hyderabad / Telangana TGSRTC)
 
-- 🗺️ **Live TGSRTC buses on the map** — every bus moving live in Hyderabad & Telangana, coloured by service (City Ordinary, Metro Express, Pushpak, Pallevelugu, and more)
-- 🛣️ **Journey planner** — "Koti to Hitech City at 9 AM" with walks, changes, waits and fare vs auto side-by-side
-- 🚏 **Bus stops & departures** — nearest stops, routes served, and when each bus arrives
-- 🔄 **Bus + auto combo** — take the bus for the long leg, auto for the last mile; compare cost and time before you commit
-- 📊 **Traffic alerts** — diversions, road closures and congestion hotspots from Hyderabad traffic police
+- 🗺️ **GPS-first live map** — buses around *you* (not a fixed city centre), warm / clean / dark map styles, layer toggles (buses, stops, parked), place search and a **Near me** reset
+- 🚍 **Moving bus pins** — top-view buses that glide between GPS fixes, rotate to their heading, carry the **route number** (or the **π** mark when the route is unknown) and are coloured by crowd-reported occupancy
+- 🙋 **Tap for details** — speed, GPS age, nearest stations, copyable coordinates, a shareable live link, and **only this bus** isolation
+- 🔢 **Route type-ahead** — type `8` and pick from `8, 8A, 8B, 80…`; the catalogue grows from every stop, plan and tracked route
+- 🧭 **Smart search** — one box for `8A live`, `buses near Uppal`, `stops near Charminar`, `from Charminar to Uppal`
+- 🧳 **Multi-leg travel planner** — via points, leave-now / arrive-by, transfers, per-leg booking shortcuts and a **Bus / Auto / Both** recommendation with reasons
+- 👥 **Crowd-sourced bus data** — passengers suggest missing route numbers and vote how full a bus is; reports are **reputation-weighted**, scored with an agreement percentile, expire when the bus moves, and sync through the backend
+- 🔔 **Bus reminders** — a notification when a watched bus is 500 m / 1 km / 2 km away
+- 🤝 **Bus-to-Auto handoff** — watch your bus, get pinged before your stop, then book an auto with pickup and drop prefilled
+- 🏟️ **Commute Arena** — saved commutes compete: best time, last time, weekly wrapped
+- 🕑 **Route timeline** — every stop from where you are, vertical or horizontal
+- 🚧 **Road advisories** from Hyderabad traffic police
+- 📶 **Offline city graph** — stops, routes, departures and plans are cached, so the app keeps working when the network drops
+- 🗣️ **English / తెలుగు** labels and place names on the transit screens
 
 > Bus data from [reclaim.city TGSRTC](https://maps.reclaim.city/tgsrtc/) — free, open, no login, works in any phone browser. Credit: reclaim.city.
+
+### 🛍️ Nearby services
+
+- **Real places from OpenStreetMap** around your GPS (pharmacy, grocery, meat shop, laundry, electrician, plumber…) with category filters and map pins
+- **Shared listings** from the backend, with phone / WhatsApp contact
+- **Chat threads**, **bookings** (request → accept / decline → complete) and **UPI payment links**
+- Smart form: category hints plus **AI-generated indicator tags** ("24×7", "Home delivery"…) saved with the listing
 
 ---
 
@@ -159,7 +175,7 @@ State machine, faithfully implemented in both apps:
 
 ```text
 REQUESTED → QR_GENERATED → DRIVER_JOINED → OFFERED ⇄ COUNTERED → AGREED → IN_PROGRESS → COMPLETED
-                                  └─ EXPIRED (QR 5 min · offer 60 s · 3 rounds max) ─┘
+                                  └─ EXPIRED (QR 5 min · offer 60 s · unlimited counter rounds) ─┘
 ```
 
 ---
@@ -188,7 +204,7 @@ cd MetrePi/web
 pnpm install
 pnpm dev          # → http://localhost:5173
 pnpm typecheck    # strict TS, zero errors expected
-pnpm test         # fare · negotiation · geo · chat · QR links · sync
+pnpm test         # 105 tests: fare · negotiation · geo · chat · QR · sync · transit · crowd · commutes · services · i18n
 pnpm build        # → web/dist
 ```
 
@@ -240,18 +256,18 @@ MetrePi/
 
 ---
 
-## 🤖 AI coming next
+## 🤖 AI assistant
 
-MetrePi is designed to run fully on static GitHub Pages, so AI runs through our own CDN wrapper — no model weights, no server, no keys shipped to the browser.
+Local-first: MetrePi answers from your own data first, then falls back to our CDN wrapper. No model weights and no keys ship to the browser.
 
-Planned AI features:
+- **Trips, drivers, fares** — "who drove the most trips this month?"
+- **Transit brain** — plans bus journeys, explains live routes, handles budgets ("₹50 to ECIL") and answers occupancy questions
+- **Bus Q&A on the map** — ask about the selected bus (direction, nearest station…)
+- **Mode picker** — Bus / Auto / Both, explained from the hour, walking, budget and your commute history
+- **Smart transit search** and **service indicator suggestions**
+- Clear chat, copyable answers, and source badges (Local / Transit / AI / Table)
 
-- **Smart fare advisor** — suggests a fair ₹/km based on time of day, route history, and typical negotiated rates for your pickup→drop
-- **Bus vs auto comparator** — "Bus ₹40, 45 min vs Auto ₹120, 20 min" with TGSRTC live data side-by-side
-- **Unfair-fare flag** — warns if a driver quotes well above the usual band for that route
-- **Voice/text booking** — type "I need to go to Hitech City under ₹150" and the app pre-fills your ride
-
-All AI calls go through our CDN wrapper — the static frontend never touches model keys directly.
+All AI calls go through our CDN wrapper.
 
 ---
 
@@ -263,8 +279,14 @@ All AI calls go through our CDN wrapper — the static frontend never touches mo
 - [ ] 🔁 TURN relay so P2P survives CGNAT everywhere
 - [ ] 🏙️ Multi-city fare bands + driver earnings dashboard
 - [ ] 📅 Scheduled rides · ⚖️ dispute flow · 🌐 regional languages (తెలుగు · हिन्दी · ಕನ್ನಡ)
+- [x] 🤖 AI assistant: transit answers, bus Q&A, mode picker, smart search, service indicators
+- [x] 👥 Crowd-sourced route numbers + occupancy with reputation weighting
+- [x] 🤝 Bus-to-Auto handoff · 🏟️ Commute Arena · 📶 offline city cache
+- [x] 🛍️ Nearby services marketplace (chat · bookings · UPI)
+- [x] 🗣️ English / తెలుగు transit labels
 - [ ] 🚌 TGSRTC multi-city expansion beyond Hyderabad
-- [ ] 🤖 AI fare advisor + voice booking via CDN wrapper
+- [ ] 🎙️ Voice booking and full-app regional languages
+- [ ] 🔔 True background push (needs a push server)
 
 ---
 

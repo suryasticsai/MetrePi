@@ -58,3 +58,4 @@ export const LocateIcon = (p: Props) => <Svg {...p}><circle cx="12" cy="12" r="3
 export const SwapIcon = (p: Props) => <Svg {...p}><path d="M7 4v13M4 14l3 3 3-3M17 20V7M14 10l3-3 3 3" /></Svg>;
 export const ExpandIcon = (p: Props) => <Svg {...p}><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5" /></Svg>;
 export const CompressIcon = (p: Props) => <Svg {...p}><path d="M4 9h5V4M20 9h-5V4M4 15h5v5M20 15h-5v5" /></Svg>;
+export const CopyIcon = (p: Props) => <Svg {...p}><rect x="9" y="9" width="12" height="12" rx="2" /><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1" /></Svg>;

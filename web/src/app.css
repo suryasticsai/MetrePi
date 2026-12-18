@@ -630,6 +630,10 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 .map-toolbar { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin: 6px 0 2px; }
 .map-toolbar-gap { width: 6px; }
+.conn-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; margin-left: auto; color: var(--muted); }
+.conn-chip i { width: 6px; height: 6px; border-radius: 50%; background: #16a34a; }
+.conn-chip.off { color: #cf222e; }
+.conn-chip.off i { background: #cf222e; }
 .chip {
   border: 1px solid var(--border); background: var(--bg); color: var(--fg); border-radius: 999px;
   padding: 5px 10px; font: 700 11px/1 ui-sans-serif, system-ui, sans-serif; cursor: pointer;

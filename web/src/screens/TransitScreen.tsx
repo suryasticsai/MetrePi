@@ -861,6 +861,7 @@ export function TransitScreen({ onNavigate }: Props) {
           <button type="button" className={`chip${showBuses ? ' on' : ''}`} aria-pressed={showBuses} onClick={() => setShowBuses((v) => !v)}>Buses</button>
           <button type="button" className={`chip${showStops ? ' on' : ''}`} aria-pressed={showStops} onClick={() => setShowStops((v) => !v)}>Stops</button>
           <button type="button" className={`chip${showSleeping ? ' on' : ''}`} aria-pressed={showSleeping} onClick={() => setShowSleeping((v) => !v)}>Parked</button>
+          <span className={`conn-chip ${online ? 'on' : 'off'}`}><i /> {online ? 'Online' : 'Offline'}</span>
         </div>
 
         <div className="chip-row" style={{ margin: '6px 0 2px' }}>
@@ -874,6 +875,11 @@ export function TransitScreen({ onNavigate }: Props) {
             );
           })}
           {allTracked.length === 0 && <span className="hint" style={{ fontSize: 11, alignSelf: 'center' }}>Track a route below to filter it on the map.</span>}
+          {(activeRoute || onlyReg || listFilter || searchCenter) && (
+            <button type="button" className="chip" onClick={() => { setActiveRoute(null); setOnlyReg(null); setListFilter(''); setSearchCenter(null); toast.info('Filters cleared'); }}>
+              Clear filters
+            </button>
+          )}
         </div>
 
         {onlyReg && (
