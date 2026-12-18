@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { MapView } from '../components/MapView';
+import { BusDetailSheet } from '../components/BusDetailSheet';
 import type { MapMarker, MapTheme } from '../components/MapView';
-import { BusIcon, BusStopIcon, PinIcon, ClockIcon, TrainIcon, PlusIcon, XIcon, RouteIcon, AlertIcon, BellIcon, CarIcon, SparkIcon, BrainIcon } from '../components/Icons';
+import { BusIcon, BusStopIcon, PinIcon, ClockIcon, TrainIcon, PlusIcon, XIcon, RouteIcon, AlertIcon, BellIcon, CarIcon, SparkIcon } from '../components/Icons';
 import { BusyButton, ClearInput } from '../components/ui';
 import { toast, haptic } from '../lib/toast';
 import {
@@ -13,22 +14,16 @@ import type { Tab } from '../components/BottomNav';
 
 interface Props { onNavigate?: (t: Tab) => void }
 
-import { busPinHtml, busPopupHtml, sleepPopupHtml, stopPopupHtml, gpsAge, distanceM, distLabel } from '../lib/busMap';
-import {
-  loadCrowd, suggestRoute, voteOccupancy, crowdRouteOf, occupancyOf,
-  routeSuggestions, todaySummary, OCCUPANCY_META, syncCrowd, shareVote,
-  occupancyBreakdown, routeBreakdown,
-} from '../lib/crowd';
+import { busPinHtml, sleepPopupHtml, stopPopupHtml } from '../lib/busMap';
+import { loadCrowd, crowdRouteOf, occupancyOf, todaySummary, OCCUPANCY_META, syncCrowd } from '../lib/crowd';
 import type { Occupancy } from '../lib/crowd';
 import { parseTransitQuery } from '../lib/transitSearch';
-import { getUser } from '../lib/api';
 import { getRoute } from '../lib/osrm';
 import { loadCommutes, saveCommute, removeCommute, matchCommute, recordCommuteResult, weekStats } from '../lib/commutes';
 import { addHandoff, loadHandoffs, removeHandoff, updateHandoff } from '../lib/handoff';
 import type { Handoff } from '../lib/handoff';
 import { addRoutes, suggestRoutes } from '../lib/routeCatalog';
 import { recommendMode } from '../lib/modeAI';
-import { askCallAI } from '../lib/ai';
 import { useLang, t, placeTe } from '../lib/i18n';
 import type { Commute } from '../lib/commutes';
 import { loadReminders, addReminder, removeReminder } from '../lib/reminders';
@@ -103,7 +98,7 @@ export function TransitScreen({ onNavigate }: Props) {
   // map
   const [theme, setTheme] = useState<MapTheme>(() => {
     const t = localStorage.getItem('mp.mapTheme');
-    return t === 'light' || t === 'dark' || t === 'warm' || t === 'streets' ? t : 'warm';
+    return t === 'light' || t === 'dark' || t === 'warm' || t === 'streets' || t === 'satellite' ? t : 'warm';
   });
   const [showBuses, setShowBuses] = useState(true);
   const [showStops, setShowStops] = useState(true);
@@ -116,7 +111,6 @@ export function TransitScreen({ onNavigate }: Props) {
   const [alerts, setAlerts] = useState<TGAlert[]>([]);
   const [timelineMode, setTimelineMode] = useState<'list' | 'strip'>('list');
   const [crowd, setCrowd] = useState(() => loadCrowd());
-  const [suggestDraft, setSuggestDraft] = useState('');
   const [userPos, setUserPos] = useState<{ lat: number; lng: number } | null>(null);
   const [searchCenter, setSearchCenter] = useState<{ lat: number; lng: number } | null>(null);
   const [mapQuery, setMapQuery] = useState('');
@@ -130,10 +124,6 @@ export function TransitScreen({ onNavigate }: Props) {
   const [handoffs, setHandoffs] = useState<Handoff[]>(() => loadHandoffs());
   const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
   const [routeSug, setRouteSug] = useState<string[]>([]);
-  const [busNearStops, setBusNearStops] = useState<TGStop[]>([]);
-  const [aiQ, setAiQ] = useState('');
-  const [aiA, setAiA] = useState('');
-  const [aiBusy, setAiBusy] = useState(false);
   const [snap, setSnap] = useState<{ reg: string; lat: number; lon: number; path?: number[][] } | null>(null);
   const snapPrev = useRef<{ reg: string; lat: number; lon: number } | null>(null);
   const snapTimer = useRef<number | null>(null);
@@ -287,16 +277,6 @@ export function TransitScreen({ onNavigate }: Props) {
     return () => { alive = false; };
   }, []);
 
-  // Which stations is the selected bus near right now?
-  useEffect(() => {
-    if (!selectedBus) { setBusNearStops([]); return; }
-    let alive = true;
-    tgStops(undefined, selectedBus.lat, selectedBus.lon, 3)
-      .then((list) => { if (alive) setBusNearStops(list); })
-      .catch(() => { /* offline */ });
-    return () => { alive = false; };
-  }, [selectedBus?.reg, selectedBus?.lat, selectedBus?.lon]); // eslint-disable-line react-hooks/exhaustive-deps
-
   // departures for the selected stop
   useEffect(() => {
     if (!selectedStop) { setDeps([]); return; }
@@ -423,17 +403,7 @@ export function TransitScreen({ onNavigate }: Props) {
     haptic();
   }
 
-  function followBus(b: TGLiveBus) {
-    if (b.route) {
-      setTrackedRoutes((x) => (x.includes(b.route!) ? x : [...x, b.route!]));
-      setActiveRoute(b.route);
-      toast.success(`Following ${b.route}`, 'Only this route stays on the map.');
-    } else {
-      setFocusId('bus-' + b.reg);
-      toast.info('Following this bus', 'The map is centred on its live position.');
-    }
-    haptic();
-  }
+
 
   async function searchMap() {
     const q = mapQuery.trim();
@@ -536,18 +506,7 @@ export function TransitScreen({ onNavigate }: Props) {
     }
   }
 
-  async function askBusAI() {
-    if (!selectedBus || !aiQ.trim() || aiBusy) return;
-    setAiBusy(true); setAiA('');
-    try {
-      const near = busNearStops[0];
-      const ctx = `Bus registration ${selectedBus.reg}, route ${routeOf(selectedBus) || 'unknown'}, speed ${selectedBus.speed ?? 0} km/h, GPS age ${selectedBus.fix ?? 0} seconds, occupancy ${OCCUPANCY_META[occOf(selectedBus)].label}, near ${near ? near.name : 'unknown stop'} in Hyderabad, India.`;
-      const ans = await askCallAI(`You are MetrePi's bus assistant in Hyderabad. Context: ${ctx} Question: ${aiQ}. Answer in 1-3 short sentences, plain English.`);
-      setAiA(ans);
-    } catch (e) {
-      toast.error('AI unavailable', e instanceof Error ? e.message : 'Try again.');
-    } finally { setAiBusy(false); }
-  }
+
 
   async function openTimeline(route: string, stopName: string) {
     setTimelineErr('');
@@ -596,7 +555,6 @@ export function TransitScreen({ onNavigate }: Props) {
   const visibleBuses = activeRoute ? buses.filter((b) => b.route === activeRoute) : buses;
   const routeOf = (b: TGLiveBus) => b.route || crowdRouteOf(b.reg, crowd);
   const occOf = (b: TGLiveBus) => occupancyOf(b.reg, crowd, { lat: b.lat, lon: b.lon });
-  const myRole = getUser()?.role === 'driver' ? 'driver' : 'passenger';
   // Tapping a route number isolates that bus on the map.
   const shownOnMap = onlyReg ? buses.filter((b) => b.reg === onlyReg) : visibleBuses;
 
@@ -610,7 +568,7 @@ export function TransitScreen({ onNavigate }: Props) {
       kind: 'driver' as const,
       label: b.reg,
       html: busPinHtml(pin),
-      popupHtml: busPopupHtml(pin),
+      noPopup: true,
       size: [56, 40] as [number, number],
       anchor: [28, 34] as [number, number],
       markerClass: 'bus-marker',
@@ -852,9 +810,9 @@ export function TransitScreen({ onNavigate }: Props) {
         {locErr && <p className="hint" style={{ fontSize: 12 }}>{locErr}</p>}
 
         <div className="map-toolbar">
-          {(['streets', 'warm', 'light', 'dark'] as MapTheme[]).map((t) => (
+          {(['streets', 'warm', 'light', 'dark', 'satellite'] as MapTheme[]).map((t) => (
             <button key={t} type="button" className={`chip${theme === t ? ' on' : ''}`} aria-pressed={theme === t} onClick={() => setTheme(t)}>
-              {t === 'streets' ? 'Streets' : t === 'warm' ? 'Warm' : t === 'light' ? 'Clean' : 'Dark'}
+              {t === 'streets' ? 'Streets' : t === 'warm' ? 'Warm' : t === 'light' ? 'Clean' : t === 'dark' ? 'Dark' : 'Satellite'}
             </button>
           ))}
           <span className="map-toolbar-gap" />
@@ -891,7 +849,26 @@ export function TransitScreen({ onNavigate }: Props) {
           </div>
         )}
 
-        <MapView controls autoFit={false} center={mapCenter} markers={allMarkers} route={snap?.path} height={380} zoom={13} theme={theme} focusId={focusId} />
+        <MapView
+          controls
+          autoFit={false}
+          center={mapCenter}
+          markers={allMarkers}
+          route={snap?.path}
+          height={380}
+          zoom={13}
+          theme={theme}
+          focusId={focusId}
+          onMarkerTap={(id) => {
+            if (id.startsWith('bus-')) {
+              const b = buses.find((x) => 'bus-' + x.reg === id);
+              if (b) selectBus(b);
+            } else if (id.startsWith('stop-')) {
+              const st = stops.find((x) => 'stop-' + x.id === id);
+              if (st) setSelectedStop(st);
+            }
+          }}
+        />
 
         <div className="map-legend">
           <span><i className="lg-bus" /> Live bus</span>
@@ -993,144 +970,7 @@ export function TransitScreen({ onNavigate }: Props) {
         </div>
         <p className="hint" style={{ fontSize: 12 }}>The TGSRTC feed doesn’t publish a route number for every bus: tracked routes show theirs, the rest show Bus.</p>
 
-        {selectedBus && (() => {
-          const rt = routeOf(selectedBus);
-          const occ = OCCUPANCY_META[occOf(selectedBus)];
-          const suggestions = routeSuggestions(selectedBus.reg, crowd);
-          const occBd = occupancyBreakdown(selectedBus.reg, crowd, { lat: selectedBus.lat, lon: selectedBus.lon });
-          const routeBd = routeBreakdown(selectedBus.reg, crowd);
-          return (
-          <div className="bus-detail">
-            <div className="bus-detail-head">
-              <span className="route-badge">{rt || 'Bus'}</span>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <b>{rt ? `Route ${rt}` : 'City bus'}</b>
-                <div className="hint" style={{ margin: 0, fontSize: 12 }}>
-                  {occ.label}{rt && !selectedBus.route ? ' · route from crowd' : ''}
-                  {busNearStops[0] ? ` · near ${busNearStops[0].name}` : ''}
-                </div>
-              </div>
-              <span className="bus-card-live"><i className="live-dot" /> live</span>
-              <button type="button" className="icon-btn" aria-label="Close bus details" onClick={() => setSelectedBus(null)}><XIcon size={14} /></button>
-            </div>
-            <div className="bus-detail-chips">
-              <span className="bus-plate">{plate(selectedBus.reg)}</span>
-              <span className="speed-chip">{selectedBus.speed != null ? Math.round(selectedBus.speed) + ' km/h' : 'stopped'}</span>
-              <span className="hint" style={{ margin: 0 }}>GPS {selectedBus.fix != null ? gpsAge(selectedBus.fix) : 'live'}</span>
-            </div>
-            {busNearStops.length > 0 && (
-              <p className="hint" style={{ fontSize: 12, margin: '0 0 6px' }}>
-                Currently near: {busNearStops.slice(0, 2).map((st) => `${st.name} (${distLabel(distanceM({ lat: selectedBus.lat, lon: selectedBus.lon }, { lat: st.lat, lon: st.lon }))})`).join(' · ')}
-              </p>
-            )}
-            <div className="bus-detail-actions">
-              <BusyButton className="primary" onClick={() => followBus(selectedBus)}>Follow this bus</BusyButton>
-              <button type="button" className="btn ghost small" onClick={() => {
-                const next = onlyReg === selectedBus.reg ? null : selectedBus.reg;
-                setOnlyReg(next);
-                setFocusId('bus-' + selectedBus.reg);
-                toast.info(next ? 'Showing only this bus' : 'Showing all buses');
-              }}>{onlyReg === selectedBus.reg ? 'Show all buses' : 'Only this bus'}</button>
-              <button type="button" className="btn ghost small" onClick={() => {
-                const text = `${selectedBus.lat.toFixed(5)},${selectedBus.lon.toFixed(5)}`;
-                if (navigator.clipboard?.writeText) void navigator.clipboard.writeText(text).then(() => toast.success('Coordinates copied', text)).catch(() => toast.error('Could not copy'));
-                else toast.error('Could not copy');
-                haptic();
-              }}>Copy position</button>
-              <button type="button" className="btn ghost small" onClick={() => {
-                const lat = selectedBus.lat.toFixed(5);
-                const lon = selectedBus.lon.toFixed(5);
-                const link = `https://maps.reclaim.city/tgsrtc/?stop=${lat},${lon}`;
-                if (navigator.share) { void navigator.share({ title: `Bus ${routeOf(selectedBus) || selectedBus.reg}`, text: `Live bus position ${lat}, ${lon}`, url: link }).catch(() => {}); return; }
-                if (navigator.clipboard?.writeText) void navigator.clipboard.writeText(link).then(() => toast.success('Live link copied', link)).catch(() => toast.error('Could not copy'));
-                else toast.error('Could not share');
-              }}>Share</button>
-            </div>
 
-            <div className="crowd-box">
-              <div className="crowd-label"><PlusIcon size={12} /> How full is this bus?</div>
-              <div className="occ-btns">
-                {(['seats', 'busy', 'full'] as Occupancy[]).map((o) => (
-                  <button key={o} type="button" className={`occ-btn${o}${occOf(selectedBus) === o ? ' on' : ''}`} onClick={() => {
-                    setCrowd(voteOccupancy(selectedBus.reg, o, { pos: { lat: selectedBus.lat, lon: selectedBus.lon }, role: myRole }));
-                    void shareVote(selectedBus.reg, { lat: selectedBus.lat, lon: selectedBus.lon }).then((ok) =>
-                      ok ? toast.success('Shared with everyone', OCCUPANCY_META[o].label) : toast.info('Saved on this device', 'It will be shared when the backend is reachable.'));
-                    haptic();
-                  }}>
-                    <i className="occ-dot" style={{ background: OCCUPANCY_META[o].color }} /> {OCCUPANCY_META[o].short}
-                  </button>
-                ))}
-              </div>
-              {myRole === 'driver' && <p className="hint" style={{ fontSize: 11 }}>Driver account: your confirmation counts 2.5×.</p>}
-              {occBd.total > 0 ? (
-                <div className="conf">
-                  <div className="conf-head"><span>{occBd.total} report{occBd.total === 1 ? '' : 's'} · {occBd.confidence}% agree{occBd.percentile != null ? ` · top ${Math.max(1, 100 - occBd.percentile)}%` : ''}</span><b>{OCCUPANCY_META[(occBd.leader as Occupancy) || 'none'].short}</b></div>
-                  <div className="conf-bar"><i style={{ width: `${occBd.confidence}%`, background: OCCUPANCY_META[(occBd.leader as Occupancy) || 'none'].color }} /></div>
-                </div>
-              ) : (
-                <p className="hint" style={{ fontSize: 11 }}>No occupancy reports yet for this bus.</p>
-              )}
-
-              <div className="field-row single" style={{ marginTop: 8 }}>
-                <ClearInput value={suggestDraft} onChange={setSuggestDraft} placeholder="Missing route no.? Suggest it" aria-label="Suggest route number" />
-                <button type="button" className="btn ghost small" disabled={!suggestDraft.trim()} onClick={() => {
-                  const r = suggestDraft.trim().toUpperCase();
-                  setCrowd(suggestRoute(selectedBus.reg, r, { lat: selectedBus.lat, lon: selectedBus.lon }, myRole));
-                  void shareVote(selectedBus.reg, { lat: selectedBus.lat, lon: selectedBus.lon }).then((ok) =>
-                    ok ? toast.success('Route shared', `${r} is visible to everyone.`) : toast.info('Saved on this device', 'It will be shared when the backend is reachable.'));
-                  setSuggestDraft('');
-                  haptic();
-                }}><PlusIcon size={12} /> Suggest</button>
-              </div>
-              {routeBd.total > 0 && (
-                <div className="conf">
-                  <div className="conf-head"><span>{routeBd.total} route report{routeBd.total === 1 ? '' : 's'} · {routeBd.confidence}% agree</span><b>{routeBd.leader}</b></div>
-                  <div className="conf-bar"><i style={{ width: `${routeBd.confidence}%`, background: '#0b6b3a' }} /></div>
-                </div>
-              )}
-              {suggestions.length > 0 && (
-                <p className="hint" style={{ fontSize: 12 }}>Crowd says: {suggestions.map((s) => `${s.route} (${s.votes})`).join(', ')}</p>
-              )}
-              <div className="remind-box">
-                <div className="crowd-label"><BellIcon size={12} /> Remind me when it’s near</div>
-                <div className="occ-btns">
-                  {[500, 1000, 2000].map((m) => (
-                    <button key={m} type="button" className="occ-btn" onClick={() => requestReminder(selectedBus, m)}>
-                      <BellIcon size={12} /> {m < 1000 ? `${m} m` : `${m / 1000} km`}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="ai-bus">
-                <div className="crowd-label"><BrainIcon size={12} /> Ask AI about this bus</div>
-                <div className="field-row single">
-                  <ClearInput value={aiQ} onChange={setAiQ} onKeyDown={(e) => { if (e.key === 'Enter') void askBusAI(); }} placeholder="e.g. Is it heading towards Uppal?" aria-label="Ask AI about this bus" />
-                  <button type="button" className="btn ghost small" disabled={!aiQ.trim() || aiBusy} onClick={() => void askBusAI()}>{aiBusy ? '…' : 'Ask'}</button>
-                </div>
-                {aiA && <p className="ai-answer">{aiA}</p>}
-              </div>
-            </div>
-
-            {buses.filter((x) => x.reg !== selectedBus.reg).length > 0 && (
-              <>
-                <h4 className="bus-detail-sub">{rt ? `Also on route ${rt}` : 'Also nearby'}</h4>
-                <div className="bus-strip mini">
-                  {buses.filter((x) => x.reg !== selectedBus.reg).slice(0, 10).map((x) => (
-                    <button key={x.reg} type="button" className="bus-mini" onClick={() => { selectBus(x); }}>
-                      <span className="bus-mini-icon"><BusIcon size={14} /></span>
-                      <span style={{ minWidth: 0 }}>
-                        <b>{routeOf(x) || x.reg}</b>
-                        <small>moving · {x.fix != null ? gpsAge(x.fix) : 'live'}</small>
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
-          </div>
-          );
-        })()}
       </div>
 
       {/* ---------- crowd reports ---------- */}
@@ -1262,6 +1102,28 @@ export function TransitScreen({ onNavigate }: Props) {
           ))}
         </div>
       )}
+
+      <BusDetailSheet
+        bus={selectedBus}
+        crowd={crowd}
+        onCrowd={setCrowd}
+        userPos={userPos}
+        onClose={() => setSelectedBus(null)}
+        onIsolate={(reg) => setOnlyReg((cur) => (cur === reg ? null : reg))}
+        isolated={!!onlyReg && onlyReg === selectedBus?.reg}
+        onRemind={(b, m) => requestReminder(b, m)}
+        onFollow={(b) => {
+          if (b.route) {
+            setTrackedRoutes((x) => (x.includes(b.route!) ? x : [...x, b.route!]));
+            setActiveRoute(b.route);
+            toast.success(`Following ${b.route}`, 'Only this route stays on the map.');
+          } else {
+            setOnlyReg(b.reg);
+            toast.info('Following this bus', 'Isolated on the map.');
+          }
+          haptic();
+        }}
+      />
 
       {/* ---------- trains ---------- */}
       <div className="card">

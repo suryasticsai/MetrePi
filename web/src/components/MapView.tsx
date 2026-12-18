@@ -24,23 +24,29 @@ export interface MapMarker extends LatLng {
   /** data-presence-action id for a popup action button. */
   actionId?: string;
   actionLabel?: string;
+  /** Skip the popup (use with onMarkerTap for custom panels). */
+  noPopup?: boolean;
 }
 
-export type MapTheme = 'streets' | 'warm' | 'light' | 'dark';
+export type MapTheme = 'streets' | 'warm' | 'light' | 'dark' | 'satellite';
 
 const THEMES: Record<MapTheme, { url: string; attribution: string }> = {
   streets: { url: OSM_TILE_URL, attribution: OSM_ATTRIBUTION },
   warm: {
-    url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+    url: 'https://tile-{s}.openstreetmap.fr/hot/{z}/{x}/{y}.png',
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · Tiles: Humanitarian OSM Team',
   },
   light: {
-    url: 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Tiles &copy; <a href="https://www.esri.com">Esri</a> — Esri, HERE, Garmin, OpenStreetMap contributors',
   },
   dark: {
-    url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Tiles &copy; <a href="https://www.esri.com">Esri</a> — Esri, HERE, Garmin, OpenStreetMap contributors',
+  },
+  satellite: {
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Tiles &copy; <a href="https://www.esri.com">Esri</a> — Esri, Maxar, Earthstar Geographics',
   },
 };
 
@@ -80,6 +86,8 @@ interface Props {
   theme?: MapTheme;
   /** Marker id to pan to (and open) when it changes. */
   focusId?: string;
+  /** Called with a marker id when it is tapped. */
+  onMarkerTap?: (id: string) => void;
 }
 
 const KIND_COLOR: Record<string, string> = {
@@ -105,6 +113,7 @@ export function MapView({
   autoFit = true,
   theme = 'streets',
   focusId,
+  onMarkerTap,
 }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const [isFs, setIsFs] = useState(false);
@@ -119,6 +128,8 @@ export function MapView({
   onPickRef.current = onPick;
   const onMarkerActionRef = useRef(onMarkerAction);
   onMarkerActionRef.current = onMarkerAction;
+  const onMarkerTapRef = useRef(onMarkerTap);
+  onMarkerTapRef.current = onMarkerTap;
 
   const safeCenter = Number.isFinite(center.lat) && Number.isFinite(center.lng) ? center : { lat: 17.3299, lng: 78.467 };
 
@@ -163,14 +174,14 @@ export function MapView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // swap the base map style
+  // swap the base map style (setUrl replaces the tiles in place)
   useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
+    const layer = tilesRef.current;
+    if (!layer) return;
     const t = THEMES[theme];
-    if (tilesRef.current) map.removeLayer(tilesRef.current);
-    tilesRef.current = L.tileLayer(t.url, { attribution: t.attribution, maxZoom: 19 }).addTo(map);
-    tilesRef.current.bringToBack();
+    layer.setUrl(t.url, false);
+    layer.options.attribution = t.attribution;
+    layer.redraw();
   }, [theme]);
 
   // re-center when center changes
@@ -234,7 +245,11 @@ export function MapView({
           }
           existing.setPopupContent(popup);
         } else {
-          const mk = L.marker([m.lat, m.lng], { icon }).bindPopup(popup).addTo(group);
+          const mk = L.marker([m.lat, m.lng], { icon });
+          if (!m.noPopup) mk.bindPopup(popup);
+          const mid = m.id;
+          mk.on('click', () => onMarkerTapRef.current?.(mid));
+          mk.addTo(group);
           stableRef.current.set(m.id, mk);
           iconHtmlRef.current.set(m.id, m.html || '');
         }

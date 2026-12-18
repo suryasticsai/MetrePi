@@ -5,6 +5,14 @@
 import { api, isConfigured } from './api';
 
 export type Occupancy = 'none' | 'seats' | 'busy' | 'full';
+export type BusType = 'ordinary' | 'metro-express' | 'metro-deluxe' | 'other';
+
+export const BUS_TYPE_META: Record<BusType, { label: string; short: string; color: string }> = {
+  ordinary: { label: 'Ordinary', short: 'ORD', color: '#0b6b3a' },
+  'metro-express': { label: 'Metro Express', short: 'MEX', color: '#0969da' },
+  'metro-deluxe': { label: 'Metro Deluxe', short: 'MDL', color: '#8250df' },
+  other: { label: 'Other', short: 'OTH', color: '#6b7280' },
+};
 
 export interface CrowdVote {
   id?: string;
@@ -16,6 +24,8 @@ export interface CrowdVote {
   lon?: number;
   /** Driver/conductor reports carry more weight. */
   role?: 'driver' | 'passenger' | 'admin';
+  /** Service class of the bus (Ordinary / Metro Express / Metro Deluxe / Other). */
+  busType?: BusType;
   /** Server-computed reputation weight (1 = new reporter). */
   weight?: number;
 }
@@ -142,7 +152,7 @@ export async function shareVote(reg: string, pos?: { lat: number; lon: number })
   try {
     await api.saveCrowdReport({
       id: v.id, reg, route: v.route, occ: v.occ === 'none' ? undefined : v.occ,
-      lat: v.lat ?? pos?.lat, lon: v.lon ?? pos?.lon, role: v.role,
+      lat: v.lat ?? pos?.lat, lon: v.lon ?? pos?.lon, role: v.role, busType: v.busType,
     });
     return true;
   } catch {
@@ -168,6 +178,7 @@ export async function syncCrowd(): Promise<CrowdMap> {
         lat: r.lat != null && r.lat !== '' ? Number(r.lat) : undefined,
         lon: r.lon != null && r.lon !== '' ? Number(r.lon) : undefined,
         role: (r.role as CrowdVote['role']) || undefined,
+        busType: (r.busType as BusType) || undefined,
         weight: r.weight != null ? Number(r.weight) : undefined,
       });
       remote[reg] = entry;
@@ -216,6 +227,23 @@ function freshVotes(reg: string, all: CrowdMap, key: 'occ' | 'route', ttl: numbe
 export function weightOf(v: CrowdVote): number {
   if (v.weight != null && Number.isFinite(v.weight)) return Math.max(0.2, v.weight);
   return v.role === 'driver' ? 2.5 : 1;
+}
+
+/** Vote on the service class; returns the updated merged map. */
+export function voteBusType(reg: string, busType: BusType, opts: VoteOpts = {}): CrowdMap {
+  return pushVote(reg, { busType, ts: Date.now(), lat: opts.pos?.lat, lon: opts.pos?.lon, role: opts.role });
+}
+
+/** Latest bus type reported in the last day, if any. */
+export function busTypeOf(reg: string, all: CrowdMap = crowdSnapshot()): BusType | undefined {
+  const votes = (all[reg]?.votes || []).filter((v) => v.busType && Date.now() - v.ts < DAY_MS);
+  return votes[votes.length - 1]?.busType;
+}
+
+/** When and how many people last updated occupancy (honest "last updated"). */
+export function occupancyLast(reg: string, all: CrowdMap = crowdSnapshot()): { at?: number; votes: number } {
+  const votes = freshVotes(reg, all, 'occ', OCC_TTL_MS);
+  return { at: votes[votes.length - 1]?.ts, votes: votes.length };
 }
 
 /** Latest occupancy vote within the freshness window, else 'none'. */

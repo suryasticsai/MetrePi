@@ -10,8 +10,10 @@ import { toPresenceMarkers } from '../lib/presence';
 import { getUser } from '../lib/api';
 import { tgBuses } from '../lib/tgSrc';
 import type { TGLiveBus } from '../lib/tgSrc';
-import { busPinHtml, busPopupHtml, distLabel, distanceM } from '../lib/busMap';
+import { busPinHtml, distLabel, distanceM } from '../lib/busMap';
 import { loadCrowd, crowdRouteOf, occupancyOf } from '../lib/crowd';
+import { BusDetailSheet } from '../components/BusDetailSheet';
+import { addReminder } from '../lib/reminders';
 import { toast } from '../lib/toast';
 import { NearbyDrivers } from '../components/NearbyDrivers';
 import { RateEditor } from '../components/RateEditor';
@@ -68,7 +70,8 @@ export function HomeScreen({ name, history: historyProp, onNavigate, onRateSaved
   const [activeRoute, setActiveRoute] = useState<string | null>(null);
   const [showBuses, setShowBuses] = useState(true);
   const [aiDraft, setAiDraft] = useState('');
-  const [crowd] = useState(() => loadCrowd());
+  const [crowd, setCrowd] = useState(() => loadCrowd());
+  const [selectedBus, setSelectedBus] = useState<TGLiveBus | null>(null);
 
   useEffect(() => {
     try { localStorage.setItem('mp.followRoutes', JSON.stringify(followRoutes)); } catch { /* ignore */ }
@@ -214,8 +217,8 @@ export function HomeScreen({ name, history: historyProp, onNavigate, onRateSaved
                 lng: b.lon,
                 kind: 'driver' as const,
                 label: b.reg,
-                html: busPinHtml({ ...b, route: b.route || crowdRouteOf(b.reg, crowd), occupancy: occupancyOf(b.reg, crowd) }),
-                popupHtml: busPopupHtml({ ...b, route: b.route || crowdRouteOf(b.reg, crowd), occupancy: occupancyOf(b.reg, crowd) }),
+                html: busPinHtml({ ...b, route: b.route || crowdRouteOf(b.reg, crowd), occupancy: occupancyOf(b.reg, crowd, { lat: b.lat, lon: b.lon }) }),
+                noPopup: true,
                 size: [56, 40] as [number, number],
                 anchor: [28, 34] as [number, number],
                 markerClass: 'bus-marker',
@@ -226,6 +229,12 @@ export function HomeScreen({ name, history: historyProp, onNavigate, onRateSaved
           onMarkerAction={(driverId) => {
             const d = presenceEntries.find((e) => e.driverId === driverId);
             if (d) requestDriver(d);
+          }}
+          onMarkerTap={(id) => {
+            if (id.startsWith('home-bus-')) {
+              const b = buses.find((x) => 'home-bus-' + x.reg === id);
+              if (b) setSelectedBus(b);
+            }
           }}
         />
         <p className="hint">Blue pins = drivers live now — tap one to request them directly for your ride.</p>
@@ -286,6 +295,25 @@ export function HomeScreen({ name, history: historyProp, onNavigate, onRateSaved
         from={me}
         onPin={(d) => setMapFocus({ lat: d.lat, lng: d.lng })}
         onRequest={requestDriver}
+      />
+
+      <BusDetailSheet
+        bus={selectedBus ? (buses.find((b) => b.reg === selectedBus.reg) || selectedBus) : null}
+        crowd={crowd}
+        onCrowd={setCrowd}
+        userPos={me}
+        onClose={() => setSelectedBus(null)}
+        onRemind={(b, m) => {
+          const at = me ? { lat: me.lat, lon: me.lng } : { lat: b.lat, lon: b.lon };
+          addReminder({ reg: b.reg, route: b.route || undefined, lat: at.lat, lon: at.lon, radiusM: m, note: `${b.route || 'Bus ' + b.reg} within ${m} m` });
+          toast.success('Reminder set', 'You will be notified when the bus is near.');
+        }}
+        onFollow={(b) => {
+          if (!b.route) { toast.info('Route unknown', 'Add its bus number first from the tile.'); return; }
+          setFollowRoutes((x) => (x.includes(b.route!) ? x : [...x, b.route!]));
+          setActiveRoute(b.route);
+          toast.success(`Following ${b.route}`, 'Its buses near you are shown on the map.');
+        }}
       />
 
       <section className="card">

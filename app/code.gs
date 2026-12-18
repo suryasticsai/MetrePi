@@ -44,7 +44,7 @@ var TABS = {
   Disputes: ['id', 'at', 'rideId', 'raisedBy', 'reason', 'status'],
   Notifications: ['id', 'at', 'target', 'title', 'body', 'from', 'read', 'rideId'],
   Presence: ['userId', 'phone', 'email', 'name', 'role', 'lat', 'lng', 'vehicleNo', 'vehicleType', 'preferredRate', 'updatedAt'],
-  CrowdReports: ['id', 'reg', 'route', 'occ', 'lat', 'lon', 'userId', 'role', 'at'],
+  CrowdReports: ['id', 'reg', 'route', 'occ', 'lat', 'lon', 'userId', 'role', 'busType', 'at'],
   Services: ['id', 'ownerId', 'ownerName', 'name', 'category', 'phone', 'upiId', 'area', 'lat', 'lon', 'note', 'indicators', 'rating', 'status', 'createdAt'],
   ServiceMessages: ['id', 'serviceId', 'fromId', 'fromName', 'text', 'at'],
   ServiceBookings: ['id', 'serviceId', 'serviceName', 'ownerId', 'userId', 'userName', 'status', 'note', 'amount', 'upiLink', 'createdAt', 'updatedAt']
@@ -568,7 +568,9 @@ function saveCrowdReport(payload, params) {
   var route = payload.route ? String(payload.route).toUpperCase().replace(/[^A-Z0-9\/-]/g, '').slice(0, 12) : '';
   var occ = String(payload.occ || '').toLowerCase();
   if (['', 'none', 'seats', 'busy', 'full'].indexOf(occ) === -1) throw new Error('Invalid occupancy');
-  if (!route && (!occ || occ === 'none')) throw new Error('Send a route or occupancy');
+  var busType = String(payload.busType || '').toLowerCase();
+  if (['ordinary', 'metro-express', 'metro-deluxe', 'other'].indexOf(busType) === -1) busType = '';
+  if (!route && (!occ || occ === 'none') && !busType) throw new Error('Send a route, occupancy or bus type');
   var lat = payload.lat !== undefined ? coord_(payload.lat, -90, 90) : '';
   var lng = payload.lon !== undefined ? coord_(payload.lon, -180, 180) : '';
   var role = String(payload.role || '');
@@ -591,7 +593,7 @@ function saveCrowdReport(payload, params) {
       return { ok: true, id: r.id, duplicate: true };
     }
   }
-  appendObj('CrowdReports', { id: id, reg: reg, route: route, occ: occ === 'none' ? '' : occ, lat: lat, lon: lng, userId: userId, role: role, at: at });
+  appendObj('CrowdReports', { id: id, reg: reg, route: route, occ: occ === 'none' ? '' : occ, lat: lat, lon: lng, userId: userId, role: role, busType: busType, at: at });
   return { ok: true, id: id };
 }
 
@@ -631,7 +633,7 @@ function listCrowdReports(params) {
     var base = String(r.role) === 'driver' ? 2.5 : 1;    // driver confirmations count more
     var weight = Math.round(base * (0.5 + acc) * 10) / 10;
     // no user ids leave the backend
-    return { id: r.id, reg: r.reg, route: r.route || '', occ: r.occ || '', lat: r.lat, lon: r.lon, role: r.role || '', weight: weight, at: Number(r.at || 0) };
+    return { id: r.id, reg: r.reg, route: r.route || '', occ: r.occ || '', lat: r.lat, lon: r.lon, role: r.role || '', busType: r.busType || '', weight: weight, at: Number(r.at || 0) };
   });
 }
 

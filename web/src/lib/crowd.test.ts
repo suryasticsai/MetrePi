@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { crowdRouteOf, loadCrowd, occupancyBreakdown, occupancyOf, routeSuggestions, suggestRoute, todaySummary, voteOccupancy } from './crowd';
+import { busTypeOf, crowdRouteOf, loadCrowd, occupancyBreakdown, occupancyLast, occupancyOf, routeSuggestions, suggestRoute, todaySummary, voteBusType, voteOccupancy } from './crowd';
 
 describe('crowd reports', () => {
   it('keeps the most suggested route', () => {
@@ -53,6 +53,15 @@ describe('crowd reports', () => {
     expect(bd.percentile).toBeDefined();
     // a driver confirmation weighs 2.5, so it leads even 1 vs 1
     expect(occupancyBreakdown('TS06TEST', all).leader).toBe('seats');
+  });
+
+  it('records bus type and the last occupancy update', () => {
+    voteBusType('TS08TEST', 'metro-express');
+    expect(busTypeOf('TS08TEST')).toBe('metro-express');
+    voteOccupancy('TS08TEST', 'busy', { pos: { lat: 17.385, lon: 78.4867 } });
+    const last = occupancyLast('TS08TEST');
+    expect(last.votes).toBeGreaterThan(0);
+    expect(last.at).toBeGreaterThan(0);
   });
 
   it('expires occupancy reports once the bus has moved away', () => {

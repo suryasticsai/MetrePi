@@ -100,6 +100,7 @@ export interface CrowdReportRecord {
   lat?: number | string;
   lon?: number | string;
   role?: string;
+  busType?: string;
   weight?: number;
   at: number;
 }
@@ -232,7 +233,7 @@ export const api = {
   listNotifications: () => call<BackendNotification[]>('listNotifications'),
   savePresence: (p: { lat: number; lng: number }) => call('savePresence', p),
   listPresence: () => call<PresenceEntry[]>('listPresence'),
-  saveCrowdReport: (p: { id: string; reg: string; route?: string; occ?: string; lat?: number; lon?: number; role?: string }) => call<{ ok: boolean; id: string }>('saveCrowdReport', p),
+  saveCrowdReport: (p: { id: string; reg: string; route?: string; occ?: string; lat?: number; lon?: number; role?: string; busType?: string }) => call<{ ok: boolean; id: string }>('saveCrowdReport', p),
   listCrowdReports: (since?: number) => call<CrowdReportRecord[]>('listCrowdReports', undefined, since ? { since } : undefined),
   listServices: (q?: string) => call<ServiceRecord[]>('listServices', undefined, q ? { q } : undefined),
   saveService: (p: { name: string; category?: string; phone?: string; upiId?: string; area?: string; lat?: number; lon?: number; note?: string; indicators?: string }) => call<ServiceRecord>('saveService', p),

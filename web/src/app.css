@@ -938,6 +938,22 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* ---------- AI bus Q&A ---------- */
 .ai-bus { margin-top: 8px; border-top: 1px dashed var(--border); padding-top: 8px; }
 .ai-answer { font-size: 12px; background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 8px; margin: 6px 0 0; white-space: pre-wrap; }
+
+/* ---------- Editable bus tile (shared sheet) ---------- */
+.bus-sheet { gap: 10px; }
+.bus-sheet-head { display: flex; gap: 8px; align-items: flex-start; }
+.bus-sheet-title { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.bus-sheet-kicker { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-weight: 800; }
+.bus-sheet-title b { font-size: 20px; line-height: 1.1; }
+.bus-sheet-title b.muted { color: var(--muted); font-size: 14px; }
+.bus-sheet-rows { display: grid; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+.bus-sheet-row {
+  display: flex; gap: 10px; justify-content: space-between; align-items: flex-start;
+  padding: 8px 10px; border-bottom: 1px solid var(--border); font-size: 13px; background: var(--bg);
+}
+.bus-sheet-row:last-child { border-bottom: 0; }
+.bus-sheet-row > span:first-child { color: var(--muted); font-weight: 700; font-size: 12px; flex-shrink: 0; }
+.bus-sheet-row > b, .bus-sheet-row > span:last-child { text-align: right; min-width: 0; overflow-wrap: anywhere; }
 @keyframes sheet-up { from { transform: translateY(24px); opacity: .6; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .sheet { animation: none; } }
 
