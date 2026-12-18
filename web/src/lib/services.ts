@@ -3,6 +3,7 @@
  * MetrePi backend when it is configured (real two-way chat + bookings). */
 
 import { api, isConfigured, getToken, getUser } from './api';
+import { distanceM } from './busMap';
 
 export type ServiceCategory = 'maid' | 'meat' | 'grocery' | 'electrician' | 'plumber' | 'laundry' | 'pharmacy' | 'other';
 
@@ -17,9 +18,10 @@ export interface ServiceProvider {
   note: string;
   rating: number;
   createdAt: number;
-  demo?: boolean;
-  /** Set for listings that live in the shared backend. */
-  remote?: boolean;
+  /** Extra facts shown as chips: "Open now", "Home delivery", "24x7"... */
+  indicators?: string[];
+  /** Where the listing came from. */
+  source?: 'local' | 'backend' | 'osm';
   ownerId?: string;
   upiId?: string;
 }
@@ -78,7 +80,10 @@ function uid(prefix: string): string {
 export function loadProviders(): ServiceProvider[] {
   try {
     const list = JSON.parse(kvGet(P_KEY) || '[]') as ServiceProvider[];
-    return Array.isArray(list) ? list.filter((p) => p && Number.isFinite(p.lat) && Number.isFinite(p.lon)) : [];
+    if (!Array.isArray(list)) return [];
+    const real = list.filter((p) => p && !String(p.id).startsWith('demo-') && Number.isFinite(p.lat) && Number.isFinite(p.lon));
+    if (real.length !== list.length) kvSet(P_KEY, JSON.stringify(real));
+    return real;
   } catch { return []; }
 }
 
@@ -86,30 +91,20 @@ function saveProviders(list: ServiceProvider[]) {
   kvSet(P_KEY, JSON.stringify(list));
 }
 
-/** First run: a few clearly-marked demo listings around the user so the flow is explorable. */
-export function ensureSeedProviders(center: { lat: number; lng: number }): ServiceProvider[] {
-  const existing = loadProviders();
-  if (existing.length) return existing;
-  const now = Date.now();
-  const seed: ServiceProvider[] = [
-    {
-      id: 'demo-grocery', name: 'Sri Balaji General Store', category: 'grocery', area: 'Near you',
-      lat: center.lat + 0.002, lon: center.lng + 0.001,
-      note: 'Groceries, snacks, household items. Delivery nearby.', rating: 4.5, createdAt: now, demo: true,
-    },
-    {
-      id: 'demo-maid', name: 'Lakshmi Home Help', category: 'maid', area: 'Near you',
-      lat: center.lat - 0.0015, lon: center.lng + 0.002,
-      note: 'House cleaning, cooking help and laundry by the hour.', rating: 4.7, createdAt: now, demo: true,
-    },
-    {
-      id: 'demo-meat', name: 'Hyderabad Fresh Meats', category: 'meat', area: 'Near you',
-      lat: center.lat + 0.001, lon: center.lng - 0.002,
-      note: 'Chicken and mutton, fresh daily. Home delivery.', rating: 4.3, createdAt: now, demo: true,
-    },
-  ];
-  saveProviders(seed);
-  return seed;
+/** Category-aware form hints: auto-filled note and indicator chips. */
+export const CATEGORY_HINTS: Record<ServiceCategory, { note: string; indicators: string[] }> = {
+  pharmacy: { note: 'Medicines, health items, first aid. Home delivery nearby.', indicators: ['Open now', '24×7', 'Home delivery', 'Prescription needed', 'UPI accepted'] },
+  grocery: { note: 'Groceries, snacks, household items. Delivery nearby.', indicators: ['Open now', 'Home delivery', 'UPI accepted', 'Card accepted', 'Fresh stock'] },
+  meat: { note: 'Fresh chicken and mutton, cut to order. Home delivery.', indicators: ['Fresh today', 'Cut to order', 'Halal', 'Home delivery', 'Open now'] },
+  maid: { note: 'House cleaning, cooking help and laundry by the hour.', indicators: ['Verified', 'Hourly', 'Live-in', 'Cooking', 'Cleaning'] },
+  electrician: { note: 'Wiring, fans, switches, inverter and appliance repairs.', indicators: ['Open now', 'Emergency call', 'Warranty on work', 'Visit charge'] },
+  plumber: { note: 'Taps, leaks, tanks, motors and bathroom fittings.', indicators: ['Open now', 'Emergency call', 'Warranty on work', 'Visit charge'] },
+  laundry: { note: 'Wash, iron and dry-clean. Pickup and drop nearby.', indicators: ['Pickup & drop', 'Same day', 'Ironing', 'Dry clean', 'Open now'] },
+  other: { note: 'Ask for availability and price.', indicators: ['Open now', 'Home delivery', 'UPI accepted'] },
+};
+
+export function suggestForCategory(cat: ServiceCategory): { note: string; indicators: string[] } {
+  return CATEGORY_HINTS[cat] || CATEGORY_HINTS.other;
 }
 
 export function addProvider(p: Omit<ServiceProvider, 'id' | 'createdAt'>): ServiceProvider {
@@ -169,7 +164,7 @@ export function mergeProviders(local: ServiceProvider[], remote: ServiceProvider
   const seen = new Set<string>();
   const out: ServiceProvider[] = [];
   for (const p of [...remote, ...local]) {
-    const key = p.remote ? 'r-' + p.id : 'l-' + p.id;
+    const key = `${p.source || 'local'}-${p.id}`;
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(p);
@@ -190,24 +185,91 @@ export async function fetchRemoteProviders(q?: string): Promise<ServiceProvider[
     lat: Number(r.lat) || 0,
     lon: Number(r.lon) || 0,
     note: r.note || '',
+    indicators: r.indicators ? String(r.indicators).split(',').map((s) => s.trim()).filter(Boolean) : undefined,
     rating: Number(r.rating || 0),
     createdAt: Number(r.createdAt || 0),
     ownerId: r.ownerId,
-    remote: true,
+    source: 'backend',
   }));
 }
 
 export async function publishProvider(p: {
-  name: string; category: ServiceCategory; phone?: string; area: string; lat: number; lon: number; note: string;
+  name: string; category: ServiceCategory; phone?: string; area: string; lat: number; lon: number; note: string; indicators?: string[];
 }): Promise<ServiceProvider | null> {
   if (!canSync()) return null;
-  const r = await api.saveService(p);
+  const r = await api.saveService({ ...p, indicators: p.indicators?.join(',') });
   return {
     id: r.id, name: r.name, category: p.category, phone: r.phone, upiId: r.upiId,
     area: r.area || p.area, lat: Number(r.lat) || p.lat, lon: Number(r.lon) || p.lon,
-    note: r.note || p.note, rating: Number(r.rating || 0), createdAt: Number(r.createdAt || Date.now()),
-    ownerId: r.ownerId, remote: true,
+    note: r.note || p.note, indicators: p.indicators, rating: Number(r.rating || 0),
+    createdAt: Number(r.createdAt || Date.now()), ownerId: r.ownerId, source: 'backend',
   };
+}
+
+/* ------------------------- live web listings (OpenStreetMap via Photon) ------------------------- */
+
+const PHOTON = 'https://photon.komoot.io/api/';
+
+const PHOTON_QUERIES: Partial<Record<ServiceCategory, string[]>> = {
+  pharmacy: ['pharmacy'],
+  grocery: ['supermarket', 'grocery'],
+  meat: ['butcher'],
+  laundry: ['laundry'],
+  electrician: ['electrician'],
+  plumber: ['plumber'],
+  maid: ['hairdresser'],
+  other: [],
+};
+
+/**
+ * Real nearby places from OpenStreetMap (Photon geocoder, free, CORS-enabled).
+ * Results are filtered to the category and to a radius around the user.
+ */
+export async function fetchInternetProviders(center: { lat: number; lng: number }, cat: 'all' | ServiceCategory, radiusM = 6000): Promise<ServiceProvider[]> {
+  const cats: ServiceCategory[] = cat === 'all' ? (['pharmacy', 'grocery', 'meat', 'laundry'] as ServiceCategory[]) : [cat];
+  const jobs = cats.flatMap((c) => (PHOTON_QUERIES[c] || []).map((q) => ({ c, q })));
+  if (!jobs.length) return [];
+
+  const results = await Promise.all(jobs.slice(0, 5).map(async ({ c, q }) => {
+    const out: ServiceProvider[] = [];
+    try {
+      const url = `${PHOTON}?q=${encodeURIComponent(q)}&lat=${center.lat}&lon=${center.lng}&limit=15`;
+      const res = await fetch(url, { headers: { Accept: 'application/json' } });
+      if (!res.ok) return out;
+      const json = await res.json() as { features?: any[] };
+      for (const f of json.features || []) {
+        const coords = f?.geometry?.coordinates;
+        const lat = Array.isArray(coords) ? Number(coords[1]) : NaN;
+        const lon = Array.isArray(coords) ? Number(coords[0]) : NaN;
+        if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+        if (distanceM({ lat: center.lat, lon: center.lng }, { lat, lon }) > radiusM) continue;
+        const pr = f.properties || {};
+        const name = String(pr.name || pr.street || categoryMeta(c).label);
+        out.push({
+          id: `osm-${pr.osm_type || ''}${pr.osm_id || `${lat.toFixed(4)}-${lon.toFixed(4)}`}-${c}`,
+          name,
+          category: c,
+          phone: pr.phone || undefined,
+          area: [pr.street, pr.locality, pr.district, pr.city].filter(Boolean).slice(0, 2).join(', ') || 'Hyderabad',
+          lat, lon,
+          note: [pr.osm_value, pr.street].filter(Boolean).join(' · ') || categoryMeta(c).label,
+          rating: 0,
+          createdAt: 0,
+          source: 'osm',
+        });
+      }
+    } catch { /* offline or blocked: just no web listings */ }
+    return out;
+  }));
+
+  // de-duplicate the same shop returned for two queries
+  const seen = new Set<string>();
+  return results.flat().filter((p) => {
+    const k = p.name.toLowerCase() + '|' + p.lat.toFixed(2) + ',' + p.lon.toFixed(2);
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  }).slice(0, 40);
 }
 
 function chatFromRemote(rows: Array<{ id: string; fromId: string; fromName: string; text: string; at: number }>): ServiceMessage[] {
@@ -233,7 +295,7 @@ export async function postRemoteMessage(serviceId: string, text: string): Promis
 }
 
 export async function requestBooking(provider: ServiceProvider, amount: number, note: string): Promise<ServiceBooking | null> {
-  if (!canSync() || !provider.remote) return null;
+  if (!canSync() || provider.source !== 'backend') return null;
   const b = await api.createServiceBooking({ serviceId: provider.id, amount: amount > 0 ? amount : undefined, note });
   return {
     id: b.id, serviceName: b.serviceName, status: b.status,

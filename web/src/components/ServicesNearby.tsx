@@ -2,17 +2,18 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { MapView } from './MapView';
 import type { MapMarker } from './MapView';
 import { BusyButton, ClearInput } from './ui';
-import { PinIcon, PlusIcon, SendIcon, XIcon, WalletIcon } from './Icons';
+import { PinIcon, PlusIcon, SendIcon, XIcon, WalletIcon, SparkIcon } from './Icons';
 import { toast, haptic } from '../lib/toast';
 import { distanceM, distLabel, esc } from '../lib/busMap';
 import {
-  SERVICE_CATEGORIES, categoryMeta, ensureSeedProviders, loadProviders, addProvider,
-  getChat, sendMessage, removeProvider, canSync, mergeProviders, fetchRemoteProviders,
-  publishProvider, fetchRemoteMessages, postRemoteMessage, requestBooking, fetchBookings, updateBooking,
+  SERVICE_CATEGORIES, categoryMeta, loadProviders, addProvider, getChat, sendMessage, removeProvider,
+  canSync, mergeProviders, fetchRemoteProviders, fetchInternetProviders, publishProvider,
+  fetchRemoteMessages, postRemoteMessage, requestBooking, fetchBookings, updateBooking, suggestForCategory,
 } from '../lib/services';
 import type { ServiceCategory, ServiceMessage, ServiceProvider, ServiceBooking } from '../lib/services';
 import { DEFAULT_CENTER } from '../lib/constants';
 import { getUser } from '../lib/api';
+import { askCallAI } from '../lib/ai';
 import type { LatLng } from '../lib/types';
 
 interface Props { center: LatLng | null }
@@ -20,9 +21,12 @@ interface Props { center: LatLng | null }
 const when = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 const STATUS_LABEL: Record<string, string> = { requested: 'Requested', accepted: 'Accepted', declined: 'Declined', completed: 'Completed', cancelled: 'Cancelled' };
 
-/** Nearby services: local-first listings that sync to the backend when signed in. */
+/** Nearby services: live OSM places + shared backend listings + local chat/bookings. */
 export function ServicesNearby({ center }: Props) {
   const [providers, setProviders] = useState<ServiceProvider[]>(() => loadProviders());
+  const [web, setWeb] = useState<ServiceProvider[]>([]);
+  const [webBusy, setWebBusy] = useState(false);
+  const [showWeb, setShowWeb] = useState(true);
   const [cat, setCat] = useState<'all' | ServiceCategory>('all');
   const [formOpen, setFormOpen] = useState(false);
   const [synced, setSynced] = useState(false);
@@ -31,6 +35,8 @@ export function ServicesNearby({ center }: Props) {
   const [phone, setPhone] = useState('');
   const [note, setNote] = useState('');
   const [newCat, setNewCat] = useState<ServiceCategory>('grocery');
+  const [indicators, setIndicators] = useState<string[]>([]);
+  const [aiBusy, setAiBusy] = useState(false);
   const [locToUse, setLocToUse] = useState<LatLng | null>(null);
 
   const [chatFor, setChatFor] = useState<ServiceProvider | null>(null);
@@ -43,16 +49,34 @@ export function ServicesNearby({ center }: Props) {
   const me = getUser();
 
   const refreshProviders = useCallback(async () => {
-    let list = loadProviders();
-    if (center) list = ensureSeedProviders({ lat: center.lat, lng: center.lng });
+    const local = loadProviders();
     try {
       const remote = await fetchRemoteProviders();
-      if (remote.length) { list = mergeProviders(list, remote); setSynced(true); }
-    } catch { /* offline: keep local */ }
-    setProviders(list);
-  }, [center?.lat, center?.lng]); // eslint-disable-line react-hooks/exhaustive-deps
+      if (remote.length) setSynced(true);
+      setProviders(mergeProviders(local, remote));
+    } catch { setProviders(local); }
+  }, []);
 
   useEffect(() => { void refreshProviders(); }, [refreshProviders]);
+
+  // Real nearby places from OpenStreetMap for the selected category.
+  useEffect(() => {
+    if (!center) return;
+    let alive = true;
+    setWebBusy(true);
+    fetchInternetProviders({ lat: center.lat, lng: center.lng }, cat)
+      .then((list) => { if (alive) setWeb(list); })
+      .catch(() => { /* offline */ })
+      .finally(() => { if (alive) setWebBusy(false); });
+    return () => { alive = false; };
+  }, [center?.lat, center?.lng, cat]);
+
+  // Smart form hints when the category changes.
+  useEffect(() => {
+    const s = suggestForCategory(newCat);
+    setNote((n) => (n.trim() ? n : s.note));
+    setIndicators([]);
+  }, [newCat]);
 
   useEffect(() => {
     if (!canSync()) return;
@@ -61,7 +85,7 @@ export function ServicesNearby({ center }: Props) {
 
   // Poll a shared chat thread while it is open.
   useEffect(() => {
-    if (!chatFor?.remote) return;
+    if (chatFor?.source !== 'backend') return;
     let alive = true;
     const load = async () => {
       try { const m = await fetchRemoteMessages(chatFor.id); if (alive) setMessages(m); } catch { /* keep last */ }
@@ -72,14 +96,36 @@ export function ServicesNearby({ center }: Props) {
   }, [chatFor]);
 
   const shown = useMemo(() => {
-    const withDist = providers.map((p) => ({
+    const merged = showWeb ? mergeProviders(providers, web) : providers;
+    const withDist = merged.map((p) => ({
       ...p,
       dist: center ? distanceM({ lat: center.lat, lon: center.lng }, { lat: p.lat, lon: p.lon }) : undefined,
     }));
     return withDist
       .filter((p) => cat === 'all' || p.category === cat)
-      .sort((a, b) => (b.remote ? 1 : 0) - (a.remote ? 1 : 0) || (a.dist ?? 1e9) - (b.dist ?? 1e9));
-  }, [providers, cat, center]);
+      .sort((a, b) => (a.dist ?? 1e9) - (b.dist ?? 1e9));
+  }, [providers, web, showWeb, cat, center]);
+
+  function toggleIndicator(ind: string) {
+    setIndicators((x) => (x.includes(ind) ? x.filter((y) => y !== ind) : [...x, ind]));
+  }
+
+  async function askAiIndicators() {
+    setAiBusy(true);
+    try {
+      const text = await askCallAI(
+        `A service listing for a ${categoryMeta(newCat).label} in Hyderabad, India. ` +
+        `Suggest 4 short indicator tags a customer would care about (max 3 words each). ` +
+        `Reply with ONLY the tags separated by commas, no explanation.`,
+      );
+      const tags = text.split(/[,\n]/).map((s) => s.replace(/^[-*\d.\s]+/, '').trim()).filter((s) => s && s.length <= 28).slice(0, 6);
+      if (!tags.length) throw new Error('No suggestions');
+      setIndicators((x) => Array.from(new Set([...x, ...tags])));
+      toast.success('AI added indicators', tags.join(', '));
+    } catch (e) {
+      toast.info('AI suggestions unavailable', e instanceof Error ? e.message : 'Using the built-in hints.');
+    } finally { setAiBusy(false); }
+  }
 
   async function createProvider() {
     if (!name.trim()) { toast.error('Name required', 'Give your service a name.'); return; }
@@ -87,7 +133,8 @@ export function ServicesNearby({ center }: Props) {
     const payload = {
       name: name.trim(), category: newCat, phone: phone.trim() || undefined,
       area: center ? 'Near you' : 'Hyderabad', lat: at.lat, lon: at.lng,
-      note: note.trim() || 'Ask for availability and price.',
+      note: note.trim() || suggestForCategory(newCat).note,
+      indicators,
     };
     if (canSync()) {
       try {
@@ -95,7 +142,7 @@ export function ServicesNearby({ center }: Props) {
         if (remote) {
           setProviders((prev) => mergeProviders(prev, [remote]));
           setSynced(true);
-          setName(''); setPhone(''); setNote(''); setLocToUse(null); setFormOpen(false);
+          setName(''); setPhone(''); setNote(''); setIndicators([]); setLocToUse(null); setFormOpen(false);
           toast.success('Service shared', 'Everyone can now see it near you.');
           haptic();
           return;
@@ -106,7 +153,7 @@ export function ServicesNearby({ center }: Props) {
     }
     addProvider({ ...payload, rating: 5 });
     setProviders(loadProviders());
-    setName(''); setPhone(''); setNote(''); setLocToUse(null); setFormOpen(false);
+    setName(''); setPhone(''); setNote(''); setIndicators([]); setLocToUse(null); setFormOpen(false);
     toast.success('Service added', 'Saved on this device (sign in to share it).');
     haptic();
   }
@@ -126,7 +173,7 @@ export function ServicesNearby({ center }: Props) {
     setBookingAmount('');
     setBookingNote('');
     haptic();
-    if (p.remote) {
+    if (p.source === 'backend') {
       setMessages([]);
       try { setMessages(await fetchRemoteMessages(p.id)); } catch { /* shown empty */ }
     } else {
@@ -138,7 +185,7 @@ export function ServicesNearby({ center }: Props) {
     if (!chatFor || !draft.trim()) return;
     const text = draft;
     setDraft('');
-    if (chatFor.remote) {
+    if (chatFor.source === 'backend') {
       try { setMessages(await postRemoteMessage(chatFor.id, text)); }
       catch (e) { toast.error('Could not send', e instanceof Error ? e.message : 'Sign in to chat.'); setDraft(text); }
     } else {
@@ -171,30 +218,35 @@ export function ServicesNearby({ center }: Props) {
     }
   }
 
-  const markers: MapMarker[] = shown.slice(0, 25).map((p) => {
-    const meta = categoryMeta(p.category);
-    return {
-      id: 'svc-' + p.id,
-      lat: p.lat,
-      lng: p.lon,
-      kind: 'pickup' as const,
-      label: p.name,
-      html: `<span class="svc-pin" style="background:${meta.color}">${esc(meta.label.charAt(0))}</span>`,
-      popupHtml: `<div class="bus-pop">
-        <div class="bus-pop-head"><span class="bus-pop-no" style="border-color:${meta.color};color:${meta.color}">${esc(meta.label.charAt(0))}</span><b>${esc(p.name)}</b></div>
-        <div class="bus-pop-row"><span>Type</span><b>${esc(meta.label)}</b></div>
-        <div class="bus-pop-row"><span>Note</span><b>${esc(p.note)}</b></div>
-        ${p.dist != null ? `<div class="bus-pop-row"><span>From you</span><b>${distLabel(p.dist)}</b></div>` : ''}
-        ${p.remote ? '<div class="bus-pop-row"><span>Shared</span><b>Yes</b></div>' : ''}
-      </div>`,
-      size: [28, 28] as [number, number],
-      anchor: [14, 14] as [number, number],
-    };
-  });
+  const markers: MapMarker[] = shown
+    .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon) && p.lat !== 0 && p.lon !== 0)
+    .slice(0, 30)
+    .map((p) => {
+      const meta = categoryMeta(p.category);
+      return {
+        id: 'svc-' + p.id,
+        lat: p.lat,
+        lng: p.lon,
+        kind: 'pickup' as const,
+        label: p.name,
+        html: `<span class="svc-pin" style="background:${meta.color}">${esc(meta.label.charAt(0))}</span>`,
+        popupHtml: `<div class="bus-pop">
+          <div class="bus-pop-head"><span class="bus-pop-no" style="border-color:${meta.color};color:${meta.color}">${esc(meta.label.charAt(0))}</span><b>${esc(p.name)}</b></div>
+          <div class="bus-pop-row"><span>Type</span><b>${esc(meta.label)}</b></div>
+          <div class="bus-pop-row"><span>Note</span><b>${esc(p.note)}</b></div>
+          ${p.dist != null ? `<div class="bus-pop-row"><span>From you</span><b>${distLabel(p.dist)}</b></div>` : ''}
+          ${p.source === 'backend' ? '<div class="bus-pop-row"><span>Shared</span><b>Yes</b></div>' : p.source === 'osm' ? '<div class="bus-pop-row"><span>Source</span><b>OpenStreetMap</b></div>' : ''}
+        </div>`,
+        size: [28, 28] as [number, number],
+        anchor: [14, 14] as [number, number],
+      };
+    });
 
   const waLink = chatFor?.phone
     ? `https://wa.me/${chatFor.phone.replace(/\D/g, '').replace(/^(\d{10})$/, '91$1')}?text=${encodeURIComponent(messages.filter((m) => m.from === 'me').slice(-1)[0]?.text || `Hi ${chatFor.name}, I need a service.`)}`
     : '';
+
+  const hints = suggestForCategory(newCat);
 
   return (
     <>
@@ -206,8 +258,8 @@ export function ServicesNearby({ center }: Props) {
           </button>
         </div>
         <p className="hint">
-          Maid, meat shop, general store, electrician and more around your GPS.
-          {synced ? ' Listings are shared with everyone.' : ' Sign in to share listings and chat with providers.'}
+          Real places around your GPS from OpenStreetMap, plus shared listings.
+          {synced ? ' Shared listings are live.' : ' Sign in to share listings and chat with providers.'}
         </p>
 
         {formOpen && (
@@ -222,7 +274,18 @@ export function ServicesNearby({ center }: Props) {
               <ClearInput value={phone} onChange={setPhone} placeholder="Phone (optional)" aria-label="Phone" inputMode="tel" />
             </div>
             <div className="field-row single">
-              <ClearInput value={note} onChange={setNote} placeholder="What do you offer?" aria-label="Note" />
+              <ClearInput value={note} onChange={setNote} placeholder={hints.note} aria-label="Note" />
+            </div>
+            <div className="indicator-pick">
+              <div className="crowd-label" style={{ fontSize: 11 }}>Indicators <span className="hint" style={{ margin: 0, fontSize: 11 }}>tap to add</span></div>
+              <div className="chip-row">
+                {Array.from(new Set([...hints.indicators, ...indicators])).map((ind) => (
+                  <button key={ind} type="button" className={`chip${indicators.includes(ind) ? ' on' : ''}`} onClick={() => toggleIndicator(ind)}>{ind}</button>
+                ))}
+                <button type="button" className="chip" onClick={() => void askAiIndicators()} disabled={aiBusy}>
+                  <SparkIcon size={12} /> {aiBusy ? 'AI thinking…' : 'AI suggest'}
+                </button>
+              </div>
             </div>
             <div className="row">
               <button type="button" className="btn ghost small" onClick={useGpsForListing}><PinIcon size={13} /> {locToUse ? 'GPS set' : 'Use my GPS'}</button>
@@ -236,12 +299,15 @@ export function ServicesNearby({ center }: Props) {
           {SERVICE_CATEGORIES.map((c) => (
             <button key={c.id} type="button" className={`chip${cat === c.id ? ' on' : ''}`} onClick={() => setCat(c.id)}>{c.label}</button>
           ))}
+          <button type="button" className={`chip${showWeb ? ' on' : ''}`} aria-pressed={showWeb} onClick={() => setShowWeb((v) => !v)}>Web places</button>
         </div>
       </div>
 
       <div className="card">
-        <MapView center={center ?? DEFAULT_CENTER} markers={markers} height={250} zoom={14} theme="warm" />
-        <p className="hint" style={{ fontSize: 12 }}>Pins are service listings around you. Tap one for details.</p>
+        <MapView center={center ?? DEFAULT_CENTER} markers={markers} height={250} zoom={14} theme="warm" autoFit={false} />
+        <p className="hint" style={{ fontSize: 12 }}>
+          Pins are service listings around you{webBusy ? ' · loading web places…' : ''}. Tap one for details.
+        </p>
       </div>
 
       <div className="card">
@@ -254,20 +320,25 @@ export function ServicesNearby({ center }: Props) {
           {shown.map((p) => {
             const meta = categoryMeta(p.category);
             return (
-              <div key={(p.remote ? 'r-' : 'l-') + p.id} className="svc-card">
+              <div key={(p.source || 'local') + '-' + p.id} className="svc-card">
                 <span className="svc-av" style={{ background: meta.color }} aria-hidden="true">{meta.label.charAt(0)}</span>
                 <div className="svc-main">
                   <b>
-                    {p.name} {p.demo && <span className="badge">demo</span>} {p.remote && <span className="badge">shared</span>}
+                    {p.name}
+                    {p.source === 'backend' && <span className="badge">shared</span>}
+                    {p.source === 'osm' && <span className="badge">OSM</span>}
                     {p.rating > 0 && <span className="svc-rating">★ {p.rating.toFixed(1)}</span>}
                   </b>
                   <span className="svc-sub">{meta.label} · {p.area}{p.dist != null ? ` · ${distLabel(p.dist)}` : ''}</span>
                   <span className="svc-note">{p.note}</span>
+                  {p.indicators && p.indicators.length > 0 && (
+                    <span className="svc-tags">{p.indicators.slice(0, 5).map((i) => <span key={i} className="svc-tag">{i}</span>)}</span>
+                  )}
                 </div>
                 <div className="svc-actions">
                   <button type="button" className="btn ghost small" onClick={() => void openChat(p)}>Chat</button>
                   {p.phone && <a className="btn ghost small" href={`tel:${p.phone}`}>Call</a>}
-                  {!p.demo && !p.remote && <button type="button" className="icon-btn" aria-label={`Remove ${p.name}`} onClick={() => { removeProvider(p.id); setProviders(loadProviders()); toast.info('Listing removed'); }}><XIcon size={13} /></button>}
+                  {p.source === 'local' && <button type="button" className="icon-btn" aria-label={`Remove ${p.name}`} onClick={() => { removeProvider(p.id); setProviders(loadProviders()); toast.info('Listing removed'); }}><XIcon size={13} /></button>}
                 </div>
               </div>
             );
@@ -311,7 +382,7 @@ export function ServicesNearby({ center }: Props) {
               <div style={{ flex: 1, minWidth: 0 }}>
                 <b>{chatFor.name}</b>
                 <div className="hint" style={{ margin: 0, fontSize: 11 }}>
-                  {categoryMeta(chatFor.category).label} · {chatFor.remote ? 'Shared chat' : 'Auto-replies on this device'}
+                  {categoryMeta(chatFor.category).label} · {chatFor.source === 'backend' ? 'Shared chat' : 'Auto-replies on this device'}
                 </div>
               </div>
               <button type="button" className="icon-btn" aria-label="Close chat" onClick={() => setChatFor(null)}><XIcon size={15} /></button>
@@ -340,7 +411,7 @@ export function ServicesNearby({ center }: Props) {
               <button type="button" className="btn primary" aria-label="Send" disabled={!draft.trim()} onClick={() => void send()}><SendIcon size={15} /></button>
             </div>
 
-            {chatFor.remote && (
+            {chatFor.source === 'backend' && (
               <div className="booking-box">
                 <div className="crowd-label">Book this service</div>
                 <div className="field-row single">

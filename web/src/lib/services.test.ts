@@ -1,19 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { addProvider, autoReply, ensureSeedProviders, getChat, loadProviders, sendMessage } from './services';
+import { addProvider, autoReply, getChat, loadProviders, sendMessage, suggestForCategory } from './services';
 
 describe('nearby services', () => {
-  it('seeds demo listings only once', () => {
-    const a = ensureSeedProviders({ lat: 17.385, lng: 78.4867 });
-    expect(a.length).toBeGreaterThan(0);
-    expect(ensureSeedProviders({ lat: 17.4, lng: 78.5 })).toEqual(a);
-  });
-
   it('adds a provider and lists it', () => {
     const p = addProvider({
       name: 'Test General Store', category: 'grocery', area: 'Near you',
       lat: 17.385, lon: 78.486, note: 'Rice, dal, milk', rating: 5,
     });
     expect(loadProviders().some((x) => x.id === p.id)).toBe(true);
+  });
+
+  it('suggests indicators per category', () => {
+    expect(suggestForCategory('pharmacy').indicators).toContain('24×7');
+    expect(suggestForCategory('meat').indicators).toContain('Halal');
+    expect(suggestForCategory('maid').note).toMatch(/cleaning/i);
   });
 
   it('auto-replies by intent', () => {

@@ -41,6 +41,18 @@ export function PassengerScreen() {
   const [routeError, setRouteError] = useState<string | null>(null);
 
   const [rate, setRate] = useState<string>(String(DEFAULT_FARE_CONFIG.suggestedMaxRate));
+
+  // Prefill From/To when arriving from a Bus-to-Auto handoff in Transit.
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem('mp.handoffPrefill');
+      if (!raw) return;
+      sessionStorage.removeItem('mp.handoffPrefill');
+      const h = JSON.parse(raw) as { pickup?: Place; drop?: Place };
+      if (h.pickup && Number.isFinite(h.pickup.lat) && Number.isFinite(h.pickup.lng)) setPickup(h.pickup);
+      if (h.drop && Number.isFinite(h.drop.lat) && Number.isFinite(h.drop.lng)) setDrop(h.drop);
+    } catch { /* ignore */ }
+  }, []);
   // Resume only a genuinely live, recent ride after a reload — never dump the
   // user back into stale From/To details from an old session.
   const [trip, setTrip] = useState<Trip | null>(() => {

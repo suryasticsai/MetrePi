@@ -18,6 +18,7 @@ import { ProfileCard } from './components/ProfileCard';
 import { NotificationsPanel } from './components/NotificationsPanel';
 import { Toaster } from './components/Toaster';
 import { useBusReminders } from './hooks/useBusReminders';
+import { useBusHandoff } from './hooks/useBusHandoff';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { DriverAlerts } from './components/DriverAlerts';
 import { api, getToken, getUser, isConfigured, logout as apiLogout, type AccountUser, type DriverRecord } from './lib/api';
@@ -46,6 +47,7 @@ function initialTab(): Tab {
 
 export function App() {
   useBusReminders();
+  useBusHandoff();
   const [tab, setTabState] = useState<Tab>(initialTab);
   const setTab = (t: Tab) => {
     setTabState(t);

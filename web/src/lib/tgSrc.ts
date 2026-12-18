@@ -6,23 +6,65 @@
 
 const TG_REST = 'https://api.reclaim.city/transit/v1';
 
+/* Offline city graph: successful responses are cached so planning and stops
+ * still work when the network drops. Live data (buses) is never served from
+ * the cache unless the request itself fails. */
+const CACHE_KEY = 'mp.tgCache.v1';
+const CACHE_TTL: Record<string, number> = {
+  '/stops': 24 * 3600_000,
+  '/route': 24 * 3600_000,
+  '/departures': 5 * 60_000,
+  '/alerts': 30 * 60_000,
+  '/plan': 60 * 60_000,
+  '/buses': 0,
+};
+type CacheMap = Record<string, { at: number; v: unknown }>;
+
+function readCache(): CacheMap {
+  try { return JSON.parse(localStorage.getItem(CACHE_KEY) || '{}') as CacheMap; } catch { return {}; }
+}
+function writeCache(m: CacheMap) {
+  try { localStorage.setItem(CACHE_KEY, JSON.stringify(m)); } catch { /* full/blocked */ }
+}
+
+export function clearTransitCache() {
+  try { localStorage.removeItem(CACHE_KEY); } catch { /* ignore */ }
+}
+
 async function tg<T = any>(path: string, params: Record<string, unknown> = {}): Promise<T> {
   const q = new URLSearchParams({ system: 'tgsrtc' });
   Object.entries(params).forEach(([k, v]) => {
     if (v !== undefined && v !== null && v !== '') q.set(k, String(v));
   });
-  const res = await fetch(TG_REST + path + '?' + q.toString(), {
-    method: 'GET',
-    headers: { 'Accept': 'application/json' },
-  });
-  if (!res.ok) throw new Error('Transit service unavailable (' + res.status + '). Try again in a moment.');
-  const text = await res.text();
-  let json: any;
-  try { json = JSON.parse(text); } catch (e) {
-    throw new Error('Transit service is not responding right now. Try again in a moment.');
+  const key = path + '?' + q.toString();
+  const ttl = CACHE_TTL[path] ?? 5 * 60_000;
+  const cache = readCache();
+  const hit = cache[key];
+  if (hit && ttl > 0 && Date.now() - hit.at < ttl) return hit.v as T;
+
+  try {
+    const res = await fetch(TG_REST + path + '?' + q.toString(), {
+      method: 'GET',
+      headers: { 'Accept': 'application/json' },
+    });
+    if (!res.ok) throw new Error('Transit service unavailable (' + res.status + '). Try again in a moment.');
+    const text = await res.text();
+    let json: any;
+    try { json = JSON.parse(text); } catch (e) {
+      throw new Error('Transit service is not responding right now. Try again in a moment.');
+    }
+    if (json && json.error) throw new Error(String(json.error));
+    cache[key] = { at: Date.now(), v: json };
+    const keys = Object.keys(cache);
+    if (keys.length > 120) {
+      keys.sort((a, b) => (cache[a]?.at || 0) - (cache[b]?.at || 0)).slice(0, keys.length - 120).forEach((k) => delete cache[k]);
+    }
+    writeCache(cache);
+    return json as T;
+  } catch (e) {
+    if (hit) return hit.v as T; // offline: last known data
+    throw e;
   }
-  if (json && json.error) throw new Error(String(json.error));
-  return json as T;
 }
 
 /** Minutes until an "HH:MM" clock time, wrapping past midnight. */

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { MapView } from '../components/MapView';
 import type { MapMarker, MapTheme } from '../components/MapView';
-import { BusIcon, BusStopIcon, PinIcon, ClockIcon, TrainIcon, PlusIcon, XIcon, RouteIcon, AlertIcon, BellIcon } from '../components/Icons';
+import { BusIcon, BusStopIcon, PinIcon, ClockIcon, TrainIcon, PlusIcon, XIcon, RouteIcon, AlertIcon, BellIcon, CarIcon, SparkIcon } from '../components/Icons';
 import { BusyButton, ClearInput } from '../components/ui';
 import { toast, haptic } from '../lib/toast';
 import {
@@ -23,7 +23,9 @@ import type { Occupancy } from '../lib/crowd';
 import { parseTransitQuery } from '../lib/transitSearch';
 import { getUser } from '../lib/api';
 import { getRoute } from '../lib/osrm';
-import { loadCommutes, saveCommute, removeCommute } from '../lib/commutes';
+import { loadCommutes, saveCommute, removeCommute, matchCommute, recordCommuteResult, weekStats } from '../lib/commutes';
+import { addHandoff, loadHandoffs, removeHandoff, updateHandoff } from '../lib/handoff';
+import type { Handoff } from '../lib/handoff';
 import { useLang, t, placeTe } from '../lib/i18n';
 import type { Commute } from '../lib/commutes';
 import { loadReminders, addReminder, removeReminder } from '../lib/reminders';
@@ -122,6 +124,8 @@ export function TransitScreen({ onNavigate }: Props) {
   const [onlyReg, setOnlyReg] = useState<string | null>(null);
   const [commutes, setCommutes] = useState<Commute[]>(() => loadCommutes());
   const [arriveBy, setArriveBy] = useState(false);
+  const [handoffs, setHandoffs] = useState<Handoff[]>(() => loadHandoffs());
+  const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
   const [snap, setSnap] = useState<{ reg: string; lat: number; lon: number; path?: number[][] } | null>(null);
   const snapPrev = useRef<{ reg: string; lat: number; lon: number } | null>(null);
   const snapTimer = useRef<number | null>(null);
@@ -142,6 +146,14 @@ export function TransitScreen({ onNavigate }: Props) {
   }, []);
 
   const mapCenter = searchCenter ?? userPos ?? TGSRC_CENTER;
+
+  useEffect(() => {
+    const on = () => setOnline(true);
+    const off = () => setOnline(false);
+    window.addEventListener('online', on);
+    window.addEventListener('offline', off);
+    return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off); };
+  }, []);
 
   // Pull shared crowd reports (everyone's votes) and keep them fresh.
   useEffect(() => {
@@ -345,6 +357,18 @@ export function TransitScreen({ onNavigate }: Props) {
       setTrip(built);
       toast.success('Trip planned', `${built.legs.length} leg${built.legs.length === 1 ? '' : 's'} · ${formatMins(built.totalMins)} total`);
       haptic();
+      // Commute Arena: compare this run with your saved commute.
+      const first = built.legs[0];
+      const last = built.legs[built.legs.length - 1];
+      const saved = first && last ? matchCommute(first.from, last.to) : undefined;
+      if (saved) {
+        const res = recordCommuteResult(saved.id, built.totalMins);
+        setCommutes(loadCommutes());
+        if (res && !res.isFirst) {
+          if (res.isBest) toast.success('New best time!', `${saved.name} · ${formatMins(built.totalMins)}`);
+          else toast.info('Commute logged', `${saved.name} · ${formatMins(built.totalMins)} (${res.delta > 0 ? '+' : ''}${res.delta} min vs best)`);
+        }
+      }
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Journey planner unavailable';
       setTripErr(msg);
@@ -455,6 +479,38 @@ export function TransitScreen({ onNavigate }: Props) {
     setReminders(loadReminders());
     toast.success('Reminder set', item.note);
     haptic();
+  }
+
+  /** Watch a bus and get pinged before your stop so an auto is ready. */
+  function createHandoff(busRoute: string, alight: string, finalTo: string) {
+    const h = addHandoff({ busRoute, alight, finalTo, radiusM: 1500 });
+    setHandoffs(loadHandoffs());
+    toast.success('Bus-to-Auto handoff set', `Watching ${busRoute || 'the bus'} · I'll alert you 1.5 km before ${alight}.`);
+    haptic();
+    void tgStops(alight, undefined, undefined, 1)
+      .then((st) => {
+        const first = st[0];
+        if (first) updateHandoff(h.id, { stopLat: first.lat, stopLon: first.lon });
+      })
+      .catch(() => { /* the watcher resolves it later */ });
+  }
+
+  async function bookHandoff(h: Handoff) {
+    try {
+      const [a, b] = await Promise.all([findStop(h.alight), findStop(h.finalTo)]);
+      if (!a || !b) throw new Error('Stop not found');
+      sessionStorage.setItem('mp.handoffPrefill', JSON.stringify({
+        pickup: { label: a.name, lat: a.lat, lng: a.lon },
+        drop: { label: b.name, lat: b.lat, lng: b.lon },
+      }));
+      removeHandoff(h.id);
+      setHandoffs(loadHandoffs());
+      toast.success('Auto request ready', `${a.name} → ${b.name}`);
+      onNavigate?.('ride');
+    } catch {
+      toast.error('Could not prepare the auto', 'Open Ride and enter the stops manually.');
+      onNavigate?.('ride');
+    }
   }
 
   async function openTimeline(route: string, stopName: string) {
@@ -637,6 +693,11 @@ export function TransitScreen({ onNavigate }: Props) {
                         {l.mode === 'bus' ? `Route ${l.route} · ${l.from} → ${l.to}` : `Walk ${formatMins(l.mins)}${l.to ? ' to ' + l.to : ''}`}
                       </div>
                       {l.mode === 'bus' && <div className="trip-step-sub">{l.depart || '—'} → {l.arrive || '—'}</div>}
+                      {l.mode === 'bus' && (
+                        <button type="button" className="btn ghost small" style={{ marginTop: 4 }} onClick={() => createHandoff(l.route || '', l.to || '', trip.legs[trip.legs.length - 1]?.to || to)}>
+                          <CarIcon size={12} /> Auto at {l.to}
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -653,6 +714,64 @@ export function TransitScreen({ onNavigate }: Props) {
           </div>
         )}
       </div>
+
+      {/* ---------- handoffs ---------- */}
+      {handoffs.filter((h) => !h.done).length > 0 && (
+        <div className="card">
+          <div className="trip-head">
+            <h3><CarIcon size={16} /> Bus-to-Auto handoffs</h3>
+            <span className="badge">{handoffs.filter((h) => !h.done).length} watching</span>
+          </div>
+          {handoffs.filter((h) => !h.done).map((h) => (
+            <div key={h.id} className="bus-row" style={{ marginBottom: 6 }}>
+              <span className="route-chip">{h.busRoute || 'Bus'}</span>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div className="bus-row-reg">Get off at {h.alight} → auto to {h.finalTo}</div>
+                <div className="bus-row-sub">{h.notified ? 'Bus is near your stop' : `Watching · alert ${h.radiusM / 1000} km before`}</div>
+              </div>
+              <button type="button" className="btn ghost small" onClick={() => void bookHandoff(h)}>Book auto</button>
+              <button type="button" className="icon-btn" aria-label="Cancel handoff" onClick={() => { removeHandoff(h.id); setHandoffs(loadHandoffs()); toast.info('Handoff cancelled'); }}>
+                <XIcon size={13} />
+              </button>
+            </div>
+          ))}
+          <p className="hint" style={{ fontSize: 12 }}>Checked every minute while the app is open; you get a notification when the bus is close.</p>
+        </div>
+      )}
+
+      {/* ---------- commute arena ---------- */}
+      {commutes.length > 0 && (() => {
+        let runs = 0;
+        let mins = 0;
+        for (const c of commutes) { const w = weekStats(c); runs += w.runs; mins += w.totalMins; }
+        return (
+          <div className="card">
+            <div className="trip-head">
+              <h3><SparkIcon size={16} /> Commute Arena</h3>
+              <span className="badge">This week</span>
+            </div>
+            {commutes.map((c) => {
+              const w = weekStats(c);
+              return (
+                <div key={c.id} className="arena-row">
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <b>{c.name}</b>
+                    <div className="bus-row-sub">
+                      {w.runs} run{w.runs === 1 ? '' : 's'} this week
+                      {c.bestMins ? ` · best ${formatMins(c.bestMins)}` : ''}
+                      {c.lastMins ? ` · last ${formatMins(c.lastMins)}` : ''}
+                    </div>
+                  </div>
+                  <button type="button" className="btn ghost small" onClick={() => { setFrom(c.from); setTo(c.to); setVias(c.vias); toast.info('Commute loaded', c.name); }}>Plan</button>
+                </div>
+              );
+            })}
+            <p className="hint" style={{ fontSize: 12 }}>
+              Weekly wrapped: {runs} run{runs === 1 ? '' : 's'} · {formatMins(mins)} on the road. Plan a saved commute to log a run and beat your best.
+            </p>
+          </div>
+        );
+      })()}
 
       {/* ---------- live map ---------- */}
       <div className="card">
@@ -722,6 +841,7 @@ export function TransitScreen({ onNavigate }: Props) {
         <p className="hint" style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
           <span className="live-dot" /> {updatedLabel ? `Updated ${updatedLabel} · ` : ''}moves every 15 s · tap a pin for details
         </p>
+        {!online && <p className="hint" style={{ fontSize: 12 }}>Offline: showing the last saved transit data.</p>}
 
         {busesErr && <p className="hint error" role="alert">{busesErr}</p>}
 

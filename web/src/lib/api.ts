@@ -117,6 +117,7 @@ export interface ServiceRecord {
   lon: number;
   note?: string;
   rating?: number;
+  indicators?: string;
   createdAt?: number;
   mine?: boolean;
 }
@@ -234,7 +235,7 @@ export const api = {
   saveCrowdReport: (p: { id: string; reg: string; route?: string; occ?: string; lat?: number; lon?: number; role?: string }) => call<{ ok: boolean; id: string }>('saveCrowdReport', p),
   listCrowdReports: (since?: number) => call<CrowdReportRecord[]>('listCrowdReports', undefined, since ? { since } : undefined),
   listServices: (q?: string) => call<ServiceRecord[]>('listServices', undefined, q ? { q } : undefined),
-  saveService: (p: { name: string; category?: string; phone?: string; upiId?: string; area?: string; lat?: number; lon?: number; note?: string }) => call<ServiceRecord>('saveService', p),
+  saveService: (p: { name: string; category?: string; phone?: string; upiId?: string; area?: string; lat?: number; lon?: number; note?: string; indicators?: string }) => call<ServiceRecord>('saveService', p),
   deleteService: (id: string) => call<{ ok: boolean }>('deleteService', { id }),
   listServiceMessages: (serviceId: string) => call<ServiceChatRecord[]>('listServiceMessages', undefined, { serviceId }),
   sendServiceMessage: (p: { serviceId: string; text: string }) => call<ServiceChatRecord>('sendServiceMessage', p),

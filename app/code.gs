@@ -45,7 +45,7 @@ var TABS = {
   Notifications: ['id', 'at', 'target', 'title', 'body', 'from', 'read', 'rideId'],
   Presence: ['userId', 'phone', 'email', 'name', 'role', 'lat', 'lng', 'vehicleNo', 'vehicleType', 'preferredRate', 'updatedAt'],
   CrowdReports: ['id', 'reg', 'route', 'occ', 'lat', 'lon', 'userId', 'role', 'at'],
-  Services: ['id', 'ownerId', 'ownerName', 'name', 'category', 'phone', 'upiId', 'area', 'lat', 'lon', 'note', 'rating', 'status', 'createdAt'],
+  Services: ['id', 'ownerId', 'ownerName', 'name', 'category', 'phone', 'upiId', 'area', 'lat', 'lon', 'note', 'indicators', 'rating', 'status', 'createdAt'],
   ServiceMessages: ['id', 'serviceId', 'fromId', 'fromName', 'text', 'at'],
   ServiceBookings: ['id', 'serviceId', 'serviceName', 'ownerId', 'userId', 'userName', 'status', 'note', 'amount', 'upiLink', 'createdAt', 'updatedAt']
 };
@@ -647,7 +647,7 @@ function listServices(params) {
   }).map(function (x) {
     var out = {
       id: x.id, ownerId: x.ownerId, ownerName: x.ownerName, name: x.name, category: x.category,
-      area: x.area, lat: Number(x.lat), lon: Number(x.lon), note: x.note,
+      area: x.area, lat: Number(x.lat), lon: Number(x.lon), note: x.note, indicators: x.indicators || '',
       rating: Number(x.rating || 0), createdAt: Number(x.createdAt || 0), mine: !!(s && s.user && s.user.id === x.ownerId)
     };
     // contact details only for signed-in users
@@ -674,6 +674,7 @@ function saveService(payload, params) {
     area: String(payload.area || '').slice(0, 60),
     lat: lat, lon: lon,
     note: String(payload.note || '').slice(0, 240),
+    indicators: String(payload.indicators || '').slice(0, 200),
     rating: Number(payload.rating || 0),
     status: 'active',
     createdAt: existing ? existing.createdAt : now()
