@@ -1,5 +1,7 @@
+import { useEffect } from 'react';
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from 'react';
 import { RefreshIcon, XIcon } from './Icons';
+import { beginBusy, endBusy } from '../lib/busy';
 
 interface BusyButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   busy?: boolean;
@@ -11,6 +13,12 @@ interface BusyButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 /** Button with an internal progressive fill, used for every save/submit action. */
 export function BusyButton({ busy, progress, busyLabel, className = '', children, disabled, ...rest }: BusyButtonProps) {
   const pct = progress !== undefined ? Math.max(0, Math.min(100, progress)) : undefined;
+  // Feed the app-wide top progress bar while any submission is in flight.
+  useEffect(() => {
+    if (!busy) return;
+    beginBusy();
+    return () => endBusy();
+  }, [busy]);
   return (
     <button
       type="button"

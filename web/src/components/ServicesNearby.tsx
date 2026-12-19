@@ -45,6 +45,8 @@ export function ServicesNearby({ center }: Props) {
   const [bookingAmount, setBookingAmount] = useState('');
   const [bookingNote, setBookingNote] = useState('');
   const [bookings, setBookings] = useState<ServiceBooking[]>([]);
+  const [creating, setCreating] = useState(false);
+  const [bookingBusy, setBookingBusy] = useState(false);
 
   const me = getUser();
 
@@ -129,6 +131,7 @@ export function ServicesNearby({ center }: Props) {
 
   async function createProvider() {
     if (!name.trim()) { toast.error('Name required', 'Give your service a name.'); return; }
+    setCreating(true);
     const at = locToUse ?? center ?? { lat: DEFAULT_CENTER.lat, lng: DEFAULT_CENTER.lng };
     const payload = {
       name: name.trim(), category: newCat, phone: phone.trim() || undefined,
@@ -145,6 +148,7 @@ export function ServicesNearby({ center }: Props) {
           setName(''); setPhone(''); setNote(''); setIndicators([]); setLocToUse(null); setFormOpen(false);
           toast.success('Service shared', 'Everyone can now see it near you.');
           haptic();
+          setCreating(false);
           return;
         }
       } catch (e) {
@@ -156,6 +160,7 @@ export function ServicesNearby({ center }: Props) {
     setName(''); setPhone(''); setNote(''); setIndicators([]); setLocToUse(null); setFormOpen(false);
     toast.success('Service added', 'Saved on this device (sign in to share it).');
     haptic();
+    setCreating(false);
   }
 
   function useGpsForListing() {
@@ -195,6 +200,7 @@ export function ServicesNearby({ center }: Props) {
 
   async function book() {
     if (!chatFor) return;
+    setBookingBusy(true);
     const amount = Number(bookingAmount) || 0;
     try {
       const b = await requestBooking(chatFor, amount, bookingNote);
@@ -205,7 +211,7 @@ export function ServicesNearby({ center }: Props) {
       else toast.info('No UPI on this listing', 'Pay the provider directly when they accept.');
     } catch (e) {
       toast.error('Booking failed', e instanceof Error ? e.message : 'Try again.');
-    }
+    } finally { setBookingBusy(false); }
   }
 
   async function actOnBooking(b: ServiceBooking, status: string) {
@@ -289,7 +295,7 @@ export function ServicesNearby({ center }: Props) {
             </div>
             <div className="row">
               <button type="button" className="btn ghost small" onClick={useGpsForListing}><PinIcon size={13} /> {locToUse ? 'GPS set' : 'Use my GPS'}</button>
-              <BusyButton className="primary small" onClick={() => void createProvider()}>Add listing</BusyButton>
+              <BusyButton className="primary small" busy={creating} busyLabel="Saving…" onClick={() => void createProvider()}>Add listing</BusyButton>
             </div>
           </div>
         )}
@@ -304,8 +310,10 @@ export function ServicesNearby({ center }: Props) {
       </div>
 
       <div className="card">
+        {webBusy && <div className="thin-progress" aria-hidden="true" />}
         <MapView
           controls
+          onRefresh={() => { void refreshProviders(); }}
           center={center ?? DEFAULT_CENTER}
           markers={[
             ...(center ? [{ id: 'me', lat: center.lat, lng: center.lng, kind: 'pickup' as const, label: 'You are here', html: livePinHtml(), size: [30, 30] as [number, number], anchor: [15, 15] as [number, number] }] : []),
@@ -434,7 +442,7 @@ export function ServicesNearby({ center }: Props) {
                 <div className="field-row single">
                   <input type="number" min={0} value={bookingAmount} onChange={(e) => setBookingAmount(e.target.value)} placeholder="Amount ₹ (optional)" aria-label="Booking amount" />
                   <input value={bookingNote} onChange={(e) => setBookingNote(e.target.value)} placeholder="When / what" aria-label="Booking note" />
-                  <button type="button" className="btn primary small" onClick={() => void book()}>Request</button>
+                  <BusyButton className="primary small" busy={bookingBusy} busyLabel="Booking…" onClick={() => void book()}>Request</BusyButton>
                 </div>
                 <p className="hint" style={{ fontSize: 11 }}>The provider accepts or declines; if they have UPI you can pay from the booking card.</p>
               </div>

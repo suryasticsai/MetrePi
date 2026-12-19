@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
-import { CompressIcon, ExpandIcon, LocateIcon, InfoIcon, XIcon } from './Icons';
+import { CompressIcon, ExpandIcon, LocateIcon, InfoIcon, XIcon, PinIcon, RefreshIcon } from './Icons';
 import 'leaflet/dist/leaflet.css';
 import { OSM_ATTRIBUTION, OSM_TILE_URL } from '../lib/constants';
 import { toast, haptic } from '../lib/toast';
@@ -90,8 +90,13 @@ interface Props {
   onMarkerTap?: (id: string) => void;
   /** Called when the Edit tag inside a bus popup is tapped. */
   onBusEdit?: (reg: string) => void;
+  /** Called with the marker id when its popup opens / closes. */
+  onPopupOpen?: (id: string) => void;
+  onPopupClose?: (id: string) => void;
   /** Map data sources shown behind the (i) button. */
   sources?: string[];
+  /** Reload the data behind the map (the refresh control). */
+  onRefresh?: () => void;
 }
 
 const DEFAULT_SOURCES = [
@@ -127,7 +132,10 @@ export function MapView({
   focusId,
   onMarkerTap,
   onBusEdit,
+  onPopupOpen,
+  onPopupClose,
   sources = DEFAULT_SOURCES,
+  onRefresh,
 }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const [isFs, setIsFs] = useState(false);
@@ -146,6 +154,12 @@ export function MapView({
   onMarkerTapRef.current = onMarkerTap;
   const onBusEditRef = useRef(onBusEdit);
   onBusEditRef.current = onBusEdit;
+  const onPopupOpenRef = useRef(onPopupOpen);
+  onPopupOpenRef.current = onPopupOpen;
+  const onPopupCloseRef = useRef(onPopupClose);
+  onPopupCloseRef.current = onPopupClose;
+  const onRefreshRef = useRef(onRefresh);
+  onRefreshRef.current = onRefresh;
   const [showSources, setShowSources] = useState(false);
 
   const safeCenter = Number.isFinite(center.lat) && Number.isFinite(center.lng) ? center : { lat: 17.3299, lng: 78.467 };
@@ -191,7 +205,19 @@ export function MapView({
     map.on('click', (e: L.LeafletMouseEvent) => {
       onPickRef.current?.({ lat: e.latlng.lat, lng: e.latlng.lng });
     });
-    map.on('popupopen', (ev: L.PopupEvent) => attachPopupActions(ev.popup?.getElement() as HTMLElement | undefined));
+    const popupMarkerId = (ev: L.PopupEvent): string => {
+      const src = (ev.popup as unknown as { _source?: L.Marker })?._source;
+      return src?.getElement()?.getAttribute('data-marker-id') || '';
+    };
+    map.on('popupopen', (ev: L.PopupEvent) => {
+      attachPopupActions(ev.popup?.getElement() as HTMLElement | undefined);
+      const id = popupMarkerId(ev);
+      if (id) onPopupOpenRef.current?.(id);
+    });
+    map.on('popupclose', (ev: L.PopupEvent) => {
+      const id = popupMarkerId(ev);
+      if (id) onPopupCloseRef.current?.(id);
+    });
     mapRef.current = map;
     layersRef.current = group;
     return () => {
@@ -287,6 +313,7 @@ export function MapView({
           const mid = m.id;
           mk.on('click', () => onMarkerTapRef.current?.(mid));
           mk.addTo(group);
+          if (m.id) mk.getElement()?.setAttribute('data-marker-id', m.id);
           stableRef.current.set(m.id, mk);
           iconHtmlRef.current.set(m.id, m.html || '');
         }
@@ -395,7 +422,8 @@ export function MapView({
       {controls && (
         <div className="map-controls">
           <button type="button" className="map-ctl" onClick={locate} aria-label="Go to my live location" title="My location"><LocateIcon size={17} /></button>
-          <button type="button" className="map-ctl" onClick={recenter} aria-label="Recenter map" title="Recenter"><ExpandIcon size={17} /></button>
+          <button type="button" className="map-ctl" onClick={recenter} aria-label="Recenter map" title="Recenter"><PinIcon size={17} /></button>
+          <button type="button" className="map-ctl" onClick={() => { if (onRefreshRef.current) onRefreshRef.current(); else { tilesRef.current?.redraw(); mapRef.current?.invalidateSize(); } }} aria-label="Refresh map data" title="Refresh"><RefreshIcon size={17} /></button>
           <button type="button" className="map-ctl" onClick={toggleFullscreen} aria-label={isFs ? 'Minimize map' : 'Fullscreen map'} title={isFs ? 'Minimize' : 'Fullscreen'}>
             {isFs ? <CompressIcon size={17} /> : <ExpandIcon size={17} />}
           </button>

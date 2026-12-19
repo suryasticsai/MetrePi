@@ -18,6 +18,7 @@ import { ProfileCard } from './components/ProfileCard';
 import { NotificationsPanel } from './components/NotificationsPanel';
 import { Toaster } from './components/Toaster';
 import { ScrollTopButton } from './components/ScrollTopButton';
+import { GlobalProgress } from './components/GlobalProgress';
 import { useBusReminders } from './hooks/useBusReminders';
 import { useBusHandoff } from './hooks/useBusHandoff';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -290,6 +291,7 @@ export function App() {
         <footer className="app-footer">MetrePi · agree a per-km fare · zero commission · pay the driver directly</footer>
       </div>
 
+      <GlobalProgress />
       <Toaster />
       <ScrollTopButton />
       <BottomNav tab={tab} onChange={setTab} requestsBadge={openRidesCount} />

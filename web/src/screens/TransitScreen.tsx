@@ -88,6 +88,7 @@ export function TransitScreen({ onNavigate }: Props) {
   // live buses
   const [buses, setBuses] = useState<TGLiveBus[]>([]);
   const [busesErr, setBusesErr] = useState('');
+  const [busLoading, setBusLoading] = useState(false);
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
   const [radiusKm, setRadiusKm] = useState(25);
   const [trackedRoutes, setTrackedRoutes] = useState<string[]>([]);
@@ -123,11 +124,13 @@ export function TransitScreen({ onNavigate }: Props) {
   const [arriveBy, setArriveBy] = useState(false);
   const [handoffs, setHandoffs] = useState<Handoff[]>(() => loadHandoffs());
   const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
+  const [refreshTick, setRefreshTick] = useState(0);
   const [recent, setRecent] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem('mp.transitRecent.v1') || '[]') as string[]; } catch { return []; }
   });
   const [routeSug, setRouteSug] = useState<string[]>([]);
   const [snap, setSnap] = useState<{ reg: string; lat: number; lon: number; path?: number[][] } | null>(null);
+  const [routePath, setRoutePath] = useState<number[][] | undefined>(undefined);
   const snapPrev = useRef<{ reg: string; lat: number; lon: number } | null>(null);
   const snapTimer = useRef<number | null>(null);
   const [lang, setLang] = useLang();
@@ -176,6 +179,7 @@ export function TransitScreen({ onNavigate }: Props) {
     let alive = true;
     let timer: number | undefined;
     const load = async () => {
+      setBusLoading(true);
       try {
         const at = mapCenter;
         const base = await tgBuses({ lat: at.lat, lon: at.lng, radius_m: radiusKm * 1000, limit: 300 });
@@ -209,13 +213,15 @@ export function TransitScreen({ onNavigate }: Props) {
         });
       } catch (e) {
         if (alive) setBusesErr(e instanceof Error ? e.message : 'Live buses unavailable');
+      } finally {
+        if (alive) setBusLoading(false);
       }
     };
     void load();
     timer = window.setInterval(() => void load(), 15000);
     return () => { alive = false; if (timer) window.clearInterval(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allTracked, radiusKm, mapCenter.lat, mapCenter.lng]);
+  }, [allTracked, radiusKm, mapCenter.lat, mapCenter.lng, refreshTick]);
 
   useEffect(() => { setReminders(loadReminders()); }, [buses]);
 
@@ -256,6 +262,23 @@ export function TransitScreen({ onNavigate }: Props) {
   }, [buses, onlyReg]);
 
   useEffect(() => () => { if (snapTimer.current) window.clearInterval(snapTimer.current); }, []);
+
+  // When one bus is isolated, draw its route's road path (if the route is known).
+  const onlyBus = onlyReg ? buses.find((b) => b.reg === onlyReg) : undefined;
+  const onlyRoute = onlyBus ? onlyBus.route || crowdRouteOf(onlyBus.reg, crowd) : '';
+  useEffect(() => {
+    if (!onlyRoute) { setRoutePath(undefined); return; }
+    let alive = true;
+    tgRoute(onlyRoute)
+      .then((d: any) => {
+        if (!alive) return;
+        const stops = (d?.directions?.[0]?.stops || []) as Array<{ lat: number; lon: number }>;
+        const pts = stops.filter((x) => Number.isFinite(x.lat) && Number.isFinite(x.lon)).map((x) => [Number(x.lon), Number(x.lat)]);
+        setRoutePath(pts.length > 1 ? pts : undefined);
+      })
+      .catch(() => { if (alive) setRoutePath(undefined); });
+    return () => { alive = false; };
+  }, [onlyRoute]);
 
   // nearby stops (or a stop search)
   const loadStops = async (q?: string) => {
@@ -602,7 +625,7 @@ export function TransitScreen({ onNavigate }: Props) {
         confidence: bd.total >= 2 ? bd.confidence : undefined,
       }),
       size: [60, 54] as [number, number],
-      anchor: [30, 36] as [number, number],
+      anchor: [30, 48] as [number, number],
       markerClass: 'bus-marker',
     };
   }) : [];
@@ -907,19 +930,26 @@ export function TransitScreen({ onNavigate }: Props) {
           </div>
         )}
 
+        {busLoading && <div className="thin-progress" aria-hidden="true" />}
         <MapView
           controls
           autoFit={false}
           center={mapCenter}
           markers={allMarkers}
-          route={snap?.path}
+          route={routePath ?? snap?.path}
           height={380}
           zoom={14}
           theme={theme}
           focusId={focusId}
+          onRefresh={() => { setRefreshTick((x) => x + 1); void loadStops(); toast.info('Refreshing map data'); }}
           onBusEdit={(reg) => {
             const b = buses.find((x) => x.reg === reg);
             if (b) selectBus(b);
+          }}
+          onMarkerTap={(id) => {
+            if (!id.startsWith('bus-')) return;
+            const b = buses.find((x) => 'bus-' + x.reg === id);
+            if (b) { setOnlyReg(b.reg); setFocusId(id); }
           }}
         />
 
@@ -1014,12 +1044,12 @@ export function TransitScreen({ onNavigate }: Props) {
                       toast.info(rt ? `Only route ${rt}` : 'Only this bus', 'Tap “Show all” to bring every bus back.');
                     }}
                   >{rt || 'Bus'}</button>
-                  <span className="bus-card-live"><i className="live-dot" /> live</span>
+                  <span className="bus-card-live">live</span>
                 </span>
                 <span className="bus-plate">{plate(b.reg)}</span>
                 <span className="bus-card-meta">
                   <span className="speed-chip">{b.speed != null ? Math.round(b.speed) + ' km/h' : 'stopped'}</span>
-                  <span className="occ-inline" title={occ.label}><i className="occ-dot" style={{ background: occ.color }} />{occ.short}</span>
+                  <span className="occ-inline" title={occ.label} style={{ color: occ.color }}>{occ.short}</span>
                 </span>
               </div>
             );

@@ -72,6 +72,7 @@ export function HomeScreen({ name, history: historyProp, onNavigate, onRateSaved
   const [aiDraft, setAiDraft] = useState('');
   const [crowd, setCrowd] = useState(() => loadCrowd());
   const [selectedBus, setSelectedBus] = useState<TGLiveBus | null>(null);
+  const [busTick, setBusTick] = useState(0);
 
   useEffect(() => {
     try { localStorage.setItem('mp.followRoutes', JSON.stringify(followRoutes)); } catch { /* ignore */ }
@@ -100,7 +101,7 @@ export function HomeScreen({ name, history: historyProp, onNavigate, onRateSaved
     void load();
     timer = window.setInterval(() => void load(), 15000);
     return () => { alive = false; if (timer) window.clearInterval(timer); };
-  }, [me, followRoutes]);
+  }, [me, followRoutes, busTick]);
 
   const busesWithDist = buses.map((b) => ({
     ...b,
@@ -234,12 +235,13 @@ export function HomeScreen({ name, history: historyProp, onNavigate, onRateSaved
                   };
                 })()),
                 size: [60, 54] as [number, number],
-                anchor: [30, 36] as [number, number],
+                anchor: [30, 48] as [number, number],
                 markerClass: 'bus-marker',
               })) : []),
           ]}
           height={260}
           theme="warm"
+          onRefresh={() => { locate(); setBusTick((x) => x + 1); }}
           onMarkerAction={(driverId) => {
             const d = presenceEntries.find((e) => e.driverId === driverId);
             if (d) requestDriver(d);
