@@ -5,6 +5,8 @@ import { toast } from '../lib/toast';
 import { askAI, askLocally } from '../lib/ai';
 import { askTransit } from '../lib/transitAI';
 import { api } from '../lib/api';
+import { MapView } from '../components/MapView';
+import type { TransitMap } from '../lib/transitAI';
 import type { Tab } from '../components/BottomNav';
 
 interface Props { onNavigate?: (t: Tab) => void }
@@ -17,6 +19,7 @@ interface Entry {
   source: 'local' | 'transit' | 'ai' | 'fallback';
   pending: boolean;
   error?: boolean;
+  map?: TransitMap | null;
 }
 
 export function AIScreen(_props: Props) {
@@ -52,9 +55,18 @@ export function AIScreen(_props: Props) {
     setHistory((h) => [entry, ...h].slice(0, 30));
     const patch = (p: Partial<Entry>) => setHistory((h) => h.map((e) => (e.id === entry.id ? { ...e, ...p } : e)));
     try {
+      // Small talk / random chat: steer it back to something useful.
+      const small = q.trim().toLowerCase().replace(/[!.?]+$/, '');
+      if (/^(hi|hello|hey|yo|sup|what'?s up|how are you|thanks|thank you|ok|okay|hmm+|test|asdf+|lol|good (morning|evening|afternoon))$/.test(small)) {
+        patch({
+          a: "Hi! I'm your MetrePi travel assistant. Where do you want to go? Tell me a place or a bus route (like 8A) and I'll plan it and show it on the map.",
+          source: 'local', pending: false,
+        });
+        return;
+      }
       const transit = await askTransit(q);
       if (transit) {
-        patch({ a: transit.a, table: transit.table, source: 'transit', pending: false });
+        patch({ a: transit.a, table: transit.table, map: transit.map, source: 'transit', pending: false });
       } else {
         const local = askLocally(q, trips, drivers);
         if (local) {
@@ -142,6 +154,11 @@ export function AIScreen(_props: Props) {
                   </span>
                 </div>
                 <div style={{ whiteSpace: 'pre-wrap', fontSize: 13, marginBottom: entry.table ? 6 : 0 }}>{entry.a}</div>
+                {entry.map && (
+                  <div style={{ marginTop: 6 }}>
+                    <MapView controls center={entry.map.center} markers={entry.map.markers} route={entry.map.route} height={220} zoom={13} theme="warm" />
+                  </div>
+                )}
                 {entry.table && (
                   <div style={{ marginTop: 6, overflowX: 'auto' }}>
                     <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>

@@ -4,7 +4,7 @@ import type { MapMarker } from './MapView';
 import { BusyButton, ClearInput } from './ui';
 import { PinIcon, PlusIcon, SendIcon, XIcon, WalletIcon, SparkIcon } from './Icons';
 import { toast, haptic } from '../lib/toast';
-import { distanceM, distLabel, esc } from '../lib/busMap';
+import { distanceM, distLabel, esc, livePinHtml } from '../lib/busMap';
 import {
   SERVICE_CATEGORIES, categoryMeta, loadProviders, addProvider, getChat, sendMessage, removeProvider,
   canSync, mergeProviders, fetchRemoteProviders, fetchInternetProviders, publishProvider,
@@ -304,7 +304,18 @@ export function ServicesNearby({ center }: Props) {
       </div>
 
       <div className="card">
-        <MapView center={center ?? DEFAULT_CENTER} markers={markers} height={250} zoom={14} theme="warm" autoFit={false} />
+        <MapView
+          controls
+          center={center ?? DEFAULT_CENTER}
+          markers={[
+            ...(center ? [{ id: 'me', lat: center.lat, lng: center.lng, kind: 'pickup' as const, label: 'You are here', html: livePinHtml(), size: [30, 30] as [number, number], anchor: [15, 15] as [number, number] }] : []),
+            ...markers,
+          ]}
+          height={260}
+          zoom={15}
+          theme="warm"
+          autoFit={false}
+        />
         <p className="hint" style={{ fontSize: 12 }}>
           Pins are service listings around you{webBusy ? ' · loading web places…' : ''}. Tap one for details.
         </p>

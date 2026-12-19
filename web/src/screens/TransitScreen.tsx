@@ -14,8 +14,8 @@ import type { Tab } from '../components/BottomNav';
 
 interface Props { onNavigate?: (t: Tab) => void }
 
-import { busPinHtml, sleepPopupHtml, stopPopupHtml } from '../lib/busMap';
-import { loadCrowd, crowdRouteOf, occupancyOf, todaySummary, OCCUPANCY_META, syncCrowd } from '../lib/crowd';
+import { busPinHtml, busTileHtml, livePinHtml, sleepPopupHtml, stopPopupHtml, distanceM } from '../lib/busMap';
+import { loadCrowd, crowdRouteOf, occupancyOf, occupancyBreakdown, occupancyLast, busTypeOf, BUS_TYPE_META, todaySummary, OCCUPANCY_META, syncCrowd } from '../lib/crowd';
 import type { Occupancy } from '../lib/crowd';
 import { parseTransitQuery } from '../lib/transitSearch';
 import { getRoute } from '../lib/osrm';
@@ -558,9 +558,23 @@ export function TransitScreen({ onNavigate }: Props) {
   // Tapping a route number isolates that bus on the map.
   const shownOnMap = onlyReg ? buses.filter((b) => b.reg === onlyReg) : visibleBuses;
 
+  const nearestStopFor = (b: TGLiveBus) => {
+    let best: TGStop | undefined;
+    let bestD = Infinity;
+    for (const st of stops) {
+      const d = distanceM({ lat: b.lat, lon: b.lon }, { lat: st.lat, lon: st.lon });
+      if (d < bestD) { bestD = d; best = st; }
+    }
+    return best ? { name: best.name, d: bestD } : null;
+  };
+
   const busMarkers: MapMarker[] = showBuses ? shownOnMap.map((b) => {
     const at = onlyReg && snap && snap.reg === b.reg ? snap : null;
     const pin = { ...b, lat: at?.lat ?? b.lat, lon: at?.lon ?? b.lon, route: routeOf(b), occupancy: occOf(b) };
+    const near = nearestStopFor(b);
+    const bd = occupancyBreakdown(b.reg, crowd, { lat: b.lat, lon: b.lon });
+    const last = occupancyLast(b.reg, crowd);
+    const tp = busTypeOf(b.reg, crowd);
     return {
       id: 'bus-' + b.reg,
       lat: pin.lat,
@@ -568,9 +582,19 @@ export function TransitScreen({ onNavigate }: Props) {
       kind: 'driver' as const,
       label: b.reg,
       html: busPinHtml(pin),
-      noPopup: true,
-      size: [56, 40] as [number, number],
-      anchor: [28, 34] as [number, number],
+      popupHtml: busTileHtml(pin, {
+        nearestStop: near?.name,
+        nearestDistM: near?.d,
+        fromYouM: userPos ? distanceM({ lat: userPos.lat, lon: userPos.lng }, { lat: b.lat, lon: b.lon }) : undefined,
+        typeLabel: tp ? BUS_TYPE_META[tp].label : undefined,
+        occLabel: occOf(b) === 'none' ? 'No recent report' : OCCUPANCY_META[occOf(b)].label,
+        occColor: OCCUPANCY_META[occOf(b)].color,
+        lastUpdate: last.at ? new Date(last.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : undefined,
+        votes: last.votes,
+        confidence: bd.total >= 2 ? bd.confidence : undefined,
+      }),
+      size: [60, 54] as [number, number],
+      anchor: [30, 36] as [number, number],
       markerClass: 'bus-marker',
     };
   }) : [];
@@ -588,7 +612,18 @@ export function TransitScreen({ onNavigate }: Props) {
     markerClass: 'bus-marker',
   })) : [];
 
-  const allMarkers = [...stopMarkers, ...busMarkers, ...sleepMarkers];
+  const meMarker: MapMarker[] = userPos ? [{
+    id: 'me',
+    lat: userPos.lat,
+    lng: userPos.lng,
+    kind: 'pickup' as const,
+    label: 'You are here',
+    html: livePinHtml(),
+    size: [30, 30] as [number, number],
+    anchor: [15, 15] as [number, number],
+  }] : [];
+
+  const allMarkers = [...meMarker, ...stopMarkers, ...busMarkers, ...sleepMarkers];
 
   const filter = listFilter.trim().toLowerCase();
   const shownBuses = filter
@@ -856,17 +891,12 @@ export function TransitScreen({ onNavigate }: Props) {
           markers={allMarkers}
           route={snap?.path}
           height={380}
-          zoom={13}
+          zoom={14}
           theme={theme}
           focusId={focusId}
-          onMarkerTap={(id) => {
-            if (id.startsWith('bus-')) {
-              const b = buses.find((x) => 'bus-' + x.reg === id);
-              if (b) selectBus(b);
-            } else if (id.startsWith('stop-')) {
-              const st = stops.find((x) => 'stop-' + x.id === id);
-              if (st) setSelectedStop(st);
-            }
+          onBusEdit={(reg) => {
+            const b = buses.find((x) => x.reg === reg);
+            if (b) selectBus(b);
           }}
         />
 

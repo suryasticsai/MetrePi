@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
-import { CompressIcon, ExpandIcon, LocateIcon } from './Icons';
+import { CompressIcon, ExpandIcon, LocateIcon, InfoIcon, XIcon } from './Icons';
 import 'leaflet/dist/leaflet.css';
 import { OSM_ATTRIBUTION, OSM_TILE_URL } from '../lib/constants';
 import { toast, haptic } from '../lib/toast';
@@ -88,7 +88,19 @@ interface Props {
   focusId?: string;
   /** Called with a marker id when it is tapped. */
   onMarkerTap?: (id: string) => void;
+  /** Called when the Edit tag inside a bus popup is tapped. */
+  onBusEdit?: (reg: string) => void;
+  /** Map data sources shown behind the (i) button. */
+  sources?: string[];
 }
+
+const DEFAULT_SOURCES = [
+  'Map data © OpenStreetMap contributors',
+  'Base map styles: CARTO · Esri World Imagery',
+  'Buses: TGSRTC live GPS feed via reclaim.city',
+  'Routes & stops: TGSRTC open-data GTFS (Sep 2026)',
+  'Bus capacity: MetrePi passenger reports, reputation-weighted',
+];
 
 const KIND_COLOR: Record<string, string> = {
   pickup: '#0b6b3a',
@@ -114,6 +126,8 @@ export function MapView({
   theme = 'streets',
   focusId,
   onMarkerTap,
+  onBusEdit,
+  sources = DEFAULT_SOURCES,
 }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const [isFs, setIsFs] = useState(false);
@@ -130,13 +144,44 @@ export function MapView({
   onMarkerActionRef.current = onMarkerAction;
   const onMarkerTapRef = useRef(onMarkerTap);
   onMarkerTapRef.current = onMarkerTap;
+  const onBusEditRef = useRef(onBusEdit);
+  onBusEditRef.current = onBusEdit;
+  const [showSources, setShowSources] = useState(false);
 
   const safeCenter = Number.isFinite(center.lat) && Number.isFinite(center.lng) ? center : { lat: 17.3299, lng: 78.467 };
+
+  const attachPopupActions = (el?: HTMLElement) => {
+    if (!el) return;
+    const btn = el.querySelector('[data-presence-action]') as HTMLElement | null;
+    if (btn && !btn.dataset.bound) {
+      btn.dataset.bound = '1';
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-presence-action');
+        if (id) onMarkerActionRef.current?.(id);
+      });
+    }
+    const edit = el.querySelector('[data-bus-edit]') as HTMLElement | null;
+    if (edit && !edit.dataset.bound) {
+      edit.dataset.bound = '1';
+      edit.addEventListener('click', () => onBusEditRef.current?.(edit.getAttribute('data-bus-edit') || ''));
+    }
+    const copy = el.querySelector('[data-copy]') as HTMLElement | null;
+    if (copy && !copy.dataset.bound) {
+      copy.dataset.bound = '1';
+      copy.addEventListener('click', () => {
+        const text = copy.getAttribute('data-copy') || '';
+        const done = () => { toast.success('Coordinates copied', text); haptic(); };
+        const fail = () => toast.error('Could not copy', 'Select the coordinates and copy manually.');
+        if (navigator.clipboard?.writeText) void navigator.clipboard.writeText(text).then(done).catch(fail);
+        else fail();
+      });
+    }
+  };
 
   // init once
   useEffect(() => {
     if (!elRef.current || mapRef.current) return;
-    const map = L.map(elRef.current, { zoomControl: true, attributionControl: true }).setView(
+    const map = L.map(elRef.current, { zoomControl: true, attributionControl: false }).setView(
       [safeCenter.lat, safeCenter.lng],
       zoom,
     );
@@ -146,22 +191,7 @@ export function MapView({
     map.on('click', (e: L.LeafletMouseEvent) => {
       onPickRef.current?.({ lat: e.latlng.lat, lng: e.latlng.lng });
     });
-    map.on('popupopen', (ev: L.PopupEvent) => {
-      const el = ev.popup?.getElement() as HTMLElement | undefined;
-      const btn = el?.querySelector?.('[data-presence-action]');
-      btn?.addEventListener('click', () => {
-        const id = btn.getAttribute('data-presence-action');
-        if (id) onMarkerActionRef.current?.(id);
-      });
-      const copy = el?.querySelector?.('[data-copy]') as HTMLElement | null;
-      copy?.addEventListener('click', () => {
-        const text = copy.getAttribute('data-copy') || '';
-        const done = () => { toast.success('Coordinates copied', text); haptic(); };
-        const fail = () => toast.error('Could not copy', 'Select the coordinates and copy manually.');
-        if (navigator.clipboard?.writeText) void navigator.clipboard.writeText(text).then(done).catch(fail);
-        else fail();
-      });
-    });
+    map.on('popupopen', (ev: L.PopupEvent) => attachPopupActions(ev.popup?.getElement() as HTMLElement | undefined));
     mapRef.current = map;
     layersRef.current = group;
     return () => {
@@ -244,6 +274,13 @@ export function MapView({
             iconHtmlRef.current.set(m.id, m.html || '');
           }
           existing.setPopupContent(popup);
+          if (existing.getPopup()?.isOpen()) {
+            setTimeout(() => {
+              const el = existing.getPopup()?.getElement() as HTMLElement | undefined;
+              el?.querySelectorAll('[data-bound]').forEach((n) => delete (n as HTMLElement).dataset.bound);
+              attachPopupActions(el);
+            }, 0);
+          }
         } else {
           const mk = L.marker([m.lat, m.lng], { icon });
           if (!m.noPopup) mk.bindPopup(popup);
@@ -339,16 +376,39 @@ export function MapView({
     map.setView([safeCenter.lat, safeCenter.lng], Math.max(map.getZoom(), 16), { animate: true });
     setTimeout(() => map.invalidateSize(), 300);
   }
+  function locate() {
+    const map = mapRef.current;
+    if (!map || !navigator.geolocation) { toast.error('Location unavailable'); return; }
+    navigator.geolocation.getCurrentPosition(
+      (p) => {
+        map.setView([p.coords.latitude, p.coords.longitude], Math.max(map.getZoom(), 15), { animate: true });
+        toast.success('Centred on your location');
+      },
+      () => toast.error('Could not get your location', 'Allow location access and try again.'),
+      { timeout: 8000, maximumAge: 60000 },
+    );
+  }
 
   return (
     <div ref={wrapRef} className={`map-wrap ${className ?? ''}`}>
       <div ref={elRef} className="map" style={{ height, cursor: onPick ? 'crosshair' : undefined }} />
       {controls && (
         <div className="map-controls">
-          <button type="button" className="map-ctl" onClick={recenter} aria-label="Recenter map" title="Recenter"><LocateIcon size={17} /></button>
+          <button type="button" className="map-ctl" onClick={locate} aria-label="Go to my live location" title="My location"><LocateIcon size={17} /></button>
+          <button type="button" className="map-ctl" onClick={recenter} aria-label="Recenter map" title="Recenter"><ExpandIcon size={17} /></button>
           <button type="button" className="map-ctl" onClick={toggleFullscreen} aria-label={isFs ? 'Minimize map' : 'Fullscreen map'} title={isFs ? 'Minimize' : 'Fullscreen'}>
             {isFs ? <CompressIcon size={17} /> : <ExpandIcon size={17} />}
           </button>
+          <button type="button" className="map-ctl" onClick={() => setShowSources((v) => !v)} aria-label="Map data sources" aria-expanded={showSources} title="Sources"><InfoIcon size={17} /></button>
+        </div>
+      )}
+      {showSources && (
+        <div className="map-sources" role="dialog" aria-label="Map data sources">
+          <div className="map-sources-head">
+            <b>Map data</b>
+            <button type="button" className="icon-btn" aria-label="Close sources" onClick={() => setShowSources(false)}><XIcon size={13} /></button>
+          </div>
+          <ul>{sources.map((x) => <li key={x}>{x}</li>)}</ul>
         </div>
       )}
     </div>

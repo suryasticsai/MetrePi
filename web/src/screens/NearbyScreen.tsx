@@ -6,6 +6,7 @@ import { toPresenceMarkers } from '../lib/presence';
 import { getUser, isConfigured } from '../lib/api';
 import { DEFAULT_CENTER } from '../lib/constants';
 import { RadarIcon, UserIcon } from '../components/Icons';
+import { livePinHtml } from '../lib/busMap';
 import { ServicesNearby } from '../components/ServicesNearby';
 import type { LatLng } from '../lib/types';
 import type { Tab } from '../components/BottomNav';
@@ -84,7 +85,10 @@ export function NearbyScreen({ onNavigate }: Props) {
             <h3>Live map</h3>
             <MapView controls
               center={center}
-              markers={toPresenceMarkers(entries, { meId: myId, driverActionLabel: 'Request this driver' })}
+              markers={[
+              ...(myGps ? [{ id: 'me', lat: myGps.lat, lng: myGps.lng, kind: 'pickup' as const, label: 'You are here', html: livePinHtml(), size: [30, 30] as [number, number], anchor: [15, 15] as [number, number] }] : []),
+              ...toPresenceMarkers(entries, { meId: myId, driverActionLabel: 'Request this driver' }),
+            ]}
               height={300}
               theme="warm"
               onMarkerAction={(driverId) => {

@@ -5,15 +5,28 @@ import type { Occupancy } from './crowd';
 
 export const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
 
-/** Top-view bus: long rounded body, heading chevron at the front and the route badge at the rear. */
-const TOP_BUS_SVG = `<svg class="bus-body" width="18" height="34" viewBox="0 0 18 34" fill="none" aria-hidden="true">
-  <rect x=".8" y="1" width="16.4" height="32" rx="4.5" fill="currentColor"/>
-  <rect x="3" y="5" width="12" height="2" rx="1" fill="#fff" fill-opacity=".55"/>
-  <rect x="3" y="9" width="12" height="2" rx="1" fill="#fff" fill-opacity=".35"/>
-  <rect x="3" y="13" width="12" height="2" rx="1" fill="#fff" fill-opacity=".25"/>
-  <rect x="3" y="25" width="12" height="2" rx="1" fill="#fff" fill-opacity=".3"/>
-</svg>
-<svg class="bus-arrow" width="9" height="7" viewBox="0 0 10 8" fill="none" aria-hidden="true"><path d="M5 0 L10 8 H0 Z" fill="#0b1220"/></svg>`;
+/** Top-view bus with a heading chevron at the front (the whole pin rotates with the bearing). */
+const TOP_BUS_SVG = `<svg width="20" height="36" viewBox="0 0 20 36" fill="none" aria-hidden="true">
+  <rect x="1" y="2" width="18" height="32" rx="5" fill="currentColor"/>
+  <rect x="2.5" y="3.5" width="15" height="29" rx="4" fill="#fff" fill-opacity=".22"/>
+  <rect x="14.5" y="3.5" width="3" height="29" rx="1.5" fill="#000" fill-opacity=".16"/>
+  <rect x="4" y="5" width="12" height="5" rx="2" fill="#0b1220" fill-opacity=".62"/>
+  <path d="M10 6 L12.6 9.4 H7.4 Z" fill="#fff" fill-opacity=".92"/>
+  <rect x="4" y="13" width="12" height="2" rx="1" fill="#fff" fill-opacity=".45"/>
+  <rect x="4" y="17" width="12" height="2" rx="1" fill="#fff" fill-opacity=".35"/>
+  <rect x="4" y="21" width="12" height="2" rx="1" fill="#fff" fill-opacity=".3"/>
+  <rect x="4" y="27" width="12" height="3" rx="1.5" fill="#fff" fill-opacity=".28"/>
+  <circle cx="5.5" cy="33.5" r="1.1" fill="#0b1220" fill-opacity=".5"/>
+  <circle cx="14.5" cy="33.5" r="1.1" fill="#0b1220" fill-opacity=".5"/>
+</svg>`;
+
+/** "TS07Z4106" → "TS 07 Z 4106" for the plate style. */
+export const plate = (reg: string) => String(reg || '').toUpperCase().replace(/^([A-Z]{2})(\d{2})([A-Z]{1,3})(\d+)$/, '$1 $2 $3 $4');
+
+/** The pulsing blue "you are here" pin. */
+export function livePinHtml(): string {
+  return '<span class="live-pin" aria-hidden="true"><i class="live-pulse"></i><i class="live-dot"></i></span>';
+}
 
 export function gpsAge(fix?: number): string {
   if (fix == null) return 'live';
@@ -38,8 +51,7 @@ export interface PinBus {
   occupancy?: Occupancy;
 }
 
-/** Route-number badge on a top-view bus; the bus itself carries the heading.
- *  The top badge shows the route when known, else the π brand mark. */
+/** Route-number badge under a top-view bus; the bus itself carries the heading. */
 export function busPinHtml(b: PinBus, sleeping = false, occupancy: Occupancy = b.occupancy || 'none'): string {
   const occ = OCCUPANCY_META[occupancy] || OCCUPANCY_META.none;
   const color = sleeping ? '#6b7280' : occ.color;
@@ -47,12 +59,51 @@ export function busPinHtml(b: PinBus, sleeping = false, occupancy: Occupancy = b
   const moving = !sleeping && b.speed != null && b.speed > 3;
   const deg = b.bearing != null ? Math.round(b.bearing) : 0;
   const rot = b.bearing != null ? `transform:rotate(${deg}deg);` : '';
-  const top = b.route || 'π';
+  const label = b.route || 'π';
   return `<div class="bus-pin${stale ? ' stale' : ''}${sleeping ? ' sleeping' : ''}" data-occ="${occupancy}">
-    <span class="bus-top${b.route ? ' is-route' : ''}" aria-hidden="true">${esc(top)}</span>
     <span class="bus-pin-veh${moving ? ' moving' : ''}" style="color:${color};${rot}">
       ${TOP_BUS_SVG}
     </span>
+    <span class="bus-pin-no" aria-hidden="true">${esc(label)}</span>
+  </div>`;
+}
+
+export interface TileInfo {
+  routeText?: string;
+  nearestStop?: string;
+  nearestDistM?: number;
+  fromYouM?: number;
+  typeLabel?: string;
+  occLabel?: string;
+  occColor?: string;
+  lastUpdate?: string;
+  votes?: number;
+  confidence?: number;
+}
+
+/** Rich, editable bus popup (route no, plate, route, type, location, capacity, GPS). */
+export function busTileHtml(b: PinBus, info: TileInfo = {}): string {
+  const lat = b.lat.toFixed(5);
+  const lon = b.lon.toFixed(5);
+  const occColor = info.occColor || '#12b3c7';
+  const occLabel = info.occLabel || 'No recent report';
+  return `<div class="bus-tile">
+    <div class="bus-tile-head">
+      <span class="bus-tile-no">${esc(b.route || 'π')}</span>
+      <b>${esc(b.route ? 'Bus No. ' + b.route : 'Bus number not added')}</b>
+      <button type="button" class="bus-tile-edit" data-bus-edit="${esc(b.reg)}">Edit</button>
+    </div>
+    <div class="bus-tile-plate">${esc(plate(b.reg))}</div>
+    <div class="bus-tile-row"><span>Route</span><b>${esc(info.routeText || (b.route ? 'Route ' + b.route : 'Add the bus number to see it'))}</b></div>
+    <div class="bus-tile-row"><span>Type</span><b>${esc(info.typeLabel || 'Not reported')}</b></div>
+    <div class="bus-tile-row"><span>Current location</span><b>${esc(info.nearestStop || `${lat}, ${lon}`)}${info.fromYouM != null ? ` · ${distLabel(info.fromYouM)} from you` : info.nearestDistM != null ? ` · ${distLabel(info.nearestDistM)}` : ''}</b></div>
+    <div class="bus-tile-row"><span>Capacity</span><b><i class="occ-dot" style="background:${occColor}"></i>${esc(occLabel)}${info.votes ? ` · ${info.votes} vote${info.votes === 1 ? '' : 's'}` : ''}${info.confidence ? ` · ${info.confidence}% agree` : ''}</b></div>
+    ${info.lastUpdate ? `<div class="bus-tile-row"><span>Last update</span><b>${esc(info.lastUpdate)}</b></div>` : ''}
+    <div class="bus-tile-row"><span>GPS &amp; speed</span><b>${gpsAge(b.fix)} · ${b.speed != null ? Math.round(b.speed) + ' km/h' : 'stopped'}</b></div>
+    <div class="bus-tile-foot">
+      <a href="https://maps.reclaim.city/tgsrtc/b/${encodeURIComponent(b.reg)}" target="_blank" rel="noreferrer">Open in Map</a>
+      <button type="button" class="bus-pop-coord" data-copy="${lat},${lon}">${lat}, ${lon}</button>
+    </div>
   </div>`;
 }
 

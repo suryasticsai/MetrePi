@@ -10,8 +10,8 @@ import { toPresenceMarkers } from '../lib/presence';
 import { getUser } from '../lib/api';
 import { tgBuses } from '../lib/tgSrc';
 import type { TGLiveBus } from '../lib/tgSrc';
-import { busPinHtml, distLabel, distanceM } from '../lib/busMap';
-import { loadCrowd, crowdRouteOf, occupancyOf } from '../lib/crowd';
+import { busPinHtml, busTileHtml, livePinHtml, distLabel, distanceM } from '../lib/busMap';
+import { loadCrowd, crowdRouteOf, occupancyOf, occupancyBreakdown, occupancyLast, busTypeOf, BUS_TYPE_META, OCCUPANCY_META } from '../lib/crowd';
 import { BusDetailSheet } from '../components/BusDetailSheet';
 import { addReminder } from '../lib/reminders';
 import { toast } from '../lib/toast';
@@ -206,7 +206,7 @@ export function HomeScreen({ name, history: historyProp, onNavigate, onRateSaved
         <MapView controls
           center={mapFocus ?? me ?? DEFAULT_CENTER}
           markers={[
-            ...(me ? [{ ...me, id: 'home-me', kind: 'pickup' as const, label: 'You are here' }] : []),
+            ...(me ? [{ id: 'home-me', lat: me.lat, lng: me.lng, kind: 'pickup' as const, label: 'You are here', html: livePinHtml(), size: [30, 30] as [number, number], anchor: [15, 15] as [number, number] }] : []),
             ...toPresenceMarkers(presenceEntries, { meId: getUser()?.id, driverActionLabel: 'Request this driver' }),
             ...(showBuses ? busesWithDist
               .filter((b) => !activeRoute || b.route === activeRoute)
@@ -218,9 +218,23 @@ export function HomeScreen({ name, history: historyProp, onNavigate, onRateSaved
                 kind: 'driver' as const,
                 label: b.reg,
                 html: busPinHtml({ ...b, route: b.route || crowdRouteOf(b.reg, crowd), occupancy: occupancyOf(b.reg, crowd, { lat: b.lat, lon: b.lon }) }),
-                noPopup: true,
-                size: [56, 40] as [number, number],
-                anchor: [28, 34] as [number, number],
+                popupHtml: busTileHtml({ ...b, route: b.route || crowdRouteOf(b.reg, crowd) }, (() => {
+                  const occ = occupancyOf(b.reg, crowd, { lat: b.lat, lon: b.lon });
+                  const bd = occupancyBreakdown(b.reg, crowd, { lat: b.lat, lon: b.lon });
+                  const last = occupancyLast(b.reg, crowd);
+                  const tp = busTypeOf(b.reg, crowd);
+                  return {
+                    fromYouM: b.distance,
+                    typeLabel: tp ? BUS_TYPE_META[tp].label : undefined,
+                    occLabel: occ === 'none' ? 'No recent report' : OCCUPANCY_META[occ].label,
+                    occColor: OCCUPANCY_META[occ].color,
+                    lastUpdate: last.at ? new Date(last.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : undefined,
+                    votes: last.votes,
+                    confidence: bd.total >= 2 ? bd.confidence : undefined,
+                  };
+                })()),
+                size: [60, 54] as [number, number],
+                anchor: [30, 36] as [number, number],
                 markerClass: 'bus-marker',
               })) : []),
           ]}
@@ -230,11 +244,9 @@ export function HomeScreen({ name, history: historyProp, onNavigate, onRateSaved
             const d = presenceEntries.find((e) => e.driverId === driverId);
             if (d) requestDriver(d);
           }}
-          onMarkerTap={(id) => {
-            if (id.startsWith('home-bus-')) {
-              const b = buses.find((x) => 'home-bus-' + x.reg === id);
-              if (b) setSelectedBus(b);
-            }
+          onBusEdit={(reg) => {
+            const b = buses.find((x) => x.reg === reg);
+            if (b) setSelectedBus(b);
           }}
         />
         <p className="hint">Blue pins = drivers live now — tap one to request them directly for your ride.</p>

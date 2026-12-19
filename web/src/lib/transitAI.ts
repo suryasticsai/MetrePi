@@ -6,13 +6,23 @@
  * Credit: reclaim.city for the transit feed.
  * ------------------------------------------------------------------ */
 
-import { tgPlan, tgBuses, tgStops, tgDepartures, resolvePlace, estimateBusFare, formatMins, minutesBetween, TGSRC_CENTER } from './tgSrc';
+import { tgPlan, tgBuses, tgStops, tgDepartures, resolvePlace, estimateBusFare, formatMins, minutesBetween, TGSRC_CENTER, findStop } from './tgSrc';
 import type { TGPlan } from './tgSrc';
 import { todaySummary } from './crowd';
+import { getRoute } from './osrm';
+
+export interface TransitMap {
+  center: { lat: number; lng: number };
+  markers: Array<{ lat: number; lng: number; label: string; kind: 'pickup' | 'drop' }>;
+  /** Road geometry [lng, lat][] when OSRM answered. */
+  route?: number[][];
+}
 
 export interface TransitAIResult {
   a: string;
   table: { cols: string[]; rows: any[][] } | null;
+  /** Optional map to show under the answer. */
+  map?: TransitMap;
 }
 
 /** ₹ per km assumed for the last-mile auto when comparing against a budget. */
@@ -233,5 +243,22 @@ export async function askTransit(question: string): Promise<TransitAIResult | nu
     lines.push(`(I matched "${toPlace}" to the closest stop in the feed: ${finalTo}.)`);
   }
 
-  return { a: lines.join('\n'), table: planTable(plans) };
+  // Show the journey on a map under the answer.
+  let map: TransitMap | undefined;
+  try {
+    const [a, b] = await Promise.all([findStop(first.from), findStop(toPlace)]);
+    if (a && b && Number.isFinite(a.lat) && Number.isFinite(b.lat)) {
+      const road = await getRoute({ lat: a.lat, lng: a.lon }, { lat: b.lat, lng: b.lon }).catch(() => null);
+      map = {
+        center: { lat: (a.lat + b.lat) / 2, lng: (a.lon + b.lon) / 2 },
+        markers: [
+          { lat: a.lat, lng: a.lon, label: 'From: ' + a.name, kind: 'pickup' },
+          { lat: b.lat, lng: b.lon, label: 'To: ' + b.name, kind: 'drop' },
+        ],
+        route: road?.geometry,
+      };
+    }
+  } catch { /* map is optional */ }
+
+  return { a: lines.join('\n'), table: planTable(plans), map };
 }
