@@ -56,6 +56,22 @@ export const SERVICE_CATEGORIES: Array<{ id: ServiceCategory; label: string; col
   { id: 'other', label: 'Other', color: '#6b7280' },
 ];
 
+const GLYPH_PATHS: Record<ServiceCategory, string> = {
+  grocery: '<circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2 3h3l2.6 12.4A2 2 0 0 0 9.6 17H19a2 2 0 0 0 2-1.6L22 8H6"/>',
+  maid: '<path d="M6 21l6-9M12 12l4-6M16 6l2-2M4 21h4"/>',
+  meat: '<path d="M8 8a5 5 0 1 1 8 8l-2 2a5 5 0 0 1-8-8Z"/><path d="M14 10l6-6M4 20l6-6"/>',
+  electrician: '<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/>',
+  plumber: '<path d="M14.7 6.3a4 4 0 0 0 5 5L21 20l-2 1-9.7-9.7a4 4 0 0 1-5-5L6 9l3-3 5.7.3Z"/>',
+  laundry: '<path d="M6 3h12l1 18H5L6 3Z"/><path d="M9 7h6M12 11v6M9 14h6"/>',
+  pharmacy: '<path d="M12 5v14M5 12h14"/>',
+  other: '<path d="M4 8h16l-1.5 12h-13L4 8Z"/><path d="M8 8V6a4 4 0 0 1 8 0v2"/>',
+};
+
+/** Small white-on-colour icon for a service category. */
+export function serviceGlyph(cat: ServiceCategory): string {
+  return `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${GLYPH_PATHS[cat] || GLYPH_PATHS.other}</svg>`;
+}
+
 export function categoryMeta(id: ServiceCategory) {
   return SERVICE_CATEGORIES.find((c) => c.id === id) || SERVICE_CATEGORIES[SERVICE_CATEGORIES.length - 1]!;
 }

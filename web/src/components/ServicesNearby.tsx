@@ -8,7 +8,7 @@ import { distanceM, distLabel, esc, livePinHtml } from '../lib/busMap';
 import {
   SERVICE_CATEGORIES, categoryMeta, loadProviders, addProvider, getChat, sendMessage, removeProvider,
   canSync, mergeProviders, fetchRemoteProviders, fetchInternetProviders, publishProvider,
-  fetchRemoteMessages, postRemoteMessage, requestBooking, fetchBookings, updateBooking, suggestForCategory,
+  fetchRemoteMessages, postRemoteMessage, requestBooking, fetchBookings, updateBooking, suggestForCategory, serviceGlyph,
 } from '../lib/services';
 import type { ServiceCategory, ServiceMessage, ServiceProvider, ServiceBooking } from '../lib/services';
 import { DEFAULT_CENTER } from '../lib/constants';
@@ -229,7 +229,7 @@ export function ServicesNearby({ center }: Props) {
         lng: p.lon,
         kind: 'pickup' as const,
         label: p.name,
-        html: `<span class="svc-pin" style="background:${meta.color}">${esc(meta.label.charAt(0))}</span>`,
+        html: `<span class="svc-pin" style="background:${meta.color}">${serviceGlyph(p.category)}<i class="svc-src ${p.source || 'local'}"></i></span>`,
         popupHtml: `<div class="bus-pop">
           <div class="bus-pop-head"><span class="bus-pop-no" style="border-color:${meta.color};color:${meta.color}">${esc(meta.label.charAt(0))}</span><b>${esc(p.name)}</b></div>
           <div class="bus-pop-row"><span>Type</span><b>${esc(meta.label)}</b></div>
@@ -319,6 +319,12 @@ export function ServicesNearby({ center }: Props) {
         <p className="hint" style={{ fontSize: 12 }}>
           Pins are service listings around you{webBusy ? ' · loading web places…' : ''}. Tap one for details.
         </p>
+        <div className="map-legend">
+          <span><i className="lg-svc osm" /> OpenStreetMap place</span>
+          <span><i className="lg-svc backend" /> Shared listing</span>
+          <span><i className="lg-svc local" /> On this device</span>
+          <span><i className="lg-me" /> You</span>
+        </div>
       </div>
 
       <div className="card">
@@ -332,7 +338,7 @@ export function ServicesNearby({ center }: Props) {
             const meta = categoryMeta(p.category);
             return (
               <div key={(p.source || 'local') + '-' + p.id} className="svc-card">
-                <span className="svc-av" style={{ background: meta.color }} aria-hidden="true">{meta.label.charAt(0)}</span>
+                <span className="svc-av" style={{ background: meta.color }} aria-hidden="true" dangerouslySetInnerHTML={{ __html: serviceGlyph(p.category) }} />
                 <div className="svc-main">
                   <b>
                     {p.name}
@@ -389,7 +395,7 @@ export function ServicesNearby({ center }: Props) {
         <div className="sheet-backdrop" onClick={() => setChatFor(null)}>
           <div className="sheet" role="dialog" aria-label={`Chat with ${chatFor.name}`} onClick={(e) => e.stopPropagation()}>
             <div className="sheet-head">
-              <span className="svc-av" style={{ background: categoryMeta(chatFor.category).color }}>{categoryMeta(chatFor.category).label.charAt(0)}</span>
+              <span className="svc-av" style={{ background: categoryMeta(chatFor.category).color }} dangerouslySetInnerHTML={{ __html: serviceGlyph(chatFor.category) }} />
               <div style={{ flex: 1, minWidth: 0 }}>
                 <b>{chatFor.name}</b>
                 <div className="hint" style={{ margin: 0, fontSize: 11 }}>

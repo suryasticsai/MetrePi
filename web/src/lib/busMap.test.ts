@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { busPinHtml, distLabel, distanceM, gpsAge } from './busMap';
+import { BRAND_MARK, busPinHtml, distLabel, distanceM, gpsAge } from './busMap';
 
 const bus = { reg: 'TS07Z4106', lat: 17.385, lon: 78.486, bearing: 90, route: '8A', speed: 14, fix: 30 };
 
@@ -11,9 +11,9 @@ describe('busMap', () => {
     expect(html).toContain('rotate(90deg)');
   });
 
-  it('falls back to the pi mark when the route is unknown', () => {
-    expect(busPinHtml({ ...bus, route: '' })).toContain('π');
-    expect(busPinHtml(bus)).not.toContain('π');
+  it('falls back to the brand mark when the route is unknown', () => {
+    expect(busPinHtml({ ...bus, route: '' })).toContain(BRAND_MARK);
+    expect(busPinHtml(bus)).not.toContain(BRAND_MARK);
   });
 
   it('colours the bus by occupancy', () => {
@@ -28,9 +28,9 @@ describe('busMap', () => {
     expect(busPinHtml({ ...bus, speed: 0 })).not.toContain('moving');
   });
 
-  it('draws parked buses dimmed with the pi fallback', () => {
+  it('draws parked buses dimmed with a P marker', () => {
     const html = busPinHtml({ ...bus, route: '' }, true);
-    expect(html).toContain('π');
+    expect(html).toContain('>P<');
     expect(html).toContain('sleeping');
   });
 

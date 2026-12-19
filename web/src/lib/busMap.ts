@@ -3,6 +3,8 @@
 import { OCCUPANCY_META } from './crowd';
 import type { Occupancy } from './crowd';
 
+export const BRAND_MARK = '𑣲pi';
+
 export const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
 
 /** Top-view bus with a heading chevron at the front (the whole pin rotates with the bearing). */
@@ -26,6 +28,12 @@ export const plate = (reg: string) => String(reg || '').toUpperCase().replace(/^
 /** The pulsing blue "you are here" pin. */
 export function livePinHtml(): string {
   return '<span class="live-pin" aria-hidden="true"><i class="live-pulse"></i><i class="live-dot"></i></span>';
+}
+
+/** Bus-stop indicator with an optional route-count badge. */
+export function stopPinHtml(routes = 0): string {
+  const badge = routes > 0 ? `<i class="pin-badge">${routes > 99 ? '99+' : routes}</i>` : '';
+  return `<span class="stop-pin-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v10H4z"/><path d="M4 9h16"/><path d="M8 20h8M12 14v6"/></svg>${badge}</span>`;
 }
 
 export function gpsAge(fix?: number): string {
@@ -59,7 +67,7 @@ export function busPinHtml(b: PinBus, sleeping = false, occupancy: Occupancy = b
   const moving = !sleeping && b.speed != null && b.speed > 3;
   const deg = b.bearing != null ? Math.round(b.bearing) : 0;
   const rot = b.bearing != null ? `transform:rotate(${deg}deg);` : '';
-  const label = b.route || 'π';
+  const label = sleeping ? 'P' : b.route || BRAND_MARK;
   return `<div class="bus-pin${stale ? ' stale' : ''}${sleeping ? ' sleeping' : ''}" data-occ="${occupancy}">
     <span class="bus-pin-veh${moving ? ' moving' : ''}" style="color:${color};${rot}">
       ${TOP_BUS_SVG}

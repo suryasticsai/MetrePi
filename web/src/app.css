@@ -593,7 +593,7 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .bus-pin-no {
   margin-top: 1px; font: 800 9px/1 ui-sans-serif, system-ui, sans-serif; color: #1d4ed8;
   background: rgba(255,255,255,.92); border-radius: 4px; padding: 1px 3px;
-  max-width: 36px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  max-width: 44px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   box-shadow: 0 1px 2px rgba(0,0,0,.25);
 }
 .bus-pin.sleeping { opacity: .7; filter: grayscale(1); }
@@ -872,9 +872,17 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .seg button { flex: 1; border: 0; background: transparent; color: var(--muted); font-weight: 700; border-radius: 999px; padding: 7px 10px; cursor: pointer; }
 .seg button.on { background: var(--primary); color: #fff; }
 .svc-pin {
-  width: 28px; height: 28px; border-radius: 50%; color: #fff; display: grid; place-items: center;
-  font: 800 12px/1 ui-sans-serif, system-ui, sans-serif; border: 2px solid #fff; box-shadow: 0 2px 6px rgba(0,0,0,.3);
+  position: relative; width: 28px; height: 28px; border-radius: 50%; color: #fff; display: grid; place-items: center;
+  border: 2px solid #fff; box-shadow: 0 2px 6px rgba(0,0,0,.3);
 }
+.svc-pin svg { width: 14px; height: 14px; }
+.svc-src {
+  position: absolute; right: -2px; bottom: -2px; width: 8px; height: 8px; border-radius: 50%;
+  border: 1.5px solid #fff; background: #f59e0b;
+}
+.svc-src.osm { background: #16a34a; }
+.svc-src.backend { background: #0969da; }
+.svc-av svg { width: 16px; height: 16px; }
 .svc-list { display: grid; gap: 8px; }
 .svc-card { display: flex; gap: 9px; align-items: flex-start; border: 1px solid var(--border); border-radius: 12px; padding: 9px; background: var(--bg); }
 .svc-av { width: 34px; height: 34px; border-radius: 10px; color: #fff; display: grid; place-items: center; font-weight: 800; flex-shrink: 0; }

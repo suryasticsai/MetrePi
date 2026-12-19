@@ -14,7 +14,7 @@ import type { Tab } from '../components/BottomNav';
 
 interface Props { onNavigate?: (t: Tab) => void }
 
-import { busPinHtml, busTileHtml, livePinHtml, sleepPopupHtml, stopPopupHtml, distanceM } from '../lib/busMap';
+import { busPinHtml, busTileHtml, livePinHtml, sleepPopupHtml, stopPopupHtml, stopPinHtml, distanceM } from '../lib/busMap';
 import { loadCrowd, crowdRouteOf, occupancyOf, occupancyBreakdown, occupancyLast, busTypeOf, BUS_TYPE_META, todaySummary, OCCUPANCY_META, syncCrowd } from '../lib/crowd';
 import type { Occupancy } from '../lib/crowd';
 import { parseTransitQuery } from '../lib/transitSearch';
@@ -554,7 +554,7 @@ export function TransitScreen({ onNavigate }: Props) {
     lng: s.lon,
     kind: 'pickup' as const,
     label: s.name,
-    html: '<div class="stop-pin">S</div>',
+    html: stopPinHtml(s.routes.length),
     popupHtml: stopPopupHtml(s),
     size: [26, 26],
     anchor: [13, 13],
@@ -927,7 +927,12 @@ export function TransitScreen({ onNavigate }: Props) {
           <span><i className="lg-bus" /> Live bus</span>
           <span><i className="lg-route" /> Route bus</span>
           <span><i className="lg-stop" /> Stop</span>
-          <span><i className="lg-sleep" /> Parked (last seen)</span>
+          <span><i className="lg-sleep" /> Parked</span>
+          <span><i className="lg-me" /> You</span>
+          <span><i className="occ-dot" style={{ background: '#12b3c7' }} /> No info</span>
+          <span><i className="occ-dot" style={{ background: '#16a34a' }} /> Seats</span>
+          <span><i className="occ-dot" style={{ background: '#f97316' }} /> Busy</span>
+          <span><i className="occ-dot" style={{ background: '#cf222e' }} /> Full</span>
         </div>
 
         <p className="hint" style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
@@ -1081,7 +1086,7 @@ export function TransitScreen({ onNavigate }: Props) {
         <div className="bus-list" style={{ maxHeight: 260 }}>
           {shownStops.length === 0 ? (stopsErr ? null : <p className="hint">No stops found.</p>) : shownStops.map((s) => (
             <div key={s.id} className="bus-row" style={{ cursor: 'pointer' }} onClick={() => { setSelectedStop(s); setFocusId('stop-' + s.id); }}>
-              <div className="stop-pin" style={{ flexShrink: 0 }}>S</div>
+              <span className="stop-pin-icon" style={{ flexShrink: 0 }} dangerouslySetInnerHTML={{ __html: stopPinHtml(s.routes.length) }} />
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div className="bus-row-reg">{s.name}</div>
                 {lang === 'te' && placeTe(s.name) && <div className="bus-row-te">{placeTe(s.name)}</div>}
