@@ -17,6 +17,7 @@ import { AuthCard } from './components/AuthCard';
 import { ProfileCard } from './components/ProfileCard';
 import { NotificationsPanel } from './components/NotificationsPanel';
 import { Toaster } from './components/Toaster';
+import { ScrollTopButton } from './components/ScrollTopButton';
 import { useBusReminders } from './hooks/useBusReminders';
 import { useBusHandoff } from './hooks/useBusHandoff';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -290,6 +291,7 @@ export function App() {
       </div>
 
       <Toaster />
+      <ScrollTopButton />
       <BottomNav tab={tab} onChange={setTab} requestsBadge={openRidesCount} />
     </div>
   );

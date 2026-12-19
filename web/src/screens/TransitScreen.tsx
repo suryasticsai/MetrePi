@@ -123,6 +123,9 @@ export function TransitScreen({ onNavigate }: Props) {
   const [arriveBy, setArriveBy] = useState(false);
   const [handoffs, setHandoffs] = useState<Handoff[]>(() => loadHandoffs());
   const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
+  const [recent, setRecent] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem('mp.transitRecent.v1') || '[]') as string[]; } catch { return []; }
+  });
   const [routeSug, setRouteSug] = useState<string[]>([]);
   const [snap, setSnap] = useState<{ reg: string; lat: number; lon: number; path?: number[][] } | null>(null);
   const snapPrev = useRef<{ reg: string; lat: number; lon: number } | null>(null);
@@ -354,6 +357,11 @@ export function TransitScreen({ onNavigate }: Props) {
       }
       const built = await buildLegs(named, start);
       setTrip(built);
+      {
+        const next = Array.from(new Set([from.trim(), to.trim(), ...recent].filter(Boolean))).slice(0, 6);
+        setRecent(next);
+        try { localStorage.setItem('mp.transitRecent.v1', JSON.stringify(next)); } catch { /* ignore */ }
+      }
       addRoutes(built.legs.flatMap((l) => l.plan.legs.filter((x) => x.route).map((x) => x.route!)));
       toast.success('Trip planned', `${built.legs.length} leg${built.legs.length === 1 ? '' : 's'} · ${formatMins(built.totalMins)} total`);
       haptic();
@@ -668,6 +676,21 @@ export function TransitScreen({ onNavigate }: Props) {
           <ClearInput value={to} onChange={setTo} placeholder={t('to', lang)} aria-label="To" />
           <button type="button" className="btn icon small" aria-label="Use my location for To" onClick={() => void useMyLocation('to')}><PinIcon size={14} /></button>
         </div>
+
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6, margin: '-2px 0 6px' }}>
+          <button type="button" className="btn ghost small" onClick={() => { const f = from; setFrom(to); setTo(f); toast.info('Swapped From and To'); }}>
+            <RouteIcon size={12} /> Swap
+          </button>
+        </div>
+
+        {recent.length > 0 && (
+          <div className="chip-row" style={{ marginBottom: 8 }}>
+            {recent.map((r) => (
+              <button key={r} type="button" className="chip" onClick={() => { if (!from) setFrom(r); else setTo(r); }}>{r}</button>
+            ))}
+            <button type="button" className="chip" onClick={() => { setRecent([]); try { localStorage.removeItem('mp.transitRecent.v1'); } catch { /* ignore */ } }}>Clear</button>
+          </div>
+        )}
 
         {vias.map((v, i) => (
           <div key={`${v}-${i}`} className="via-chip">
