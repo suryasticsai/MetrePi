@@ -615,6 +615,7 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .lg-route { background:#0e8fa0; }
 .lg-stop { background:#fff; border:2px solid #0b6b3a; border-radius:50%; }
 .lg-sleep { background:#6b7280; }
+.lg-me { background:#1d6fe8; border-radius:50%; box-shadow:0 0 0 2px rgba(29,111,232,.25); }
 
 .bus-list { display: grid; gap: 6px; overflow-y: auto; padding-right: 4px; }
 .bus-row {

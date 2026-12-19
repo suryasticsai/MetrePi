@@ -111,7 +111,7 @@
 
 - 📍 **Live blue pin** for your own position and recenter/locate controls on every map, with map data sources tucked behind the (i) button instead of Leaflet's attribution
 - 🗺️ **GPS-first live map** — buses around *you* (not a fixed city centre), streets / warm / clean / dark / **satellite** map styles, layer toggles (buses, stops, parked), place search and a **Near me** reset
-- 🚍 **Moving bus pins** — top-view buses that glide between GPS fixes, rotate to their heading, carry the **route number** (or the **π** mark when the route is unknown) and are coloured by crowd-reported occupancy
+- 🚍 **Moving bus pins** — top-view buses that glide between GPS fixes, rotate to their heading, carry the **route number** (or the **𑣲pi** mark when the route is unknown) and are coloured by crowd-reported occupancy
 - 🙋 **Tap a bus for a popup tile** (Home or Transit) with an **Edit** tag opening the editor — bus number with route dropdown, vehicle plate, route endpoints, bus type (Ordinary / Metro Express / Metro Deluxe / Other), current station with distance from you, capacity with last-update time and vote count, GPS age and speed, open-in-map, follow and isolate
 - 🔢 **Route type-ahead** — type `8` and pick from `8, 8A, 8B, 80…`; the catalogue grows from every stop, plan and tracked route
 - 🧭 **Smart search** — one box for `8A live`, `buses near Uppal`, `stops near Charminar`, `from Charminar to Uppal`

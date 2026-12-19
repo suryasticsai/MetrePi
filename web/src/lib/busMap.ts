@@ -36,6 +36,14 @@ export function stopPinHtml(routes = 0): string {
   return `<span class="stop-pin-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v10H4z"/><path d="M4 9h16"/><path d="M8 20h8M12 14v6"/></svg>${badge}</span>`;
 }
 
+/** Bus-stop sign (pole + sign + tiny bus) for stop markers. */
+export const STOP_SVG = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <rect x="3" y="2" width="18" height="10" rx="2.5"/>
+  <rect x="7" y="4.5" width="10" height="5" rx="1.2"/>
+  <path d="M8.5 9.5h.01M15.5 9.5h.01"/>
+  <path d="M12 12v10"/>
+</svg>`;
+
 export function gpsAge(fix?: number): string {
   if (fix == null) return 'live';
   if (fix < 60) return Math.round(fix) + ' sec old';
@@ -97,7 +105,7 @@ export function busTileHtml(b: PinBus, info: TileInfo = {}): string {
   const occLabel = info.occLabel || 'No recent report';
   return `<div class="bus-tile">
     <div class="bus-tile-head">
-      <span class="bus-tile-no">${esc(b.route || 'π')}</span>
+      <span class="bus-tile-no">${esc(b.route || BRAND_MARK)}</span>
       <b>${esc(b.route ? 'Bus No. ' + b.route : 'Bus number not added')}</b>
       <button type="button" class="bus-tile-edit" data-bus-edit="${esc(b.reg)}">Edit</button>
     </div>
