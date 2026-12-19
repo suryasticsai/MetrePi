@@ -11,8 +11,8 @@ import { getUser } from '../lib/api';
 import { tgBuses } from '../lib/tgSrc';
 import type { TGLiveBus } from '../lib/tgSrc';
 import { busPinHtml, busTileHtml, livePinHtml, distLabel, distanceM } from '../lib/busMap';
-import { loadCrowd, crowdRouteOf, occupancyOf, occupancyBreakdown, occupancyLast, busTypeOf, BUS_TYPE_META, OCCUPANCY_META } from '../lib/crowd';
-import { BusDetailSheet } from '../components/BusDetailSheet';
+import { loadCrowd, crowdRouteOf, occupancyOf, occupancyBreakdown, occupancyLast, busTypeOf, BUS_TYPE_META, OCCUPANCY_META, applyBusField, shareVote } from '../lib/crowd';
+import { suggestRoutes } from '../lib/routeCatalog';
 import { addReminder } from '../lib/reminders';
 import { toast } from '../lib/toast';
 import { NearbyDrivers } from '../components/NearbyDrivers';
@@ -71,7 +71,6 @@ export function HomeScreen({ name, history: historyProp, onNavigate, onRateSaved
   const [showBuses, setShowBuses] = useState(true);
   const [aiDraft, setAiDraft] = useState('');
   const [crowd, setCrowd] = useState(() => loadCrowd());
-  const [selectedBus, setSelectedBus] = useState<TGLiveBus | null>(null);
   const [busTick, setBusTick] = useState(0);
 
   useEffect(() => {
@@ -127,6 +126,32 @@ export function HomeScreen({ name, history: historyProp, onNavigate, onRateSaved
     if (!q) return;
     try { sessionStorage.setItem('mp.aiDraft', q); } catch { /* ignore */ }
     onNavigate('ai');
+  }
+
+  function handleBusField(reg: string, field: string, value: string) {
+    const b = buses.find((x) => x.reg === reg);
+    const pos = b ? { lat: b.lat, lon: b.lon } : undefined;
+    const role = getUser()?.role === 'driver' ? 'driver' : 'passenger';
+    if (field === 'follow') {
+      if (!b) return;
+      if (!b.route) { toast.info('Route unknown', 'Add its bus number from the tile first.'); return; }
+      setFollowRoutes((x) => (x.includes(b.route!) ? x : [...x, b.route!]));
+      setActiveRoute(b.route);
+      toast.success(`Following ${b.route}`, 'Its buses near you are shown on the map.');
+      return;
+    }
+    if (field === 'remind') {
+      if (!b) return;
+      const at = me ? { lat: me.lat, lon: me.lng } : { lat: b.lat, lon: b.lon };
+      addReminder({ reg: b.reg, route: b.route || undefined, lat: at.lat, lon: at.lon, radiusM: Number(value) || 1000, note: `${b.route || 'Bus ' + b.reg} within ${Number(value) || 1000} m` });
+      toast.success('Reminder set', 'You will be notified when the bus is near.');
+      return;
+    }
+    const res = applyBusField(reg, field, value, { pos, role });
+    setCrowd(res.crowd);
+    if (!res.ok) { toast.error('Not saved', res.message); return; }
+    void shareVote(reg, pos).then((ok) =>
+      ok ? toast.success('Shared with everyone', res.message) : toast.info('Saved on this device', res.message));
   }
 
   const locate = useCallback(() => {
@@ -227,6 +252,9 @@ export function HomeScreen({ name, history: historyProp, onNavigate, onRateSaved
                   return {
                     fromYouM: b.distance,
                     typeLabel: tp ? BUS_TYPE_META[tp].label : undefined,
+                    type: tp,
+                    occ,
+                    suggestions: suggestRoutes(b.route || crowdRouteOf(b.reg, crowd) || ''),
                     occLabel: occ === 'none' ? 'No recent report' : OCCUPANCY_META[occ].label,
                     occColor: OCCUPANCY_META[occ].color,
                     lastUpdate: last.at ? new Date(last.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : undefined,
@@ -246,10 +274,7 @@ export function HomeScreen({ name, history: historyProp, onNavigate, onRateSaved
             const d = presenceEntries.find((e) => e.driverId === driverId);
             if (d) requestDriver(d);
           }}
-          onBusEdit={(reg) => {
-            const b = buses.find((x) => x.reg === reg);
-            if (b) setSelectedBus(b);
-          }}
+          onBusField={(reg, field, value) => handleBusField(reg, field, value)}
         />
         <p className="hint">Blue pins = drivers live now — tap one to request them directly for your ride.</p>
         <p className="hint" style={{ marginTop: 8 }}>{meErr || (me ? 'Your live location is shown on the map.' : 'Allow location to centre the map on you.')}</p>
@@ -311,24 +336,7 @@ export function HomeScreen({ name, history: historyProp, onNavigate, onRateSaved
         onRequest={requestDriver}
       />
 
-      <BusDetailSheet
-        bus={selectedBus ? (buses.find((b) => b.reg === selectedBus.reg) || selectedBus) : null}
-        crowd={crowd}
-        onCrowd={setCrowd}
-        userPos={me}
-        onClose={() => setSelectedBus(null)}
-        onRemind={(b, m) => {
-          const at = me ? { lat: me.lat, lon: me.lng } : { lat: b.lat, lon: b.lon };
-          addReminder({ reg: b.reg, route: b.route || undefined, lat: at.lat, lon: at.lon, radiusM: m, note: `${b.route || 'Bus ' + b.reg} within ${m} m` });
-          toast.success('Reminder set', 'You will be notified when the bus is near.');
-        }}
-        onFollow={(b) => {
-          if (!b.route) { toast.info('Route unknown', 'Add its bus number first from the tile.'); return; }
-          setFollowRoutes((x) => (x.includes(b.route!) ? x : [...x, b.route!]));
-          setActiveRoute(b.route);
-          toast.success(`Following ${b.route}`, 'Its buses near you are shown on the map.');
-        }}
-      />
+
 
       <section className="card">
         <div className="trip-head">

@@ -1,7 +1,7 @@
 /* Shared bus map pins + popups for the TGSRTC layers (Transit and Home). */
 
-import { OCCUPANCY_META } from './crowd';
-import type { Occupancy } from './crowd';
+import { BUS_TYPE_META, OCCUPANCY_META } from './crowd';
+import type { BusType, Occupancy } from './crowd';
 
 export const BRAND_MARK = '𑣲pi';
 
@@ -95,29 +95,58 @@ export interface TileInfo {
   lastUpdate?: string;
   votes?: number;
   confidence?: number;
+  suggestions?: string[];
+  type?: BusType;
+  occ?: Occupancy;
 }
 
 /** Rich, editable bus popup (route no, plate, route, type, location, capacity, GPS). */
 export function busTileHtml(b: PinBus, info: TileInfo = {}): string {
   const lat = b.lat.toFixed(5);
   const lon = b.lon.toFixed(5);
-  const occColor = info.occColor || '#12b3c7';
-  const occLabel = info.occLabel || 'No recent report';
-  return `<div class="bus-tile">
+  const occ = OCCUPANCY_META[info.occ || b.occupancy || 'none'] || OCCUPANCY_META.none;
+  const occLabel = info.occLabel || (info.occ && info.occ !== 'none' ? occ.label : 'No recent report');
+  const typeLabel = info.typeLabel || (info.type ? BUS_TYPE_META[info.type].label : 'Not reported');
+  const safeReg = String(b.reg || '').replace(/[^A-Za-z0-9]/g, '');
+  const listId = 'bus-routes-' + safeReg;
+  const suggestions = Array.from(new Set(info.suggestions || []));
+
+  return `<div class="bus-tile" data-reg="${esc(b.reg)}">
     <div class="bus-tile-head">
       <span class="bus-tile-no">${esc(b.route || BRAND_MARK)}</span>
       <b>${esc(b.route ? 'Bus No. ' + b.route : 'Bus number not added')}</b>
-      <button type="button" class="bus-tile-edit" data-bus-edit="${esc(b.reg)}">Edit</button>
+      <button type="button" class="bus-tile-edit" data-bus-edit-toggle="1">Edit</button>
     </div>
     <div class="bus-tile-plate">${esc(plate(b.reg))}</div>
     <div class="bus-tile-row"><span>Route</span><b>${esc(info.routeText || (b.route ? 'Route ' + b.route : 'Add the bus number to see it'))}</b></div>
-    <div class="bus-tile-row"><span>Type</span><b>${esc(info.typeLabel || 'Not reported')}</b></div>
+    <div class="bus-tile-row"><span>Type</span><b>${esc(typeLabel)}</b></div>
     <div class="bus-tile-row"><span>Current location</span><b>${esc(info.nearestStop || `${lat}, ${lon}`)}${info.fromYouM != null ? ` · ${distLabel(info.fromYouM)} from you` : info.nearestDistM != null ? ` · ${distLabel(info.nearestDistM)}` : ''}</b></div>
-    <div class="bus-tile-row"><span>Capacity</span><b><i class="occ-dot" style="background:${occColor}"></i>${esc(occLabel)}${info.votes ? ` · ${info.votes} vote${info.votes === 1 ? '' : 's'}` : ''}${info.confidence ? ` · ${info.confidence}% agree` : ''}</b></div>
+    <div class="bus-tile-row"><span>Capacity</span><b><i class="occ-dot" style="background:${occ.color}"></i>${esc(occLabel)}${info.votes ? ` · ${info.votes} vote${info.votes === 1 ? '' : 's'}` : ''}${info.confidence ? ` · ${info.confidence}% agree` : ''}</b></div>
     ${info.lastUpdate ? `<div class="bus-tile-row"><span>Last update</span><b>${esc(info.lastUpdate)}</b></div>` : ''}
     <div class="bus-tile-row"><span>GPS &amp; speed</span><b>${gpsAge(b.fix)} · ${b.speed != null ? Math.round(b.speed) + ' km/h' : 'stopped'}</b></div>
+
+    <div class="bus-tile-editor" hidden>
+      <label class="bus-tile-field">Bus number
+        <input type="text" data-bus-input="route" list="${listId}" value="${esc(b.route || '')}" placeholder="Type 8 to see 8, 8A, 8B…" />
+        <datalist id="${listId}">${suggestions.map((r) => `<option value="${esc(r)}"></option>`).join('')}</datalist>
+      </label>
+      <div class="bus-tile-field">How full?
+        <span class="occ-btns">
+          ${(['seats', 'busy', 'full'] as Occupancy[]).map((o) => `<button type="button" class="occ-btn ${o}" data-bus-occ="${o}"><i class="occ-dot" style="background:${OCCUPANCY_META[o].color}"></i>${OCCUPANCY_META[o].short}</button>`).join('')}
+        </span>
+      </div>
+      <label class="bus-tile-field">Bus type
+        <select data-bus-input="type">
+          ${(Object.keys(BUS_TYPE_META) as BusType[]).map((t) => `<option value="${t}"${info.type === t ? ' selected' : ''}>${BUS_TYPE_META[t].label}</option>`).join('')}
+        </select>
+      </label>
+      <button type="button" class="btn primary small" data-bus-save="1">Save</button>
+    </div>
+
     <div class="bus-tile-foot">
       <a href="https://maps.reclaim.city/tgsrtc/b/${encodeURIComponent(b.reg)}" target="_blank" rel="noreferrer">Open in Map</a>
+      <button type="button" class="bus-pop-coord" data-bus-follow="1">Follow</button>
+      <button type="button" class="bus-pop-coord" data-bus-remind="1000">Remind</button>
       <button type="button" class="bus-pop-coord" data-copy="${lat},${lon}">${lat}, ${lon}</button>
     </div>
   </div>`;

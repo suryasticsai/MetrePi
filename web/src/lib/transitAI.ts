@@ -23,6 +23,10 @@ export interface TransitAIResult {
   table: { cols: string[]; rows: any[][] } | null;
   /** Optional map to show under the answer. */
   map?: TransitMap;
+  /** Small generated stat chips. */
+  stats?: Array<{ label: string; value: string }>;
+  /** Follow-up questions the UI can offer as chips. */
+  suggestions?: string[];
 }
 
 /** ₹ per km assumed for the last-mile auto when comparing against a budget. */
@@ -260,5 +264,19 @@ export async function askTransit(question: string): Promise<TransitAIResult | nu
     }
   } catch { /* map is optional */ }
 
-  return { a: lines.join('\n'), table: planTable(plans), map };
+  const stats = [
+    { label: 'Time', value: formatMins(totalMins) },
+    { label: 'Buses', value: String(totalBuses) },
+    { label: 'Fare est.', value: '₹' + fare },
+    ...(budget != null ? [{ label: 'Budget left', value: '₹' + Math.max(0, budget - fare) }] : []),
+    ...(wait ? [{ label: 'Transfer', value: formatMins(wait) }] : []),
+  ];
+  const firstRoute = plans.flatMap((p) => p.legs).find((l) => l.route)?.route;
+  const suggestions = [
+    `Return trip from ${lastPlan?.to || toPlace} to ${first.from}`,
+    budget != null ? `What can I do with ₹${budget}?` : 'Bus + auto for the last mile?',
+    firstRoute ? `Where is ${firstRoute} bus now?` : 'Show nearby buses',
+  ];
+
+  return { a: lines.join('\n'), table: planTable(plans), map, stats, suggestions };
 }

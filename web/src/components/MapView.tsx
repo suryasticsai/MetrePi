@@ -90,6 +90,8 @@ interface Props {
   onMarkerTap?: (id: string) => void;
   /** Called when the Edit tag inside a bus popup is tapped. */
   onBusEdit?: (reg: string) => void;
+  /** Inline bus-tile actions: field = route | occ | type | follow | remind. */
+  onBusField?: (reg: string, field: string, value: string) => void;
   /** Called with the marker id when its popup opens / closes. */
   onPopupOpen?: (id: string) => void;
   onPopupClose?: (id: string) => void;
@@ -132,6 +134,7 @@ export function MapView({
   focusId,
   onMarkerTap,
   onBusEdit,
+  onBusField,
   onPopupOpen,
   onPopupClose,
   sources = DEFAULT_SOURCES,
@@ -154,6 +157,8 @@ export function MapView({
   onMarkerTapRef.current = onMarkerTap;
   const onBusEditRef = useRef(onBusEdit);
   onBusEditRef.current = onBusEdit;
+  const onBusFieldRef = useRef(onBusField);
+  onBusFieldRef.current = onBusField;
   const onPopupOpenRef = useRef(onPopupOpen);
   onPopupOpenRef.current = onPopupOpen;
   const onPopupCloseRef = useRef(onPopupClose);
@@ -173,6 +178,37 @@ export function MapView({
         const id = btn.getAttribute('data-presence-action');
         if (id) onMarkerActionRef.current?.(id);
       });
+    }
+    const tile = el.querySelector('.bus-tile') as HTMLElement | null;
+    const reg = tile?.getAttribute('data-reg') || '';
+    const bind = (node: Element | null, fn: () => void) => {
+      if (!node) return;
+      const n = node as HTMLElement;
+      if (n.dataset.bound) return;
+      n.dataset.bound = '1';
+      n.addEventListener('click', fn);
+    };
+    bind(el.querySelector('[data-bus-edit-toggle]'), () => {
+      const ed = el.querySelector('.bus-tile-editor') as HTMLElement | null;
+      if (ed) ed.hidden = !ed.hidden;
+    });
+    bind(el.querySelector('[data-bus-save]'), () => {
+      const inp = el.querySelector('[data-bus-input="route"]') as HTMLInputElement | null;
+      const v = inp?.value.trim();
+      if (v && reg) onBusFieldRef.current?.(reg, 'route', v);
+    });
+    el.querySelectorAll('[data-bus-occ]').forEach((btn) => {
+      bind(btn, () => {
+        const v = btn.getAttribute('data-bus-occ') || '';
+        if (reg && v) onBusFieldRef.current?.(reg, 'occ', v);
+      });
+    });
+    bind(el.querySelector('[data-bus-follow]'), () => { if (reg) onBusFieldRef.current?.(reg, 'follow', '1'); });
+    bind(el.querySelector('[data-bus-remind]'), () => { if (reg) onBusFieldRef.current?.(reg, 'remind', '1000'); });
+    const typeSel = el.querySelector('[data-bus-input="type"]') as HTMLSelectElement | null;
+    if (typeSel && !typeSel.dataset.bound) {
+      typeSel.dataset.bound = '1';
+      typeSel.addEventListener('change', () => { if (reg) onBusFieldRef.current?.(reg, 'type', typeSel.value); });
     }
     const edit = el.querySelector('[data-bus-edit]') as HTMLElement | null;
     if (edit && !edit.dataset.bound) {

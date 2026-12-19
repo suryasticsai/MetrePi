@@ -257,6 +257,28 @@ export function occupancyVotes(reg: string, all: CrowdMap = crowdSnapshot(), at?
   return freshVotes(reg, all, 'occ', OCC_TTL_MS, at).length;
 }
 
+export interface BusFieldResult { crowd: CrowdMap; ok: boolean; message: string }
+
+/** Apply one inline bus-tile action (route / occ / type) to the crowd data. */
+export function applyBusField(reg: string, field: string, value: string, opts: VoteOpts = {}): BusFieldResult {
+  if (field === 'route') {
+    const r = value.trim().toUpperCase();
+    if (!r) return { crowd: crowdSnapshot(), ok: false, message: 'Enter a bus number.' };
+    return { crowd: suggestRoute(reg, r, opts.pos, opts.role), ok: true, message: `Bus number ${r} added.` };
+  }
+  if (field === 'occ') {
+    const o = value as Occupancy;
+    if (!OCCUPANCY_META[o] || o === 'none') return { crowd: crowdSnapshot(), ok: false, message: 'Pick seats, busy or full.' };
+    return { crowd: voteOccupancy(reg, o, opts), ok: true, message: OCCUPANCY_META[o].label + ' reported.' };
+  }
+  if (field === 'type') {
+    const t = value as BusType;
+    if (!BUS_TYPE_META[t]) return { crowd: crowdSnapshot(), ok: false, message: 'Pick a bus type.' };
+    return { crowd: voteBusType(reg, t, opts), ok: true, message: BUS_TYPE_META[t].label + ' reported.' };
+  }
+  return { crowd: crowdSnapshot(), ok: false, message: '' };
+}
+
 export interface Breakdown {
   counts: Record<string, number>;
   total: number;

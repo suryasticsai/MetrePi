@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { MapView } from '../components/MapView';
-import { BusDetailSheet } from '../components/BusDetailSheet';
 import type { MapMarker, MapTheme } from '../components/MapView';
 import { BusIcon, BusStopIcon, PinIcon, ClockIcon, TrainIcon, PlusIcon, XIcon, RouteIcon, AlertIcon, BellIcon, CarIcon, SparkIcon } from '../components/Icons';
 import { BusyButton, ClearInput } from '../components/ui';
@@ -15,7 +14,7 @@ import type { Tab } from '../components/BottomNav';
 interface Props { onNavigate?: (t: Tab) => void }
 
 import { busPinHtml, busTileHtml, livePinHtml, sleepPopupHtml, stopPopupHtml, stopPinHtml, distanceM } from '../lib/busMap';
-import { loadCrowd, crowdRouteOf, occupancyOf, occupancyBreakdown, occupancyLast, busTypeOf, BUS_TYPE_META, todaySummary, OCCUPANCY_META, syncCrowd } from '../lib/crowd';
+import { loadCrowd, crowdRouteOf, occupancyOf, occupancyBreakdown, occupancyLast, busTypeOf, BUS_TYPE_META, todaySummary, OCCUPANCY_META, syncCrowd, applyBusField, shareVote } from '../lib/crowd';
 import type { Occupancy } from '../lib/crowd';
 import { parseTransitQuery } from '../lib/transitSearch';
 import { getRoute } from '../lib/osrm';
@@ -25,6 +24,7 @@ import type { Handoff } from '../lib/handoff';
 import { addRoutes, suggestRoutes } from '../lib/routeCatalog';
 import { recommendMode } from '../lib/modeAI';
 import { useLang, t, placeTe } from '../lib/i18n';
+import { getUser } from '../lib/api';
 import type { Commute } from '../lib/commutes';
 import { loadReminders, addReminder, removeReminder } from '../lib/reminders';
 import type { BusReminder } from '../lib/reminders';
@@ -434,6 +434,34 @@ export function TransitScreen({ onNavigate }: Props) {
     haptic();
   }
 
+  function handleBusField(reg: string, field: string, value: string) {
+    const b = buses.find((x) => x.reg === reg);
+    const pos = b ? { lat: b.lat, lon: b.lon } : undefined;
+    if (field === 'follow') {
+      if (!b) return;
+      if (b.route) {
+        setTrackedRoutes((x) => (x.includes(b.route!) ? x : [...x, b.route!]));
+        setActiveRoute(b.route);
+        toast.success(`Following ${b.route}`, 'Only this route stays on the map.');
+      } else {
+        setOnlyReg(reg);
+        toast.info('Following this bus', 'Isolated on the map.');
+      }
+      haptic();
+      return;
+    }
+    if (field === 'remind') {
+      if (b) requestReminder(b, Number(value) || 1000);
+      return;
+    }
+    const res = applyBusField(reg, field, value, { pos, role: myRole });
+    setCrowd(res.crowd);
+    if (!res.ok) { toast.error('Not saved', res.message); return; }
+    void shareVote(reg, pos).then((ok) =>
+      ok ? toast.success('Shared with everyone', res.message) : toast.info('Saved on this device', res.message));
+    haptic();
+  }
+
 
 
   async function searchMap() {
@@ -585,6 +613,7 @@ export function TransitScreen({ onNavigate }: Props) {
 
   const visibleBuses = activeRoute ? buses.filter((b) => b.route === activeRoute) : buses;
   const routeOf = (b: TGLiveBus) => b.route || crowdRouteOf(b.reg, crowd);
+  const myRole = getUser()?.role === 'driver' ? 'driver' : 'passenger';
   const occOf = (b: TGLiveBus) => occupancyOf(b.reg, crowd, { lat: b.lat, lon: b.lon });
   // Tapping a route number isolates that bus on the map.
   const shownOnMap = onlyReg ? buses.filter((b) => b.reg === onlyReg) : visibleBuses;
@@ -618,6 +647,9 @@ export function TransitScreen({ onNavigate }: Props) {
         nearestDistM: near?.d,
         fromYouM: userPos ? distanceM({ lat: userPos.lat, lon: userPos.lng }, { lat: b.lat, lon: b.lon }) : undefined,
         typeLabel: tp ? BUS_TYPE_META[tp].label : undefined,
+        type: tp,
+        occ: occOf(b),
+        suggestions: suggestRoutes(routeOf(b) || ''),
         occLabel: occOf(b) === 'none' ? 'No recent report' : OCCUPANCY_META[occOf(b)].label,
         occColor: OCCUPANCY_META[occOf(b)].color,
         lastUpdate: last.at ? new Date(last.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : undefined,
@@ -638,8 +670,8 @@ export function TransitScreen({ onNavigate }: Props) {
     label: reg,
     html: busPinHtml({ reg, lat: s.lat, lon: s.lon, bearing: s.bearing, route: s.route }, true),
     popupHtml: sleepPopupHtml(reg, s),
-    size: [56, 40],
-    anchor: [28, 34],
+    size: [60, 54],
+    anchor: [30, 48],
     markerClass: 'bus-marker',
   })) : [];
 
@@ -942,10 +974,7 @@ export function TransitScreen({ onNavigate }: Props) {
           theme={theme}
           focusId={focusId}
           onRefresh={() => { setRefreshTick((x) => x + 1); void loadStops(); toast.info('Refreshing map data'); }}
-          onBusEdit={(reg) => {
-            const b = buses.find((x) => x.reg === reg);
-            if (b) selectBus(b);
-          }}
+          onBusField={(reg, field, value) => handleBusField(reg, field, value)}
           onMarkerTap={(id) => {
             if (!id.startsWith('bus-')) return;
             const b = buses.find((x) => 'bus-' + x.reg === id);
@@ -1191,27 +1220,7 @@ export function TransitScreen({ onNavigate }: Props) {
         </div>
       )}
 
-      <BusDetailSheet
-        bus={selectedBus}
-        crowd={crowd}
-        onCrowd={setCrowd}
-        userPos={userPos}
-        onClose={() => setSelectedBus(null)}
-        onIsolate={(reg) => setOnlyReg((cur) => (cur === reg ? null : reg))}
-        isolated={!!onlyReg && onlyReg === selectedBus?.reg}
-        onRemind={(b, m) => requestReminder(b, m)}
-        onFollow={(b) => {
-          if (b.route) {
-            setTrackedRoutes((x) => (x.includes(b.route!) ? x : [...x, b.route!]));
-            setActiveRoute(b.route);
-            toast.success(`Following ${b.route}`, 'Only this route stays on the map.');
-          } else {
-            setOnlyReg(b.reg);
-            toast.info('Following this bus', 'Isolated on the map.');
-          }
-          haptic();
-        }}
-      />
+
 
       {/* ---------- trains ---------- */}
       <div className="card">

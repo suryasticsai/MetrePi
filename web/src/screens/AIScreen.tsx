@@ -20,6 +20,8 @@ interface Entry {
   pending: boolean;
   error?: boolean;
   map?: TransitMap | null;
+  stats?: Array<{ label: string; value: string }>;
+  suggestions?: string[];
 }
 
 export function AIScreen(_props: Props) {
@@ -66,7 +68,7 @@ export function AIScreen(_props: Props) {
       }
       const transit = await askTransit(q);
       if (transit) {
-        patch({ a: transit.a, table: transit.table, map: transit.map, source: 'transit', pending: false });
+        patch({ a: transit.a, table: transit.table, map: transit.map, stats: transit.stats, suggestions: transit.suggestions, source: 'transit', pending: false });
       } else {
         const local = askLocally(q, trips, drivers);
         if (local) {
@@ -138,7 +140,7 @@ export function AIScreen(_props: Props) {
         ) : (
           <div style={{ display: 'grid', gap: 8, maxHeight: 500, overflowY: 'auto', paddingRight: 4, marginTop: 8 }}>
             {history.map((entry) => (
-              <div key={entry.id} style={{ border: '1px solid var(--border)', borderRadius: 10, padding: 10, background: entry.error ? '#fdf0f0' : 'var(--bg)' }}>
+              <div key={entry.id} className={`ai-entry${entry.error ? ' error' : ''}`} style={{ border: '1px solid var(--border)', borderRadius: 10, padding: 10, background: entry.error ? '#fdf0f0' : 'var(--bg)' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, marginBottom: 4 }}>
                   <span style={{ fontWeight: 700, fontSize: 13 }}>{entry.q}</span>
                   <span style={{ display: 'flex', gap: 4, alignItems: 'center', whiteSpace: 'nowrap' }}>
@@ -154,6 +156,13 @@ export function AIScreen(_props: Props) {
                   </span>
                 </div>
                 <div style={{ whiteSpace: 'pre-wrap', fontSize: 13, marginBottom: entry.table ? 6 : 0 }}>{entry.a}</div>
+                {entry.stats && entry.stats.length > 0 && (
+                  <div className="ai-stats">
+                    {entry.stats.map((st) => (
+                      <span key={st.label} className="ai-stat"><b>{st.value}</b><small>{st.label}</small></span>
+                    ))}
+                  </div>
+                )}
                 {entry.map && (
                   <div style={{ marginTop: 6 }}>
                     <MapView controls center={entry.map.center} markers={entry.map.markers} route={entry.map.route} height={220} zoom={13} theme="warm" />
@@ -179,6 +188,13 @@ export function AIScreen(_props: Props) {
                         ))}
                       </tbody>
                     </table>
+                  </div>
+                )}
+                {entry.suggestions && entry.suggestions.length > 0 && (
+                  <div className="chip-row" style={{ marginTop: 6 }}>
+                    {entry.suggestions.map((sg) => (
+                      <button key={sg} type="button" className="chip" onClick={() => { setQuestion(sg); void ask(sg); }}>{sg}</button>
+                    ))}
                   </div>
                 )}
               </div>

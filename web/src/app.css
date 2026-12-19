@@ -1141,3 +1141,32 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 @keyframes gp-slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(260%); } }
 @media (prefers-reduced-motion: reduce) { .global-progress i { animation: none; width: 100%; opacity: .6; } }
+
+/* ---------- Inline bus editor (inside the popup) ---------- */
+.bus-tile-editor { display: grid; gap: 6px; border-top: 1px dashed var(--border); padding-top: 6px; margin-top: 4px; }
+.bus-tile-editor[hidden] { display: none; }
+.bus-tile-field { display: grid; gap: 3px; font-size: 11px; color: var(--muted); font-weight: 700; }
+.bus-tile-field input, .bus-tile-field select {
+  width: 100%; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border);
+  background: var(--card); color: var(--fg); font-size: 12px;
+}
+.bus-tile .occ-btns { margin-top: 2px; }
+.bus-tile .occ-btn { padding: 3px 7px; font-size: 11px; }
+.bus-tile-foot { flex-wrap: wrap; row-gap: 4px; }
+
+/* ---------- AI answer cards ---------- */
+.ai-entry { transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease; }
+.ai-entry:hover { transform: translateY(-1px); box-shadow: 0 8px 22px rgba(0,0,0,.12); border-color: var(--primary) !important; }
+.ai-entry.error:hover { border-color: #cf222e !important; }
+.ai-stats { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.ai-stat {
+  display: inline-flex; flex-direction: column; gap: 0; border: 1px solid var(--border);
+  background: var(--card); border-radius: 10px; padding: 4px 9px; min-width: 64px;
+}
+.ai-stat b { font-size: 13px; line-height: 1.15; }
+.ai-stat small { font-size: 9px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 800; }
+@media (prefers-reduced-motion: reduce) {
+  .bus-marker, .bus-pin-veh { transition: none; }
+  .bus-pin-veh.moving::before, .bus-pin-veh.moving::after { animation: none; }
+  .ai-entry { transition: none; }
+}
