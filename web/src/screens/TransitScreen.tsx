@@ -23,6 +23,10 @@ import { addHandoff, loadHandoffs, removeHandoff, updateHandoff } from '../lib/h
 import type { Handoff } from '../lib/handoff';
 import { addRoutes, suggestRoutes } from '../lib/routeCatalog';
 import { recommendMode } from '../lib/modeAI';
+import { walkVsWait } from '../lib/walkWait';
+import { seatOracle } from '../lib/seatOracle';
+import { loadAutopilot, setAutopilot, activeAutopilot, leaveBy } from '../lib/autopilot';
+import { qrSvg } from '../lib/qr';
 import { useLang, t, placeTe } from '../lib/i18n';
 import { getUser } from '../lib/api';
 import type { Commute } from '../lib/commutes';
@@ -124,6 +128,10 @@ export function TransitScreen({ onNavigate }: Props) {
   const [arriveBy, setArriveBy] = useState(false);
   const [handoffs, setHandoffs] = useState<Handoff[]>(() => loadHandoffs());
   const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
+  const [autopilot, setAutopilotState] = useState(() => loadAutopilot());
+  const [brief, setBrief] = useState<{ name: string; leaveBy: string; arriveBy: string; mins: number; routes: string[] } | null>(null);
+  const [stopQr, setStopQr] = useState<{ forId: string; svg: string; link: string } | null>(null);
+  const pendingStop = useRef<{ lat: number; lng: number } | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
   const [recent, setRecent] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem('mp.transitRecent.v1') || '[]') as string[]; } catch { return []; }
@@ -281,9 +289,9 @@ export function TransitScreen({ onNavigate }: Props) {
   }, [onlyRoute]);
 
   // nearby stops (or a stop search)
-  const loadStops = async (q?: string) => {
+  const loadStops = async (q?: string, explicit?: { lat: number; lng: number }) => {
     try {
-      const at = searchCenter ?? userPos ?? TGSRC_CENTER;
+      const at = explicit ?? searchCenter ?? userPos ?? TGSRC_CENTER;
       const s = await tgStops(q || undefined, q ? undefined : at.lat, q ? undefined : at.lng, 30);
       setStops(s);
       addRoutes(s.flatMap((x) => x.routes));
@@ -293,6 +301,65 @@ export function TransitScreen({ onNavigate }: Props) {
     }
   };
   useEffect(() => { void loadStops(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+
+  // Digital bus stop: ?stop=lat,lng&route=8A opens the stop someone shared.
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const stop = params.get('stop');
+      const route = params.get('route');
+      if (stop) {
+        const [lat, lng] = stop.split(',').map(Number);
+        if (Number.isFinite(lat) && Number.isFinite(lng)) {
+          const at = { lat: lat as number, lng: lng as number };
+          setSearchCenter(at);
+          pendingStop.current = at;
+          void loadStops(undefined, at);
+          toast.info('Shared bus stop opened', `${at.lat.toFixed(4)}, ${at.lng.toFixed(4)}`);
+        }
+      }
+      if (route) {
+        const r = route.toUpperCase();
+        setTrackedRoutes((x) => (x.includes(r) ? x : [...x, r]));
+        setActiveRoute(r);
+        addRoutes([r]);
+      }
+    } catch { /* ignore bad links */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Pick the shared stop once the stop list for that area arrives.
+  useEffect(() => {
+    const target = pendingStop.current;
+    if (!target || !stops.length) return;
+    let best: TGStop | undefined;
+    let bd = Infinity;
+    for (const st of stops) {
+      const d = distanceM({ lat: target.lat, lon: target.lng }, { lat: st.lat, lon: st.lon });
+      if (d < bd) { bd = d; best = st; }
+    }
+    if (best) { setSelectedStop(best); pendingStop.current = null; }
+  }, [stops]);
+
+  // AI Commute Autopilot: work out when to leave for the enabled commute.
+  useEffect(() => {
+    const active = activeAutopilot(autopilot);
+    if (!active) { setBrief(null); return; }
+    const [cid, pref] = active;
+    const c = commutes.find((x) => x.id === cid);
+    if (!c) { setBrief(null); return; }
+    let alive = true;
+    tgPlan(c.from, c.to, { time: pref.arriveBy })
+      .then((p) => {
+        if (!alive || !p.totalMins) return;
+        setBrief({
+          name: c.name, arriveBy: pref.arriveBy, leaveBy: leaveBy(pref.arriveBy, p.totalMins), mins: p.totalMins,
+          routes: p.legs.filter((l) => l.mode === 'bus').map((l) => l.route || '').filter(Boolean),
+        });
+      })
+      .catch(() => { if (alive) setBrief(null); });
+    return () => { alive = false; };
+  }, [autopilot, commutes]);
 
   // Road advisories for Hyderabad (optional).
   useEffect(() => {
@@ -564,6 +631,14 @@ export function TransitScreen({ onNavigate }: Props) {
       onNavigate?.('ride');
     }
   }
+  async function shareStop(st: TGStop) {
+    const route = activeRoute || deps[0]?.route || '';
+    const link = `${window.location.origin}${window.location.pathname}?stop=${st.lat.toFixed(5)},${st.lon.toFixed(5)}${route ? '&route=' + encodeURIComponent(route) : ''}`;
+    try { await navigator.clipboard?.writeText(link); toast.success('Stop link copied', 'Share it or put the QR up at the stop.'); } catch { toast.info('Stop link', link); }
+    try { const svg = await qrSvg(link, 180); setStopQr({ forId: st.id, svg, link }); } catch { toast.error('Could not draw the QR'); }
+    haptic();
+  }
+
 
 
 
@@ -635,6 +710,7 @@ export function TransitScreen({ onNavigate }: Props) {
     const bd = occupancyBreakdown(b.reg, crowd, { lat: b.lat, lon: b.lon });
     const last = occupancyLast(b.reg, crowd);
     const tp = busTypeOf(b.reg, crowd);
+    const ww = userPos ? walkVsWait(distanceM({ lat: userPos.lat, lon: userPos.lng }, { lat: b.lat, lon: b.lon }), b.speed || 0) : null;
     return {
       id: 'bus-' + b.reg,
       lat: pin.lat,
@@ -655,6 +731,11 @@ export function TransitScreen({ onNavigate }: Props) {
         lastUpdate: last.at ? new Date(last.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : undefined,
         votes: last.votes,
         confidence: bd.total >= 2 ? bd.confidence : undefined,
+        walkWait: ww
+          ? ww.verdict === 'walk'
+            ? `Walk toward it: meet in ${ww.meetMins} min (${ww.walkM} m) vs wait ${ww.waitMins} min`
+            : `Wait here: bus reaches you in ${ww.waitMins} min`
+          : undefined,
       }),
       size: [60, 54] as [number, number],
       anchor: [30, 48] as [number, number],
@@ -711,6 +792,24 @@ export function TransitScreen({ onNavigate }: Props) {
 
   return (
     <div className="screen">
+      {brief && (
+        <div className="card autopilot-brief">
+          <div className="crowd-label">Autopilot · {brief.name}</div>
+          <p className="autopilot-line">To reach by <b>{brief.arriveBy}</b>, leave by <b>{brief.leaveBy}</b> ({formatMins(brief.mins)}).</p>
+          {brief.routes.length > 0 && <p className="hint" style={{ margin: 0, fontSize: 12 }}>Suggested buses: {brief.routes.join(' / ')}</p>}
+          <div className="row">
+            <button type="button" className="btn primary small" onClick={() => {
+              const c = commutes.find((x) => x.name === brief.name);
+              if (c) { setFrom(c.from); setTo(c.to); setVias(c.vias); toast.info('Autopilot plan loaded', c.name); }
+            }}>Open plan</button>
+            <button type="button" className="btn ghost small" onClick={() => {
+              const id = Object.keys(autopilot)[0];
+              if (id) setAutopilotState(setAutopilot(id, { on: false, arriveBy: brief.arriveBy }));
+              toast.info('Autopilot off');
+            }}>Turn off</button>
+          </div>
+        </div>
+      )}
       {/* ---------- journey planner ---------- */}
       <div className="card">
         <div className="trip-head">
@@ -806,6 +905,26 @@ export function TransitScreen({ onNavigate }: Props) {
                 )}
               </div>
             )}
+            {trip.legs.some((l) => l.plan.alternatives && l.plan.alternatives.length > 0) && (() => {
+              const plan = trip.legs.find((l) => l.plan.alternatives && l.plan.alternatives.length > 0)!.plan;
+              const rows = [
+                { key: 'main', arrive: plan.arrive, leave: plan.leave, mins: plan.totalMins, buses: plan.buses },
+                ...(plan.alternatives || []).map((a, i) => ({ key: 'alt' + i, arrive: a.arrive, leave: a.leave, mins: a.totalMins, buses: a.buses })),
+              ].filter((r) => r.arrive).sort((a, b) => String(a.arrive).localeCompare(String(b.arrive)));
+              if (rows.length < 2) return null;
+              return (
+                <div className="first-wins">
+                  <div className="crowd-label">First bus wins · earliest arrival first</div>
+                  {rows.map((r, i) => (
+                    <div key={r.key} className={`fw-row${i === 0 ? ' win' : ''}`}>
+                      <span className="fw-rank">{i + 1}</span>
+                      <span className="fw-main"><b>arrives {r.arrive}</b><small>leaves {r.leave || 'now'} · {formatMins(r.mins)} · {r.buses} bus{r.buses === 1 ? '' : 'es'}</small></span>
+                      {i === 0 && <span className="fw-badge">Fastest</span>}
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
             {trip.legs.map((leg, li) => (
               <div key={`${leg.from}-${leg.to}-${li}`} className="trip-leg">
                 <div className="trip-leg-head">
@@ -890,6 +1009,26 @@ export function TransitScreen({ onNavigate }: Props) {
                     </div>
                   </div>
                   <button type="button" className="btn ghost small" onClick={() => { setFrom(c.from); setTo(c.to); setVias(c.vias); toast.info('Commute loaded', c.name); }}>Plan</button>
+                  <button
+                    type="button"
+                    className={`chip${autopilot[c.id]?.on ? ' on' : ''}`}
+                    aria-pressed={!!autopilot[c.id]?.on}
+                    title="AI autopilot: work out when to leave"
+                    onClick={() => {
+                      const pref = autopilot[c.id];
+                      setAutopilotState(setAutopilot(c.id, { on: !pref?.on, arriveBy: pref?.arriveBy || '09:30' }));
+                      toast.info(pref?.on ? 'Autopilot off' : 'Autopilot on', pref?.on ? undefined : 'I will work out when to leave.');
+                    }}
+                  >Auto</button>
+                  {autopilot[c.id]?.on && (
+                    <input
+                      type="time"
+                      className="autopilot-time"
+                      value={autopilot[c.id]?.arriveBy || '09:30'}
+                      aria-label={`Arrive by for ${c.name}`}
+                      onChange={(e) => setAutopilotState(setAutopilot(c.id, { on: true, arriveBy: e.target.value }))}
+                    />
+                  )}
                 </div>
               );
             })}
@@ -1106,6 +1245,18 @@ export function TransitScreen({ onNavigate }: Props) {
             </span>
           ))}
         </div>
+        {(() => {
+          const r = (selectedBus ? routeOf(selectedBus) : allTracked[0]) || '';
+          const o = r ? seatOracle(r, new Date().getHours(), crowd) : null;
+          if (!o) return null;
+          return (
+            <div className="oracle">
+              <div className="crowd-label">Seat Oracle · Route {o.route} at {String(o.hour).padStart(2, '0')}:00</div>
+              <p className="hint" style={{ margin: '2px 0' }}>Usually <b>{o.label}</b> · {o.confidence}% agree · {o.reports} reports</p>
+              <div className="conf-bar"><i style={{ width: `${o.confidence}%`, background: OCCUPANCY_META[o.occ].color }} /></div>
+            </div>
+          );
+        })()}
         <p className="hint" style={{ fontSize: 12 }}>Tap any bus pin or card to add your report. Bus colour: blue = no info, green = seats, orange = busy, red = full.</p>
       </div>
 
@@ -1176,6 +1327,15 @@ export function TransitScreen({ onNavigate }: Props) {
           ))}
           {timelineErr && <p className="hint error">{timelineErr}</p>}
           {deps.length > 0 && <p className="hint" style={{ fontSize: 12 }}>LIVE = bus reporting GPS · times from the TGSRTC timetable</p>}
+          <div className="row" style={{ marginTop: 6 }}>
+            <button type="button" className="btn ghost small" onClick={() => void shareStop(selectedStop)}>Share stop QR</button>
+          </div>
+          {stopQr?.forId === selectedStop.id && (
+            <div className="stop-qr">
+              <div dangerouslySetInnerHTML={{ __html: stopQr.svg }} />
+              <p className="hint" style={{ fontSize: 11, overflowWrap: 'anywhere' }}>{stopQr.link}</p>
+            </div>
+          )}
         </div>
       )}
 

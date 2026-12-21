@@ -98,6 +98,8 @@ export interface TileInfo {
   suggestions?: string[];
   type?: BusType;
   occ?: Occupancy;
+  /** Walk-vs-wait hint for this bus. */
+  walkWait?: string;
 }
 
 /** Rich, editable bus popup (route no, plate, route, type, location, capacity, GPS). */
@@ -124,6 +126,7 @@ export function busTileHtml(b: PinBus, info: TileInfo = {}): string {
     <div class="bus-tile-row"><span>Capacity</span><b><i class="occ-dot" style="background:${occ.color}"></i>${esc(occLabel)}${info.votes ? ` · ${info.votes} vote${info.votes === 1 ? '' : 's'}` : ''}${info.confidence ? ` · ${info.confidence}% agree` : ''}</b></div>
     ${info.lastUpdate ? `<div class="bus-tile-row"><span>Last update</span><b>${esc(info.lastUpdate)}</b></div>` : ''}
     <div class="bus-tile-row"><span>GPS &amp; speed</span><b>${gpsAge(b.fix)} · ${b.speed != null ? Math.round(b.speed) + ' km/h' : 'stopped'}</b></div>
+    ${info.walkWait ? `<div class="bus-tile-row"><span>Walk vs wait</span><b>${esc(info.walkWait)}</b></div>` : ''}
 
     <div class="bus-tile-editor" hidden>
       <label class="bus-tile-field">Bus number

@@ -107,6 +107,16 @@ export interface TGPlanLeg {
   arrive?: string;
 }
 
+export interface TGPlanOption {
+  label: string;
+  leave?: string;
+  arrive?: string;
+  totalMins: number;
+  buses: number;
+  changes: number;
+  legs: TGPlanLeg[];
+}
+
 export interface TGPlan {
   from: string;
   to: string;
@@ -116,6 +126,8 @@ export interface TGPlan {
   totalMins: number;
   legs: TGPlanLeg[];
   buses: number;
+  /** Other itineraries the planner found (for the First-Bus-Wins board). */
+  alternatives?: TGPlanOption[];
 }
 
 export interface TGLiveBus {
@@ -175,42 +187,51 @@ export async function tgPlan(from: string, to: string, opts: {
   time?: string; arrive_by?: boolean; max?: number;
 } = {}): Promise<TGPlan> {
   const data = await tg<any>('/plan', { from, to, time: opts.time, arrive_by: opts.arrive_by, max: opts.max });
-  const option = (data?.options || [])[0];
   const fromName = String(data?.from?.name || from);
   const toName = String(data?.to?.name || to);
-  if (!option) {
+  const options: any[] = data?.options || [];
+  const norm = (option: any): TGPlanOption => {
+    const rawLegs: any[] = option?.legs || [];
+    const legs: TGPlanLeg[] = rawLegs.map((l: any, i: number) => {
+      if (l.bus) {
+        return {
+          mode: 'bus' as const,
+          from: String(l.board || ''),
+          to: String(l.alight || ''),
+          route: String(l.bus),
+          mins: Math.max(0, minutesBetween(l.board_at, l.arrive_at)),
+          depart: l.board_at,
+          arrive: l.arrive_at,
+        };
+      }
+      const nextBus = rawLegs.slice(i + 1).find((x: any) => x.bus);
+      return { mode: 'walk' as const, from: fromName, to: String(nextBus?.board || toName), mins: Number(l.walk_min || 0) };
+    });
+    return {
+      label: String(option?.label || ''),
+      leave: option?.leave,
+      arrive: option?.arrive,
+      totalMins: Number(option?.total_min || 0),
+      buses: rawLegs.filter((l: any) => l.bus).length,
+      changes: Number(option?.changes || 0),
+      legs,
+    };
+  };
+
+  const main = options[0] ? norm(options[0]) : null;
+  if (!main) {
     return { from: fromName, to: toName, time: data?.time?.leave_after || '', totalMins: 0, legs: [], buses: 0 };
   }
-  const rawLegs: any[] = option.legs || [];
-  const legs: TGPlanLeg[] = rawLegs.map((l: any, i: number) => {
-    if (l.bus) {
-      return {
-        mode: 'bus' as const,
-        from: String(l.board || ''),
-        to: String(l.alight || ''),
-        route: String(l.bus),
-        mins: Math.max(0, minutesBetween(l.board_at, l.arrive_at)),
-        depart: l.board_at,
-        arrive: l.arrive_at,
-      };
-    }
-    const nextBus = rawLegs.slice(i + 1).find((x: any) => x.bus);
-    return {
-      mode: 'walk' as const,
-      from: fromName,
-      to: String(nextBus?.board || toName),
-      mins: Number(l.walk_min || 0),
-    };
-  });
   return {
     from: fromName,
     to: toName,
     time: String(data?.time?.leave_after || ''),
-    leave: option.leave,
-    arrive: option.arrive,
-    totalMins: Number(option.total_min || 0),
-    legs,
-    buses: rawLegs.filter((l: any) => l.bus).length,
+    leave: main.leave,
+    arrive: main.arrive,
+    totalMins: main.totalMins,
+    legs: main.legs,
+    buses: main.buses,
+    alternatives: options.slice(1).map(norm),
   };
 }
 
