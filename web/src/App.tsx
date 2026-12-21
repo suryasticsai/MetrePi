@@ -18,6 +18,7 @@ import { ProfileCard } from './components/ProfileCard';
 import { NotificationsPanel } from './components/NotificationsPanel';
 import { Toaster } from './components/Toaster';
 import { ScrollTopButton } from './components/ScrollTopButton';
+import { InstallPrompt } from './components/InstallPrompt';
 import { GlobalProgress } from './components/GlobalProgress';
 import { useBusReminders } from './hooks/useBusReminders';
 import { useBusHandoff } from './hooks/useBusHandoff';
@@ -293,6 +294,7 @@ export function App() {
 
       <GlobalProgress />
       <Toaster />
+      <InstallPrompt />
       <ScrollTopButton />
       <BottomNav tab={tab} onChange={setTab} requestsBadge={openRidesCount} />
     </div>
