@@ -1205,3 +1205,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .install-copy span { font-size: 11px; color: var(--muted); }
 @media (min-width: 520px) { .install-prompt { left: 50%; right: auto; transform: translateX(-50%); width: 480px; } }
 @media (prefers-reduced-motion: reduce) { .install-prompt { animation: none; } }
+
+.bus-tile-rec { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 11px; color: var(--muted); font-weight: 700; }
+.bus-tile-rec button {
+  border: 1px solid var(--border); background: var(--card); color: var(--fg); border-radius: 999px;
+  padding: 1px 7px; font-size: 11px; font-weight: 800; cursor: pointer;
+}
+.bus-tile-rec button:hover { border-color: var(--primary); color: var(--primary); }

@@ -14,7 +14,7 @@ import type { Tab } from '../components/BottomNav';
 interface Props { onNavigate?: (t: Tab) => void }
 
 import { busPinHtml, busTileHtml, livePinHtml, sleepPopupHtml, stopPopupHtml, stopPinHtml, distanceM } from '../lib/busMap';
-import { loadCrowd, crowdRouteOf, occupancyOf, occupancyBreakdown, occupancyLast, busTypeOf, BUS_TYPE_META, todaySummary, OCCUPANCY_META, syncCrowd, applyBusField, shareVote } from '../lib/crowd';
+import { loadCrowd, bestRouteOf, occupancyOf, occupancyBreakdown, occupancyLast, busTypeOf, BUS_TYPE_META, todaySummary, OCCUPANCY_META, syncCrowd, applyBusField, shareVote } from '../lib/crowd';
 import type { Occupancy } from '../lib/crowd';
 import { parseTransitQuery } from '../lib/transitSearch';
 import { getRoute } from '../lib/osrm';
@@ -273,7 +273,7 @@ export function TransitScreen({ onNavigate }: Props) {
 
   // When one bus is isolated, draw its route's road path (if the route is known).
   const onlyBus = onlyReg ? buses.find((b) => b.reg === onlyReg) : undefined;
-  const onlyRoute = onlyBus ? onlyBus.route || crowdRouteOf(onlyBus.reg, crowd) : '';
+  const onlyRoute = onlyBus ? onlyBus.route || bestRouteOf(onlyBus.reg, crowd) : '';
   useEffect(() => {
     if (!onlyRoute) { setRoutePath(undefined); return; }
     let alive = true;
@@ -687,7 +687,7 @@ export function TransitScreen({ onNavigate }: Props) {
   })) : [];
 
   const visibleBuses = activeRoute ? buses.filter((b) => b.route === activeRoute) : buses;
-  const routeOf = (b: TGLiveBus) => b.route || crowdRouteOf(b.reg, crowd);
+  const routeOf = (b: TGLiveBus) => b.route || bestRouteOf(b.reg, crowd);
   const myRole = getUser()?.role === 'driver' ? 'driver' : 'passenger';
   const occOf = (b: TGLiveBus) => occupancyOf(b.reg, crowd, { lat: b.lat, lon: b.lon });
   // Tapping a route number isolates that bus on the map.
@@ -700,7 +700,7 @@ export function TransitScreen({ onNavigate }: Props) {
       const d = distanceM({ lat: b.lat, lon: b.lon }, { lat: st.lat, lon: st.lon });
       if (d < bestD) { bestD = d; best = st; }
     }
-    return best ? { name: best.name, d: bestD } : null;
+    return best ? { name: best.name, d: bestD, routes: best.routes } : null;
   };
 
   const busMarkers: MapMarker[] = showBuses ? shownOnMap.map((b) => {
@@ -725,7 +725,8 @@ export function TransitScreen({ onNavigate }: Props) {
         typeLabel: tp ? BUS_TYPE_META[tp].label : undefined,
         type: tp,
         occ: occOf(b),
-        suggestions: suggestRoutes(routeOf(b) || ''),
+        suggestions: Array.from(new Set([...suggestRoutes(routeOf(b) || ''), ...(near?.routes || []).slice(0, 8)])),
+        recommended: near?.routes || [],
         occLabel: occOf(b) === 'none' ? 'No recent report' : OCCUPANCY_META[occOf(b)].label,
         occColor: OCCUPANCY_META[occOf(b)].color,
         lastUpdate: last.at ? new Date(last.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : undefined,

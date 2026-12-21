@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyBusField, busTypeOf, crowdRouteOf, loadCrowd, occupancyBreakdown, occupancyLast, occupancyOf, routeSuggestions, suggestRoute, todaySummary, voteBusType, voteOccupancy } from './crowd';
+import { applyBusField, bestRouteOf, rememberedRouteOf, busTypeOf, crowdRouteOf, loadCrowd, occupancyBreakdown, occupancyLast, occupancyOf, routeSuggestions, suggestRoute, todaySummary, voteBusType, voteOccupancy } from './crowd';
 
 describe('crowd reports', () => {
   it('keeps the most suggested route', () => {
@@ -73,6 +73,12 @@ describe('crowd reports', () => {
     expect(applyBusField('TS09TEST', 'occ', 'none').ok).toBe(false);
     expect(applyBusField('TS09TEST', 'type', 'metro-deluxe').ok).toBe(true);
     expect(busTypeOf('TS09TEST')).toBe('metro-deluxe');
+  });
+
+  it('remembers your route suggestion even without votes', () => {
+    suggestRoute('TS10TEST', '253');
+    expect(rememberedRouteOf('TS10TEST')).toBe('253');
+    expect(bestRouteOf('TS10TEST', {})).toBe('253');
   });
 
   it('expires occupancy reports once the bus has moved away', () => {

@@ -203,6 +203,12 @@ export function MapView({
         if (reg && v) onBusFieldRef.current?.(reg, 'occ', v);
       });
     });
+    el.querySelectorAll('[data-bus-pick]').forEach((btn) => {
+      bind(btn, () => {
+        const v = btn.getAttribute('data-bus-pick') || '';
+        if (reg && v) onBusFieldRef.current?.(reg, 'route', v);
+      });
+    });
     bind(el.querySelector('[data-bus-follow]'), () => { if (reg) onBusFieldRef.current?.(reg, 'follow', '1'); });
     bind(el.querySelector('[data-bus-remind]'), () => { if (reg) onBusFieldRef.current?.(reg, 'remind', '1000'); });
     const typeSel = el.querySelector('[data-bus-input="type"]') as HTMLSelectElement | null;

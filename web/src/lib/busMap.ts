@@ -100,6 +100,8 @@ export interface TileInfo {
   occ?: Occupancy;
   /** Walk-vs-wait hint for this bus. */
   walkWait?: string;
+  /** Other routes serving the nearest stop (quick-pick chips). */
+  recommended?: string[];
 }
 
 /** Rich, editable bus popup (route no, plate, route, type, location, capacity, GPS). */
@@ -143,6 +145,9 @@ export function busTileHtml(b: PinBus, info: TileInfo = {}): string {
           ${(Object.keys(BUS_TYPE_META) as BusType[]).map((t) => `<option value="${t}"${info.type === t ? ' selected' : ''}>${BUS_TYPE_META[t].label}</option>`).join('')}
         </select>
       </label>
+      ${info.recommended && info.recommended.length ? `<div class="bus-tile-rec">Nearby routes:
+        ${info.recommended.slice(0, 8).map((r) => `<button type="button" data-bus-pick="${esc(r)}">${esc(r)}</button>`).join('')}
+      </div>` : ''}
       <button type="button" class="btn primary small" data-bus-save="1">Save</button>
     </div>
 

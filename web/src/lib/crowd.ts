@@ -42,6 +42,7 @@ export const OCCUPANCY_META: Record<Occupancy, { label: string; short: string; c
 };
 
 const KEY = 'mp.crowd.v1';
+const ROUTE_KEY = 'mp.crowdRoutes.v1';
 const REMOTE_KEY = 'mp.crowd.remote.v1';
 const OCC_TTL_MS = 2 * 3600_000;
 const DAY_MS = 24 * 3600_000;
@@ -122,7 +123,26 @@ function pushVote(reg: string, vote: CrowdVote): CrowdMap {
 export function suggestRoute(reg: string, route: string, pos?: { lat: number; lon: number }, role?: CrowdVote['role']): CrowdMap {
   const clean = route.trim().toUpperCase().slice(0, 12);
   if (!clean) return crowdSnapshot();
+  try {
+    const seen = JSON.parse(kvGet(ROUTE_KEY) || '{}') as Record<string, { route: string; ts: number }>;
+    seen[reg] = { route: clean, ts: Date.now() };
+    kvSet(ROUTE_KEY, JSON.stringify(seen));
+  } catch { /* ignore */ }
   return pushVote(reg, { route: clean, ts: Date.now(), lat: pos?.lat, lon: pos?.lon, role });
+}
+
+/** Last route this device suggested for a bus (kept even if votes are merged away). */
+export function rememberedRouteOf(reg: string): string | undefined {
+  try {
+    const seen = JSON.parse(kvGet(ROUTE_KEY) || '{}') as Record<string, { route: string; ts: number }>;
+    const hit = seen[reg];
+    return hit && Date.now() - hit.ts < DAY_MS ? hit.route : undefined;
+  } catch { return undefined; }
+}
+
+/** Crowd route with the remembered fallback, so a refresh never loses your update. */
+export function bestRouteOf(reg: string, all: CrowdMap = crowdSnapshot()): string | undefined {
+  return crowdRouteOf(reg, all) || rememberedRouteOf(reg);
 }
 
 export interface VoteOpts {

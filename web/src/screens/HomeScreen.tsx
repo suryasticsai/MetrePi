@@ -11,7 +11,7 @@ import { getUser } from '../lib/api';
 import { tgBuses } from '../lib/tgSrc';
 import type { TGLiveBus } from '../lib/tgSrc';
 import { busPinHtml, busTileHtml, livePinHtml, distLabel, distanceM } from '../lib/busMap';
-import { loadCrowd, crowdRouteOf, occupancyOf, occupancyBreakdown, occupancyLast, busTypeOf, BUS_TYPE_META, OCCUPANCY_META, applyBusField, shareVote } from '../lib/crowd';
+import { loadCrowd, bestRouteOf, occupancyOf, occupancyBreakdown, occupancyLast, busTypeOf, BUS_TYPE_META, OCCUPANCY_META, applyBusField, shareVote } from '../lib/crowd';
 import { suggestRoutes } from '../lib/routeCatalog';
 import { addReminder } from '../lib/reminders';
 import { toast } from '../lib/toast';
@@ -243,8 +243,8 @@ export function HomeScreen({ name, history: historyProp, onNavigate, onRateSaved
                 lng: b.lon,
                 kind: 'driver' as const,
                 label: b.reg,
-                html: busPinHtml({ ...b, route: b.route || crowdRouteOf(b.reg, crowd), occupancy: occupancyOf(b.reg, crowd, { lat: b.lat, lon: b.lon }) }),
-                popupHtml: busTileHtml({ ...b, route: b.route || crowdRouteOf(b.reg, crowd) }, (() => {
+                html: busPinHtml({ ...b, route: b.route || bestRouteOf(b.reg, crowd), occupancy: occupancyOf(b.reg, crowd, { lat: b.lat, lon: b.lon }) }),
+                popupHtml: busTileHtml({ ...b, route: b.route || bestRouteOf(b.reg, crowd) }, (() => {
                   const occ = occupancyOf(b.reg, crowd, { lat: b.lat, lon: b.lon });
                   const bd = occupancyBreakdown(b.reg, crowd, { lat: b.lat, lon: b.lon });
                   const last = occupancyLast(b.reg, crowd);
@@ -254,7 +254,7 @@ export function HomeScreen({ name, history: historyProp, onNavigate, onRateSaved
                     typeLabel: tp ? BUS_TYPE_META[tp].label : undefined,
                     type: tp,
                     occ,
-                    suggestions: suggestRoutes(b.route || crowdRouteOf(b.reg, crowd) || ''),
+                    suggestions: suggestRoutes(b.route || bestRouteOf(b.reg, crowd) || ''),
                     occLabel: occ === 'none' ? 'No recent report' : OCCUPANCY_META[occ].label,
                     occColor: OCCUPANCY_META[occ].color,
                     lastUpdate: last.at ? new Date(last.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : undefined,
