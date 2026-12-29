@@ -47,6 +47,7 @@ jobs:
           fi
 
       # --- MetrePi serverless web app (added; does not affect original site) ---
+      - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
           version: '12'
