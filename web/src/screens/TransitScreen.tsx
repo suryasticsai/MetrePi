@@ -17,6 +17,7 @@ import { busPinHtml, busTileHtml, livePinHtml, sleepPopupHtml, stopPopupHtml, st
 import { loadCrowd, bestRouteOf, occupancyOf, occupancyBreakdown, occupancyLast, busTypeOf, BUS_TYPE_META, todaySummary, OCCUPANCY_META, syncCrowd, applyBusField, shareVote } from '../lib/crowd';
 import type { Occupancy } from '../lib/crowd';
 import { parseTransitQuery } from '../lib/transitSearch';
+import { TrainsPanel } from '../components/TrainsPanel';
 import { getRoute } from '../lib/osrm';
 import { loadCommutes, saveCommute, removeCommute, matchCommute, recordCommuteResult, weekStats } from '../lib/commutes';
 import { addHandoff, loadHandoffs, removeHandoff, updateHandoff } from '../lib/handoff';
@@ -1384,14 +1385,14 @@ export function TransitScreen({ onNavigate }: Props) {
 
 
       {/* ---------- trains ---------- */}
+      <TrainsPanel />
+
       <div className="card">
         <div className="trip-head">
-          <h3><TrainIcon size={16} /> Trains & long distance</h3>
-          <span className="badge">No live feed</span>
+          <h3><TrainIcon size={16} /> Tickets & metro</h3>
+          <span className="badge">External</span>
         </div>
-        <p className="hint">
-          Live train data isn’t available from the TGSRTC source this app uses (it covers buses). For MMTS, metro and long-distance trains use the official services below.
-        </p>
+        <p className="hint">RailRadar provides live train tracking here; book tickets through the official channels.</p>
         <div className="row">
           <a className="btn ghost small" href="https://enquiry.indianrail.gov.in" target="_blank" rel="noreferrer">Train enquiry</a>
           <a className="btn ghost small" href="https://www.irctc.co.in" target="_blank" rel="noreferrer">Book on IRCTC</a>

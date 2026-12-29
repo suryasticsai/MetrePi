@@ -122,6 +122,8 @@
 - 🏟️ **Commute Arena** — saved commutes compete: best time, last time, weekly wrapped
 - 🕑 **Route timeline** — every stop from where you are, vertical or horizontal
 - 🚧 **Road advisories** from Hyderabad traffic police
+- 🚆 **Live Indian Railways** via RailRadar: train tracking with route geometry on the map, delay/ETA/next halt, live station boards and station search
+- 🧭 **360° rotatable maps** (Ctrl/right-drag or two-finger gesture, plus a reset-North control) with live-location pin
 - 📶 **Offline city graph** — stops, routes, departures and plans are cached, so the app keeps working when the network drops
 - 🗣️ **English / తెలుగు** labels and place names on the transit screens
 

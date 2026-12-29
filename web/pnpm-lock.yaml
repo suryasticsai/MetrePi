@@ -181,6 +181,9 @@ importers:
       leaflet:
         specifier: ^1.9.4
         version: 1.9.4
+      leaflet-rotate:
+        specifier: ^0.6.2
+        version: 0.6.2(leaflet@1.9.4)
       peerjs:
         specifier: ^1.5.4
         version: 1.5.5
@@ -632,6 +635,11 @@ packages:
 
   jsqr@1.4.0:
     resolution: {integrity: sha512-dxLob7q65Xg2DvstYkRpkYtmKm2sPJ9oFhrhmudT1dZvNFFTlroai3AWSpLey/w5vMcLBXRgOJsbXpdN9HzU/A==}
+
+  leaflet-rotate@0.6.2:
+    resolution: {integrity: sha512-HCvMUGaWimqAVn4wXTUnpp2FT1ByPh8WfVJeK2bUrSC2rRHfzNJyXFKc7wxQRtqItJanD/GC20HE9CtRvl2DUw==}
+    peerDependencies:
+      leaflet: ^1.9.3 || ^2.0.0-beta.3
 
   leaflet@1.9.4:
     resolution: {integrity: sha512-nxS1ynzJOmOlHp+iL3FyWqK89GtNL8U8rvlMOsQdTTssxZwCXh8N2NB3GDQOL+YR3XnWyZAxwQixURb+FA74PA==}
@@ -1336,6 +1344,10 @@ snapshots:
   json5@2.2.3: {}
 
   jsqr@1.4.0: {}
+
+  leaflet-rotate@0.6.2(leaflet@1.9.4):
+    dependencies:
+      leaflet: 1.9.4
 
   leaflet@1.9.4: {}
 

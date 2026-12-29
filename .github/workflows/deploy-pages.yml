@@ -27,6 +27,7 @@ jobs:
       - name: Build static site
         env:
           METREPI_BACKEND_URL: ${{ vars.METREPI_BACKEND_URL }}
+          RAILRADAR_API_KEY: ${{ secrets.RAILRADAR_API_KEY }}
         run: |
           rm -rf _site
           mkdir -p _site/app
@@ -41,9 +42,11 @@ jobs:
           else
             printf 'window.MP_BACKEND_URL = "";\n' > _site/app/config.js
           fi
+          if [ -n "$RAILRADAR_API_KEY" ]; then
+            printf 'window.MP_RAILRADAR_KEY = "%s";\n' "$RAILRADAR_API_KEY" >> _site/app/config.js
+          fi
 
       # --- MetrePi serverless web app (added; does not affect original site) ---
-      - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
           version: '12'
@@ -58,11 +61,13 @@ jobs:
       - name: Build MetrePi web app -> /metrepi
         env:
           METREPI_BACKEND_URL: ${{ vars.METREPI_BACKEND_URL }}
+          RAILRADAR_API_KEY: ${{ secrets.RAILRADAR_API_KEY }}
         run: |
           cd web
           pnpm install --frozen-lockfile
-          # inject backend URL (never shown on UI)
+          # inject backend URL and RailRadar key (never shown on UI)
           if [ -n "$METREPI_BACKEND_URL" ]; then printf 'window.MP_BACKEND_URL = "%s";\n' "$METREPI_BACKEND_URL" > public/config.js; else printf 'window.MP_BACKEND_URL = "";\n' > public/config.js; fi
+          if [ -n "$RAILRADAR_API_KEY" ]; then printf 'window.MP_RAILRADAR_KEY = "%s";\n' "$RAILRADAR_API_KEY" >> public/config.js; fi
           pnpm test
           pnpm build
           cd ..

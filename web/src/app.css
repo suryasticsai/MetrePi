@@ -1212,3 +1212,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   padding: 1px 7px; font-size: 11px; font-weight: 800; cursor: pointer;
 }
 .bus-tile-rec button:hover { border-color: var(--primary); color: var(--primary); }
+
+/* ---------- Live train pin ---------- */
+.train-pin { display: block; filter: drop-shadow(0 2px 4px rgba(0,0,0,.35)); }
+
+/* ---------- Map rotate compass control ---------- */
+.map-ctl.rotate-ctl { font-weight: 900; font-size: 12px; letter-spacing: .02em; }

@@ -148,7 +148,7 @@ export interface ServiceBookingRecord {
 }
 
 interface BackendPayload { ok?: boolean; data?: unknown; error?: string }
-declare global { interface Window { MP_BACKEND_URL?: string } }
+declare global { interface Window { MP_BACKEND_URL?: string; MP_RAILRADAR_KEY?: string } }
 
 const URL_KEY = 'mp2.backendUrl';
 const TOKEN_KEY = 'mp2.token';

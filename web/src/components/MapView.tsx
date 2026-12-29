@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
+import 'leaflet-rotate';
+import type { RotatableMap } from '../types/leaflet-rotate';
 import { CompressIcon, ExpandIcon, LocateIcon, InfoIcon, XIcon, PinIcon, RefreshIcon } from './Icons';
 import 'leaflet/dist/leaflet.css';
 import { OSM_ATTRIBUTION, OSM_TILE_URL } from '../lib/constants';
@@ -143,7 +145,7 @@ export function MapView({
   const wrapRef = useRef<HTMLDivElement>(null);
   const [isFs, setIsFs] = useState(false);
   const elRef = useRef<HTMLDivElement>(null);
-  const mapRef = useRef<L.Map | null>(null);
+  const mapRef = useRef<RotatableMap | null>(null);
   const layersRef = useRef<L.LayerGroup | null>(null);
   const stableRef = useRef<Map<string, L.Marker>>(new Map());
   const iconHtmlRef = useRef<Map<string, string>>(new Map());
@@ -237,7 +239,7 @@ export function MapView({
   // init once
   useEffect(() => {
     if (!elRef.current || mapRef.current) return;
-    const map = L.map(elRef.current, { zoomControl: true, attributionControl: false }).setView(
+    const map = L.map(elRef.current, { zoomControl: true, attributionControl: false, rotate: true, rotateControl: false }).setView(
       [safeCenter.lat, safeCenter.lng],
       zoom,
     );
@@ -469,6 +471,7 @@ export function MapView({
           <button type="button" className="map-ctl" onClick={toggleFullscreen} aria-label={isFs ? 'Minimize map' : 'Fullscreen map'} title={isFs ? 'Minimize' : 'Fullscreen'}>
             {isFs ? <CompressIcon size={17} /> : <ExpandIcon size={17} />}
           </button>
+          <button type="button" className="map-ctl rotate-ctl" onClick={() => { mapRef.current?.setBearing?.(0); toast.info('Map rotation reset'); }} aria-label="Reset map rotation" title="Reset rotation">N</button>
           <button type="button" className="map-ctl" onClick={() => setShowSources((v) => !v)} aria-label="Map data sources" aria-expanded={showSources} title="Sources"><InfoIcon size={17} /></button>
         </div>
       )}
